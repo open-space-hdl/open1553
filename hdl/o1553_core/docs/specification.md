@@ -59,6 +59,7 @@ Terms used below:
 | CORE-FT-01 | A double error in each region of the buffer memory shall be contained at the core ports as D14 states: subaddress control word and illegal command table entry (status word only, no data stored or sent), receive status word (no data word of the message stored), message count (no publication, record with error code 14), transmit data word (transmission ends before that word), event record and receive data read by the host (SLVERR). | MIL 4.3.3.5.3.11 (D14) |
 | CORE-FT-02 | Every double error of CORE-FT-01 shall be counted in the counter of its source, set the interrupt flag `ECC_DED` and BIT word bit 4, and so the terminal flag of the status words that follow until the host clears the BIT bit. | MIL 4.3.3.5.3.11 (D14) |
 | CORE-FT-03 | A single error in any region shall be corrected on its way to the bus and to the host, counted, and written back by the scrubber. | none (D14) |
+| CORE-FT-04 | A double error in a receive status word or a message count shall stay until the host writes the word: every following message to that subaddress shall end as CORE-FT-01 states (error code 10 or 14 in its record) and set BIT word bit 4. An illegal command shall neither read nor write the status word, the message count or the buffers of its subaddress. After the host has made the subaddress illegal in its table entry, read `RT_STATUS.MSG_ACTIVE` = '0', waited the publication bound of the RT (`MemLatency` + 18 cycles), written both words with 0 and made the subaddress legal again, the next valid message to that subaddress shall be published with the message count 1. | MIL 4.3.3.5.3.11 (D9, D14) |
 
 ### 2.6 Configuration
 
@@ -86,7 +87,7 @@ Terms used below:
 ## 4. Error conditions
 
 The error conditions of the core are those of its modules; CORE-FT-01 and CORE-FT-02 state the containment of double
-errors at the core ports.
+errors at the core ports, CORE-FT-04 the repair of a descriptor word that only the RT writes.
 
 ## 5. Configuration parameters
 
