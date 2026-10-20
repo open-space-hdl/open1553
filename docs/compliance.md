@@ -24,7 +24,7 @@ section 6 of the architecture.
 | 4.3.3.2 | Data code | CD-2 | CD-DE-05, CD-EN-01 | TC-CD-02, TC-CD-06 | Verified |
 | 4.3.3.3 | Transmission bit rate | CD-2 | CD-CF-01, CD-DE-03, CD-EN-02 | TC-CD-02, TC-CD-08, synth_check | Verified |
 | 4.3.3.4 | Word size | CD-2 | CD-EN-03 | TC-CD-02 | Verified |
-| 4.3.3.5 | Word formats | CD-2 | CD-BS-02, CD-BS-03, CD-DE-04, CD-DE-05, CD-EN-03, CD-EN-04, CD-IF-02, RT-CV-01, RT-CV-02, RT-DV-06, RT-IF-03, RT-IF-07, RT-IL-02, RT-MC-01, RT-MC-02, RT-MC-03, RT-MC-04, RT-MC-05, RT-MC-06, RT-MC-07, RT-MC-08, RT-MC-09, RT-MC-10, RT-MC-11, RT-MC-12, RT-MC-13, RT-MC-14, RT-MC-15, RT-MF-10, RT-ST-01, RT-ST-02, RT-ST-03, RT-ST-04, RT-ST-05, RT-ST-06, RT-ST-07, RT-ST-08, RT-TM-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-14, TC-CD-15, TC-CD-16, TC-CD-19, TC-RT-01, TC-RT-03, TC-RT-06, TC-RT-07, TC-RT-08, TC-RT-10, TC-RT-12, TC-RT-13, TC-RT-18 | Partly verified; planned (phase a) |
+| 4.3.3.5 | Word formats | CD-2 | CD-BS-02, CD-BS-03, CD-DE-04, CD-DE-05, CD-EN-03, CD-EN-04, CD-IF-02, RT-CV-01, RT-CV-02, RT-DV-06, RT-IF-03, RT-IF-07, RT-IL-02, RT-MC-01, RT-MC-02, RT-MC-03, RT-MC-04, RT-MC-05, RT-MC-06, RT-MC-07, RT-MC-08, RT-MC-09, RT-MC-10, RT-MC-11, RT-MC-12, RT-MC-13, RT-MC-14, RT-MC-15, RT-MF-10, RT-ST-01, RT-ST-02, RT-ST-03, RT-ST-04, RT-ST-05, RT-ST-06, RT-ST-07, RT-ST-08, RT-TM-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-14, TC-CD-15, TC-CD-16, TC-CD-19, TC-RT-01, TC-RT-03, TC-RT-06, TC-RT-07, TC-RT-08, TC-RT-10, TC-RT-12, TC-RT-13, TC-RT-18, TC-RT-21 | Partly verified; planned (phase a) |
 | 4.3.3.5.1 | Command word | RT-1 | CD-BS-02, CD-BS-03, CD-DE-04, CD-EN-03, CD-EN-04, RT-CV-01, RT-CV-02, RT-IF-03, RT-IF-07, RT-IL-02, RT-MC-01, RT-MC-02, RT-MC-03, RT-MC-04, RT-MC-05, RT-MC-06, RT-MC-07, RT-MC-08, RT-MC-09, RT-MC-10, RT-MC-11, RT-MC-12, RT-MC-13, RT-MC-14, RT-MC-15, RT-ST-06, RT-ST-07, RT-TM-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-14, TC-CD-15, TC-CD-16, TC-CD-19, TC-RT-01, TC-RT-03, TC-RT-06, TC-RT-07, TC-RT-12, TC-RT-13, TC-RT-18 | Partly verified; planned (phase a) |
 | 4.3.3.5.1.1 | Sync | CD-2 | CD-DE-04, CD-EN-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-19 | Verified |
 | 4.3.3.5.1.2 | Remote terminal address | RT-1 | RT-CV-01 | TC-RT-01, TC-RT-18 | Planned (phase a) |
@@ -54,10 +54,10 @@ section 6 of the architecture.
 | 4.3.3.5.2.1 | Sync | CD-2 | CD-DE-04, CD-EN-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-19 | Verified |
 | 4.3.3.5.2.2 | Data | CD-2 | CD-DE-05, CD-EN-03 | TC-CD-02, TC-CD-06 | Verified |
 | 4.3.3.5.2.3 | Parity | CD-2 | CD-EN-03 | TC-CD-02 | Verified |
-| 4.3.3.5.3 | Status word | RT-2 | CD-EN-03, CD-EN-04, RT-DV-06, RT-MF-10, RT-ST-01, RT-ST-03, RT-ST-04, RT-ST-05, RT-ST-08 | TC-CD-02, TC-RT-08, TC-RT-10, TC-RT-13 | Partly verified; planned (phase a) |
+| 4.3.3.5.3 | Status word | RT-2 | CD-EN-03, CD-EN-04, RT-DV-06, RT-MF-10, RT-ST-01, RT-ST-03, RT-ST-04, RT-ST-05, RT-ST-08 | TC-CD-02, TC-RT-08, TC-RT-10, TC-RT-13, TC-RT-21 | Partly verified; planned (phase a) |
 | 4.3.3.5.3.1 | Sync | RT-2 | CD-EN-04 | TC-CD-02 | Partly verified; planned (phase a) |
 | 4.3.3.5.3.2 | RT address | RT-2 | - | - | Planned (phase a) |
-| 4.3.3.5.3.3 | Message error bit | RT-2 | RT-DV-06 | TC-RT-10 | Planned (phase a) |
+| 4.3.3.5.3.3 | Message error bit | RT-2 | RT-DV-06 | TC-RT-10, TC-RT-21 | Planned (phase a) |
 | 4.3.3.5.3.4 | Instrumentation bit | RT-2 | - | - | Planned (phase a) |
 | 4.3.3.5.3.5 | Service request bit | RT-2 | - | - | Planned (phase a) |
 | 4.3.3.5.3.6 | Reserved status bits | RT-2 | - | - | Planned (phase a) |
@@ -83,16 +83,16 @@ section 6 of the architecture.
 | 4.3.3.7 | Intermessage gap | BC-2 | CD-DE-09, CD-DE-10 | TC-CD-12, TC-CD-15, TC-CD-17 | Partly verified; planned (phase b) |
 | 4.3.3.8 | Response time | RT-1 | CD-DE-08, CD-DE-10, CD-EN-06, RT-TM-01 | TC-CD-03, TC-CD-04, TC-CD-07, TC-CD-15, TC-CD-17, TC-RT-05 | Partly verified; planned (phase a) |
 | 4.3.3.9 | Minimum no-response time-out | RT-1 | CD-DE-08 | TC-CD-07 | Partly verified; planned (phase a) |
-| 4.4.1.1 | Word validation | CD-3 | CD-DE-06, CD-DE-07, CD-DE-11, CD-IF-04, RT-DV-01, RT-IF-01 | TC-CD-06, TC-CD-10, TC-CD-11, TC-CD-12, TC-CD-13, TC-CD-19, TC-RT-03, TC-RT-10 | Partly verified; planned (phase a) |
-| 4.4.1.2 | Transmission continuity | CD-3 | CD-DE-07, CD-DE-09, RT-DV-01, RT-IF-01 | TC-CD-10, TC-CD-12, TC-CD-19, TC-RT-03, TC-RT-10 | Partly verified; planned (phase a) |
+| 4.4.1.1 | Word validation | CD-3 | CD-DE-06, CD-DE-07, CD-DE-11, CD-IF-04, RT-DV-01, RT-IF-01 | TC-CD-06, TC-CD-10, TC-CD-11, TC-CD-12, TC-CD-13, TC-CD-19, TC-RT-03, TC-RT-10, TC-RT-21 | Partly verified; planned (phase a) |
+| 4.4.1.2 | Transmission continuity | CD-3 | CD-DE-07, CD-DE-09, RT-DV-01, RT-IF-01 | TC-CD-10, TC-CD-12, TC-CD-19, TC-RT-03, TC-RT-10, TC-RT-21 | Partly verified; planned (phase a) |
 | 4.4.1.3 | Terminal fail-safe | CD-4 | CD-BS-02, CD-FS-01, CD-FS-02, CD-FS-03, RT-CV-03, RT-IF-03 | TC-CD-14, TC-CD-15, TC-CD-16, TC-RT-06, TC-RT-20 | Partly verified; planned (phase a) |
 | 4.4.2 | Bus controller operation | BC-2 | - | - | Planned (phase b) |
 | 4.4.3.1 | Operation | RT-1 | RT-CV-01, RT-CV-04 | TC-RT-01, TC-RT-12, TC-RT-18 | Planned (phase a) |
-| 4.4.3.2 | Superseding valid commands | RT-1 | RT-SU-01, RT-SU-02, RT-TM-03 | TC-RT-09, TC-RT-11 | Planned (phase a) |
+| 4.4.3.2 | Superseding valid commands | RT-1 | RT-DV-02, RT-SU-01, RT-SU-02, RT-TM-03 | TC-RT-09, TC-RT-10, TC-RT-11, TC-RT-21 | Planned (phase a) |
 | 4.4.3.3 | Invalid commands | RT-1 | RT-CV-01 | TC-RT-01, TC-RT-18 | Planned (phase a) |
 | 4.4.3.4 | Illegal command | RT-1 (I8) | RT-IL-01, RT-IL-03 | TC-RT-12 | Planned (phase a) |
 | 4.4.3.5 | Valid data reception | RT-1 | RT-BF-01, RT-MF-01 | TC-RT-03, TC-RT-19 | Planned (phase a) |
-| 4.4.3.6 | Invalid data reception | RT-1 | RT-BF-01, RT-DV-01, RT-DV-02, RT-DV-03, RT-DV-06 | TC-RT-03, TC-RT-10, TC-RT-19 | Planned (phase a) |
+| 4.4.3.6 | Invalid data reception | RT-1 | RT-BF-01, RT-DV-01, RT-DV-02, RT-DV-03, RT-DV-06 | TC-RT-03, TC-RT-10, TC-RT-19, TC-RT-21 | Planned (phase a) |
 | 4.4.4 | Bus monitor operation | BM-1 | - | - | Planned (phase c) |
 | 4.5.1 | Data bus characteristics | Out of scope (harness) | - | - | Out of scope |
 | 4.5.2 | Terminal characteristics | Out of scope (transceiver), except the clauses below | CD-DE-02, CD-DE-03, CD-EN-09 | TC-CD-02, TC-CD-08, TC-CD-09 | Out of scope |
@@ -101,9 +101,9 @@ section 6 of the architecture.
 | 4.5.2.1.2.4, 4.5.2.2.2.4 | Noise rejection | CD-3 (word validation) | CD-DE-02 | TC-CD-09 | Interface verified; target hardware |
 | 4.6.1 | Electrical isolation | Out of scope (transceiver and board) | - | - | Out of scope |
 | 4.6.2 | Single event failures | Out of scope (bus routing) | - | - | Out of scope |
-| 4.6.3 | Dual standby redundant data bus | CD-6 | CD-BS-01, CD-DE-12, CD-EN-08, CD-EN-10, CD-IF-01, RT-SU-01, RT-SU-03, RT-SU-04, RT-SU-05 | TC-CD-01, TC-CD-02, TC-CD-05, TC-CD-13, TC-CD-14, TC-CD-15, TC-RT-04, TC-RT-11 | Partly verified; planned (phase a) |
+| 4.6.3 | Dual standby redundant data bus | CD-6 | CD-BS-01, CD-DE-12, CD-EN-08, CD-EN-10, CD-IF-01, RT-SU-01, RT-SU-03, RT-SU-04, RT-SU-05 | TC-CD-01, TC-CD-02, TC-CD-05, TC-CD-13, TC-CD-14, TC-CD-15, TC-RT-04, TC-RT-11, TC-RT-21 | Partly verified; planned (phase a) |
 | 4.6.3.1 | Data bus activity | CD-6 | CD-BS-01, CD-EN-10, RT-SU-04 | TC-CD-01, TC-CD-02, TC-CD-15, TC-RT-11 | Partly verified; planned (phase a) |
-| 4.6.3.2 | Superseding valid commands | RT-1 | CD-DE-12, CD-EN-08, RT-SU-01, RT-SU-03 | TC-CD-05, TC-CD-13, TC-CD-14, TC-RT-11 | Partly verified; planned (phase a) |
+| 4.6.3.2 | Superseding valid commands | RT-1 | CD-DE-12, CD-EN-08, RT-SU-01, RT-SU-03 | TC-CD-05, TC-CD-13, TC-CD-14, TC-RT-11, TC-RT-21 | Partly verified; planned (phase a) |
 | 30.1, 30.2 | Option selection, application | Not a requirement on a terminal (they select the options of 30.3 to 30.10) | - | - | Out of scope |
 | 30.3 | Unique address | RT-5 (I12) | RT-AD-01, RT-AD-02, RT-AD-03, RT-CV-01, RT-FT-04, RT-IF-08 | TC-RT-01, TC-RT-02, TC-RT-18 | Planned (phase a) |
 | 30.4.1 | Subaddress/mode | RT-1 | RT-CV-02 | TC-RT-03, TC-RT-06 | Planned (phase a) |

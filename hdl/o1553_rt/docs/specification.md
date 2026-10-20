@@ -82,19 +82,19 @@ Terms used below:
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |
-| RT-DV-01 | Every word at a data word position shall be valid, have the data sync and be contiguous to the word before it (`Rx_Contig`); the first data word is contiguous to the receive command or, in an RT to RT transfer, to the status word of the other terminal. A word that fails one of these criteria is a message error. | MIL 4.4.1.1, 4.4.1.2, 4.4.3.6 |
-| RT-DV-02 | Word count too low: when the next word of a message is not reported within 21.0 us of the event of the word before it, that is a message error. | MIL 4.4.3.6 |
+| RT-DV-01 | Every word at a data word position shall be valid, have the data sync and be contiguous to the word before it (`Rx_Contig`); the first data word is contiguous to the receive command or, in an RT to RT transfer, to the status word of the other terminal. A word that fails one of these criteria is a message error, except a command candidate that is not contiguous (RT-DV-02). | MIL 4.4.1.1, 4.4.1.2, 4.4.3.6 |
+| RT-DV-02 | Word count too low: when the next word of a message is not reported within 21.0 us of the event of the word before it, or a command candidate that is not contiguous comes at a data word position (the bus controller ended the message early and sent a new command), that is a message error; that command candidate shall then be evaluated as a command (RT-CV-01). | MIL 4.4.3.6, 4.4.3.2 |
 | RT-DV-03 | Word count too high: when the line of the bus of a receive message is active (`Rx_Active`) in the cycle in which the RT presents its status word, or for a broadcast message in the corresponding cycle, that is a message error. | MIL 4.4.3.6 |
 | RT-DV-04 | RT to RT time-out: when the mid-sync crossing of the first data word comes later than 57.0 us after the reference crossing of the receive command, or the first data word does not come, that is a message error. | MIL 30.9 |
 | RT-DV-05 | RT to RT format: when the word after the receive command is a command candidate that is neither the transmit command of RT-MF-03 nor a valid command, or when the word at the position of the status word of the other terminal is a command candidate with another address than that of the transmit command, and is not a valid command, that is a message error. | MIL 30.9 |
-| RT-DV-06 | A message error shall set the message error bit, suppress the status word, discard the whole message (no data published, no mode code executed) and end the message. A word of the message that follows the error shall not be interpreted as a command. | MIL 4.4.3.6, 4.3.3.5.3.3 |
+| RT-DV-06 | A message error shall set the message error bit, suppress the status word, discard the whole message (no data published, no mode code executed) and end the message. A command candidate that caused the error, or that follows contiguously on the bus of the message after the error, shall not be evaluated as a command; the first word after a gap (`Rx_Contig` = '0') or after the line has been idle shall be. | MIL 4.4.3.6, 4.3.3.5.3.3 |
 
 ### 2.5 Superseding commands and dual standby bus
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |
 | RT-SU-01 | A valid command (RT-CV-01) on either bus while a message is in progress (receiving, waiting for the response time or transmitting) shall supersede that message: a transmission of the RT shall end at once (`Tx_Abort`), the message shall be discarded without setting the message error bit, and the RT shall process the new command and respond on its bus at its response time. | MIL 4.4.3.2, 4.6.3.2 |
-| RT-SU-02 | A command candidate at a message position on the bus of the message in progress shall be handled as a word of that message (sections 2.3 and 2.4); a command candidate at a message position that is a valid command (an RT to RT transmit command or status word position, RT-DV-05) shall supersede the message. | MIL 4.4.3.2 |
+| RT-SU-02 | A command candidate at a message position on the bus of the message in progress shall be handled as a word of that message (sections 2.3 and 2.4): at a data word position a contiguous one is a message error (RT-DV-01) and one that is not contiguous ends the message as too short and is then evaluated as a command (RT-DV-02); at the position of the RT to RT transmit command or of the status word of the other terminal, a valid command shall supersede the message (RT-DV-05). | MIL 4.4.3.2 |
 | RT-SU-03 | When valid commands of both buses are reported in the same clock cycle, the RT shall process the command of bus A and ignore the command of bus B. | MIL 4.6.3.2 |
 | RT-SU-04 | The RT shall transmit only on the bus of the command it answers, and never on both buses at the same time. | MIL 4.6.3.1, 4.2 |
 | RT-SU-05 | Own words (`Rx_Own` = '1') shall never be command candidates or words of a message. | MIL 4.6.3 |
@@ -238,9 +238,9 @@ Terms used below:
 | Condition | Detection | Response | Error code |
 | --- | --- | --- | --- |
 | Invalid data word (sync, Manchester, bit count, parity) | Word event with an error at a data word position | Message error (RT-DV-06) | invalid word |
-| Data word with command sync | Word event at a data word position | Message error | sync type |
+| Data word with command sync | Contiguous command candidate at a data word position | Message error; the word and the words contiguous to it are no commands (RT-DV-06) | sync type |
 | Data word not contiguous | `Rx_Contig` = '0' at a data word position | Message error | gap |
-| Too few data words | No word within 21.0 us | Message error | word count low |
+| Too few data words | No word within 21.0 us, or a command candidate that is not contiguous at a data word position | Message error; such a command candidate is then evaluated as a command | word count low |
 | Too many data words | Line active when the status word is due | Message error | word count high |
 | RT to RT data too late or missing | 57.0 us after the receive command | Message error | RT to RT time-out |
 | Wrong transmit command or status word in an RT to RT transfer | Command candidate at the position, not as expected | Message error | RT to RT format |
@@ -265,7 +265,7 @@ The interpretations I1 to I14 of the architecture apply. In addition:
 
 | Clause | Interpretation |
 | --- | --- |
-| MIL 4.4.3.2, 4.6.3.2 | A valid command supersedes the message in progress on either bus, except where the message expects a word: at a data word position a command-sync word is a message error, not a new command (the BC sends a new command only after the intermessage gap, after which the word count check has ended the message). On the same bus no word event can come between the last word of a message and the status word, since an event comes at the end of a word, more than 20 us after the reference crossing of the word before |
+| MIL 4.4.3.2, 4.6.3.2 | A valid command supersedes the message in progress on either bus. Where the message expects a data word on its bus, a command-sync word is judged by its contiguity: a contiguous one is a word of the message and a message error; one that is not contiguous shows that the bus controller ended the message early, so the message is too short (MIL 4.4.3.6) and the word is a new command (MIL 4.4.3.2). The rule does not rely on the 21.0 us word timer: a command after the gap of 4.0 us is reported 22 us after the last data word, after the timer, but one after a shorter gap (from 2.4 us, no longer contiguous) is reported before it. After a message error the rest of the contiguous word sequence is not evaluated for commands. On the same bus no word event can come between the last word of a message and the status word, since an event comes at the end of a word, more than 20 us after the reference crossing of the word before |
 | MIL 4.4.3.6 (word count too high) | A data word beyond the word count is contiguous: its sync starts 0.5 us after the reference crossing of the last data word, so the line is still active when the status word is due (at least 2.5 us after it). The RT checks the line activity of the codec at that cycle instead of waiting for the word event, which comes only 20 us later |
 | MIL 30.9 | The 57.0 us are measured to the mid-sync crossing of the first data word: the time from the event of the receive command to the event of the status word of the other terminal, plus the gap of the first data word that the codec reports. The RT also checks the transmit command and the address of the status word of the other terminal (the recommendation of 30.9) |
 | MIL 4.4.3.4, 4.3.3.5.1.7 | Combinations that no message format defines (broadcast transmit to a subaddress, broadcast mode codes that would need a transmitted data word, mode codes 0 to 15 with T/R = '0') are illegal whatever the table says, so that no combination of the command fields leads to an undefined transmission (MIL 4.4.3.1) |

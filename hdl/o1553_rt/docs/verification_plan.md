@@ -64,6 +64,7 @@ every wait has a time-out.
 | `test_disable` (TC-RT-18) | `Cfg_RtEn` = '0': no response; disabled during a receive message and during a transmission: message ended, transmission aborted, nothing published; the address check failing during a message | RT-FT-04, RT-CV-01 |
 | `test_buffer_ownership` (TC-RT-19) | The host switches the selected transmit buffer during a transmission: the transmission keeps its buffer, the next one takes the new selection; the host reads a receive buffer with the sequence lock while messages arrive back to back, and slows its accesses down: every read is consistent or retried; no forbidden write in any test (memory model) | RT-BF-01, RT-BF-02, RT-BF-04 |
 | `test_fail_safe_release` (TC-RT-20) | A valid command, also an illegal one, on bus A and on bus B: `Fs_Clr` of that bus only; words that are no valid command: no `Fs_Clr` | RT-CV-03 |
+| `test_short_message` (TC-RT-21) | A receive command for 4 data words of which the bus controller sends 2, then a new valid command on the same bus with its mid-sync crossing 4.0 us and 2.6 us after the reference crossing of the last data word (not contiguous; at 2.6 us it is reported before the 21.0 us word timer ends): the short message has no status word, is not published and has error code 4; the new command is answered at its response time, and as mode code 2 it reports the message error. The same new command on the other bus during the short message supersedes it: mode code 2 reports no message error. A valid command to the RT, contiguous at the position of data word 3: message error with error code 2, no response to the message or to that word, the data words contiguous after it ignored, the next command after a gap answered. In an RT to RT transfer a valid command that is not contiguous to the status word of the other terminal ends the message (error code 4) and is answered (all) | RT-DV-01, RT-DV-02, RT-DV-06, RT-SU-01, RT-SU-02, RT-TM-03 |
 | `lint/synth_check.py` | Elaboration and synthesis of `o1553_rt` at 16, 100 and 400 MHz, with `SyncStages_g` 2 to 4 and `MemLatency_g` 1 and 8, without latches; a clock frequency the codec does not accept stops with its message | RT-CF-01 |
 
 ## 4. Negative tests
@@ -87,6 +88,7 @@ every wait has a time-out.
 | `SUBADDRESS` | RT-CV-02 | 1 to 30, mode subaddresses 0 and 31 | 100 % |
 | `MODE_CODE` | RT-MC-01 to RT-MC-14 | 0 to 21 legal, reserved legal and illegal, wrong T/R | 100 % |
 | `MESSAGE_ERROR` | RT-DV-01 to RT-DV-05 | error codes 1 to 7 | 100 % |
+| `COMMAND_AT_DATA_POSITION` | RT-DV-01, RT-DV-02, RT-SU-02 | contiguous; not contiguous at 2.6 us and 4.0 us on the same bus; on the other bus | 100 % |
 | `SUPERSEDE_STATE` | RT-SU-01 | receiving, response wait, status word, data words, RT to RT wait | 100 % |
 | `RESPONSE_TIME` | RT-TM-01 | below minimum, `rtRespMin`, 6.0 us, 12.0 us, above maximum | 100 % |
 | `BUS` | RT-SU-04 | every format on bus A and on bus B | 100 % |

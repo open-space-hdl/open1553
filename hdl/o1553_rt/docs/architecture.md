@@ -202,14 +202,17 @@ the message ends with error code 9, and the new command enters `Lookup_s` in the
 The sequencer keeps the bus of the message and the expected word. A word event of that bus that is not an own word is
 taken by the state:
 
-| State | Command candidate | Data word |
-| --- | --- | --- |
-| `Idle_s`, `Lookup_s`, `Respond_s`, `TxWords_s` | Valid command: new message (supersedes) | Ignored |
-| `RxCmd_s` | Contiguous transmit command to another RT (not 31, subaddress 1 to 30): RT to RT; valid command: supersedes; otherwise error 7 | Contiguous and valid: first data word; otherwise error 1, 2 or 3 |
-| `RxStatus_s` | Address of the transmit command: status word of the other RT; valid command: supersedes; otherwise error 7 | Error 7 |
-| `RxData_s` | Error 2 | Contiguous and valid: data word; otherwise error 1 or 3 |
+| State | Command candidate | Valid word with data sync | Invalid word |
+| --- | --- | --- | --- |
+| `Idle_s`, `Lookup_s`, `Respond_s`, `TxWords_s` | Valid command: new message (supersedes) | Ignored | Ignored |
+| `RxCmd_s` | Contiguous: transmit command to another RT (not 31, subaddress 1 to 30): RT to RT; valid command: supersedes; otherwise error 7. Not contiguous: error 4, then evaluated as a command | Contiguous: first data word; otherwise error 3 | Error 1 |
+| `RxStatus_s` | Address of the transmit command: status word of the other RT; valid command: supersedes; otherwise error 7 | Error 7 | Error 7 |
+| `RxData_s` | Contiguous: error 2. Not contiguous: error 4, then evaluated as a command | Contiguous: data word; otherwise error 3 | Error 1 |
 
-Words of the other bus are only checked for valid commands (supersede).
+Words of the other bus are only checked for valid commands (supersede). After a message error the sequencer marks
+the bus of the message: while the mark is set, command candidates contiguous to the word before them on that bus are
+not evaluated (the rest of the corrupted word sequence, RT-DV-06); a word with `Rx_Contig` = '0' or the line going
+idle (`Rx_Active` = '0') clears the mark.
 
 ### 5.3 Timers
 
@@ -232,7 +235,9 @@ RT-2, `Tx_Bus`) and, for a valid receive message, starts the publication job; it
 encoder accepts the first word of a transmission in the cycle it is presented, so the sync starts `txLatency` cycles
 later and the mid-sync crossing 3`H` after that. The data words follow at the acceptance cycles of the encoder; the
 buffer access reads each word while the word before it is sent. A broadcast message has the same presentation cycle
-without transmission.
+without transmission. The indications of mode codes 1, 3 and 17 come in the presentation cycle; since a word event
+comes 0.5 cycle before to one cycle after `rxLatency`, they come `Cfg_RespTime` - 3`H` - `txLatency` cycles (+/- 1)
+after the reference crossing of the command or of its data word.
 
 ## 6. Buffer access (RT-4, `o1553_rt_mem`)
 
