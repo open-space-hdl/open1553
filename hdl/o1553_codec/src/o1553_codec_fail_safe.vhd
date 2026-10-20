@@ -53,12 +53,16 @@ end entity;
 architecture rtl of o1553_codec_fail_safe is
 
     constant Limit_c : positive := failSafeCycles(ClkFreq_g);
+    -- Inhibit time that ends a transmission for the timer: 2 us (4 half bits). The transmissions of one
+    -- terminal are at least 4 us apart; transmissions with a shorter pause count as one
+    constant Pause_c : positive := 4 * halfBitCycles(ClkFreq_g);
 
     type TwoProcess_r is record
         TxP   : std_logic;
         TxN   : std_logic;
         TxInh : std_logic;
         Cnt   : natural range 0 to Limit_c;
+        Inh   : natural range 0 to Pause_c;
         Fs    : std_logic;
     end record;
 
@@ -71,15 +75,19 @@ begin
     begin
         v := r;
 
-        -- Time for which the transmitter is enabled at the outputs (MIL 4.4.1.3)
+        -- Time for which the transmitter is enabled at the outputs (MIL 4.4.1.3), restarted only after an
+        -- inhibit of at least Pause_c cycles
         if r.TxInh = '0' then
+            v.Inh := 0;
             if r.Cnt = Limit_c then
                 v.Fs := '1';
             else
                 v.Cnt := r.Cnt + 1;
             end if;
-        else
+        elsif r.Inh = Pause_c then
             v.Cnt := 0;
+        else
+            v.Inh := r.Inh + 1;
         end if;
         if Fs_Clr = '1' then
             v.Fs := '0';
@@ -113,6 +121,7 @@ begin
                 r.TxN   <= '0';
                 r.TxInh <= '1';
                 r.Cnt   <= 0;
+                r.Inh   <= Pause_c;
                 r.Fs    <= '0';
             end if;
         end if;

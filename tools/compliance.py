@@ -11,8 +11,9 @@ example "MIL 4.3.3.8, 4.3.3.9; ECSS 8.2.1.2a, b") and the test cases of every ve
 requirement IDs), and writes docs/compliance.md: for every clause of the matrix the requirements that trace to it and
 the test cases that verify them.
 
-A clause whose owner module has no testbench yet is planned, or partly verified when test cases of tested modules
-verify requirements that trace to it. With --check the file is not written; the exit code is 1
+A clause whose owner module has no testbench yet is planned. A clause with test cases of tested modules is verified
+when its owner and every module also involved (column "Also involved") have a testbench, and partly verified
+otherwise. With --check the file is not written; the exit code is 1
 when a clause owned by a tested module has no test case, when a requirement of a tested module has no test case, or
 when a test case of a plan is not run by a testbench.
 """
@@ -166,7 +167,7 @@ def tested_modules():
 
 
 def load_matrix():
-    """Rows of the tables 10.1 and 10.2: (standard, clause cell, title, owner, phase, level)."""
+    """Rows of the tables 10.1 and 10.2: (standard, clause cell, title, owner, also involved, phase, level)."""
     text = (ROOT / "docs" / "architecture.md").read_text(encoding="utf-8")
     section = text[text.index("## 10 Requirement traceability matrix"):text.index("## 11 ")]
     rows = []
@@ -176,7 +177,7 @@ def load_matrix():
         part = section[start:min(nxt) if nxt else len(section)]
         for row in table_rows(part):
             if len(row) >= 6 and re.match(rf"^{CLAUSE}", row[0]):
-                rows.append((std, row[0], row[1], row[2], row[4], row[5]))
+                rows.append((std, row[0], row[1], row[2], row[3], row[4], row[5]))
     return rows
 
 
@@ -206,8 +207,9 @@ def main():
         "",
         "A clause is listed with every requirement whose reference lies in the clause, and with the test cases that",
         "verify these requirements. A clause whose owner module has no testbench yet is planned for the phase of the",
-        "architecture; it is partly verified when test cases of other modules already verify requirements that trace",
-        "to it. The interpretations of the standards are listed in section 6 of the architecture.",
+        "architecture. A clause with test cases is verified when its owner and every module also involved have a",
+        "testbench, and partly verified while one of them has none. The interpretations of the standards are listed in",
+        "section 6 of the architecture.",
     ]
     missing = []
     counts = {}
@@ -219,20 +221,22 @@ def main():
             "| Clause | Title | Owner | Requirements | Test cases | Status |",
             "| --- | --- | --- | --- | --- | --- |",
         ]
-        for rstd, clause, name, owner, phase, level in (r for r in matrix if r[0] == std):
+        for rstd, clause, name, owner, contrib, phase, level in (r for r in matrix if r[0] == std):
             refs = parse_clauses(clause, rstd)
             req_ids = sorted(r for r, (_, rr) in reqs.items() if any(covers(a, b) for a in refs for b in rr))
             test_ids = sorted({t for t, ids in tests.items() if ids & set(req_ids)}, key=test_key)
             run_ids = [t for t in test_ids if owners.get(t) in tested]
             modules = owner_modules(owner)
+            involved = owner_modules(f"{owner} {contrib}")
             if owner.startswith(("Out of scope", "Not a requirement")):
                 status = "Out of scope"
             elif owner.startswith("User guide"):
                 status = "User guide"
             elif run_ids and level == "Target":
                 status = "Interface verified; target hardware"
-            elif run_ids and set(modules) - tested:
-                # The requirements of tested modules are verified, the owner module has no testbench yet
+            elif run_ids and set(involved) - tested:
+                # The requirements of tested modules are verified, the owner or a module also involved has no
+                # testbench yet
                 status = f"Partly verified; planned (phase {phase})" if phase else "Partly verified; planned"
             elif run_ids:
                 status = "Verified"

@@ -113,9 +113,13 @@ begin
 
     -- Event log: an output seen at a rising edge was set at the edge before
     p_log : process (TbClk) is
-        variable Ev_v : RxEv_t;
+        variable Ev_v       : RxEv_t;
+        variable PrevBusy_v : std_logic := '0';
     begin
         if rising_edge(TbClk) and TbRst = '0' then
+            if TbTxBusy /= PrevBusy_v then
+                TbEv_v.busyPush(now - Period_c);
+            end if;
 
             for b in 0 to 1 loop
                 if TbRxValid(b) = '1' then
@@ -139,6 +143,9 @@ begin
             if TbTxReady = '1' and TbTxBusy = '1' then
                 TbEv_v.readyPush(now);
             end if;
+        end if;
+        if rising_edge(TbClk) then
+            PrevBusy_v := TbTxBusy;
         end if;
     end process;
 

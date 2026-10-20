@@ -24,8 +24,8 @@ python lint/synth_check.py                    # GHDL synthesis at the ends of th
 
 | File | Content |
 | --- | --- |
-| `tb/o1553_codec_tb.vhd` | Test sequence: the test cases TC-CD-01 to TC-CD-18 |
+| `tb/o1553_codec_tb.vhd` | Test sequence: the test cases TC-CD-01 to TC-CD-19 |
 | `tb/o1553_codec_th.vhd` | Harness: clock, the codec, the bus model of both buses and the event log |
 | `tb/o1553_codec_tb_pkg.vhd`, `tb/o1553_codec_tb_var_pkg.vhd` | Signals between sequence and harness, event log |
-| `tb/vunit_config.py` | Configurations `c100`, `c16`, `c400` and `c100_s4` (verification plan, section 2) |
+| `tb/vunit_config.py` | Configurations `c100`, `c16`, `c400`, `c100_s3` and `c100_s4` (verification plan, section 2) |
 | `../../tb/o1553_tb_bus*.vhd` | Bus model shared by the testbenches of the repository: words, faults, timing deviations, echo |

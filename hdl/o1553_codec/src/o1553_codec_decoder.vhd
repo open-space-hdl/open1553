@@ -88,6 +88,8 @@ architecture rtl of o1553_codec_decoder is
         IdleDone   : std_logic;
         PrevX      : unsigned(16 downto 0);
         PrevValid  : std_logic;
+        -- The next crossing is the first after an idle line: its interval begins at the start of activity
+        FirstX     : std_logic;
         -- Word state machine
         State      : State_t;
         MidPhase   : std_logic;
@@ -138,26 +140,27 @@ architecture rtl of o1553_codec_decoder is
 begin
 
     p_comb : process (all) is
-        variable v        : TwoProcess_r;
-        variable T_v      : unsigned(15 downto 0);
-        variable S_v      : std_logic_vector(1 downto 0);
-        variable Acc_v    : boolean;
-        variable AccSt_v  : std_logic_vector(1 downto 0);
-        variable AccT_v   : unsigned(15 downto 0);
-        variable XEv_v    : boolean;
-        variable XDir_v   : std_logic;
-        variable XTime_v  : unsigned(16 downto 0);
-        variable IdleEv_v : boolean;
-        variable Cls_v    : Class_t;
-        variable Diff_v   : unsigned(16 downto 0);
-        variable GapS_v   : integer;
-        variable OwnWin_v : std_logic;
-        variable Sync_v   : boolean;
-        variable Emit_v   : boolean;
-        variable Err_v    : std_logic_vector(2 downto 0);
-        variable Bit_v    : std_logic;
-        variable BitEv_v  : boolean;
-        variable GapNow_v : natural range 0 to GapMax_c;
+        variable v         : TwoProcess_r;
+        variable T_v       : unsigned(15 downto 0);
+        variable S_v       : std_logic_vector(1 downto 0);
+        variable Acc_v     : boolean;
+        variable AccSt_v   : std_logic_vector(1 downto 0);
+        variable AccT_v    : unsigned(15 downto 0);
+        variable XEv_v     : boolean;
+        variable XDir_v    : std_logic;
+        variable XTime_v   : unsigned(16 downto 0);
+        variable IdleEv_v  : boolean;
+        variable Cls_v     : Class_t;
+        variable SyncCls_v : boolean;
+        variable Diff_v    : unsigned(16 downto 0);
+        variable GapS_v    : integer;
+        variable OwnWin_v  : std_logic;
+        variable Sync_v    : boolean;
+        variable Emit_v    : boolean;
+        variable Err_v     : std_logic_vector(2 downto 0);
+        variable Bit_v     : std_logic;
+        variable BitEv_v   : boolean;
+        variable GapNow_v  : natural range 0 to GapMax_c;
     begin
         v        := r;
         v.OValid := '0';
@@ -215,6 +218,7 @@ begin
                 v.LastPol   := AccSt_v;
                 v.PrevX     := (AccT_v & '0') - 1;
                 v.PrevValid := '1';
+                v.FirstX    := '1';
             elsif AccSt_v /= r.LastPol then
                 -- Zero crossing at the middle between the last sample of the old and the first sample of
                 -- the new polarity
@@ -230,16 +234,21 @@ begin
             v.IdleDone  := '1';
             v.LastPol   := LineZero_c;
             v.PrevValid := '0';
+            v.FirstX    := '0';
         end if;
 
-        -- Interval class of a crossing
+        -- Interval class of a crossing. A sync half lies in Q3 or Q4; the first half of a sync after an idle
+        -- line also in Q2: it has no preceding crossing, and the receiver threshold delays its start
+        -- (architecture section 7.4)
         if XEv_v then
             if r.PrevValid = '1' then
                 Cls_v := classify(XTime_v - r.PrevX);
             end if;
             v.PrevX     := XTime_v;
             v.PrevValid := '1';
+            v.FirstX    := '0';
         end if;
+        SyncCls_v := Cls_v = Q3 or Cls_v = Q4 or (r.FirstX = '1' and Cls_v = Q2);
 
         -- Own-transmission window (CD-DE-10)
         if TxActive = '1' then
@@ -256,6 +265,16 @@ begin
         end if;
 
         -- Word state machine (architecture section 7.5)
+        -- Recovery of an illegal state at once, also on an idle bus
+        case r.State is
+            when Hunt_s | SyncEnd_s | Bits_s | Check_s =>
+                null;
+            -- coverage off
+            when others =>
+                v.State := Hunt_s;
+            -- coverage on
+        end case;
+
         -- Check timer: the word event at a fixed time after the reference crossing (CD-DE-08)
         if r.State = Check_s then
             Diff_v := (T_v & '0') - r.RefX;
@@ -277,7 +296,7 @@ begin
             case v.State is
 
                 when Hunt_s =>
-                    if Cls_v = Q3 or Cls_v = Q4 then
+                    if SyncCls_v then
                         Sync_v := true;
                     end if;
 
@@ -343,7 +362,10 @@ begin
                     end if;
 
                 when Check_s =>
-                    if r.CheckB1 = '0' then
+                    if r.FirstX = '1' then
+                        -- First crossing after an idle line: no bit of this word
+                        null;
+                    elsif r.CheckB1 = '0' then
                         if Cls_v = Q1 then
                             v.CheckB1 := '1';
                         elsif Cls_v = Q2 then
@@ -357,7 +379,7 @@ begin
                         Err_v   := RxErrBitCount_c;
                         v.State := Hunt_s;
                     end if;
-                    if v.State = Check_s and (Cls_v = Q3 or Cls_v = Q4) then
+                    if v.State = Check_s and SyncCls_v then
                         -- Sync of the next word before the check time: the word ends here
                         Emit_v := true;
                         if oddParity(r.Data) = r.Par then
@@ -373,7 +395,7 @@ begin
 
                 -- coverage off
                 when others =>
-                    v.State := Hunt_s;
+                    null;
                 -- coverage on
 
             end case;
@@ -459,6 +481,7 @@ begin
                 r.IdleDone   <= '1';
                 r.PrevX      <= (others => '0');
                 r.PrevValid  <= '0';
+                r.FirstX     <= '0';
                 r.State      <= Hunt_s;
                 r.MidPhase   <= '0';
                 r.SyncT      <= '0';

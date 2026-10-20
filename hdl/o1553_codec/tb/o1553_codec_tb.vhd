@@ -6,7 +6,7 @@
 ---------------------------------------------------------------------------------------------------
 -- Description
 ---------------------------------------------------------------------------------------------------
--- Testbench of o1553_codec: the test cases TC-CD-01 to TC-CD-18 of the verification plan against the
+-- Testbench of o1553_codec: the test cases TC-CD-01 to TC-CD-19 of the verification plan against the
 -- bus model of tb/.
 --
 -- Documentation: hdl/o1553_codec/docs/verification_plan.md
@@ -49,9 +49,13 @@ end entity;
 ---------------------------------------------------------------------------------------------------
 architecture sim of o1553_codec_tb is
 
-    constant Period_c : time     := 1 sec / ClkFreqHz_g;
-    constant Freq_c   : real     := real(ClkFreqHz_g);
-    constant RxLat_c  : positive := rxLatency(Freq_c, SyncStages_g);
+    constant Period_c : time := 1 sec / ClkFreqHz_g;
+    -- Latencies of the architecture (sections 4.1 and 7.6), computed here from the generics, not taken from the RTL:
+    -- half bit H, glitch filter F = ceil(50 ns x f) + 1, rxLatency = S + F + 3H + 1, txLatency = 2
+    constant H_c      : positive := ClkFreqHz_g / 2_000_000;
+    constant F_c      : positive := (50 * (ClkFreqHz_g / 1_000_000) + 999) / 1000 + 1;
+    constant RxLat_c  : positive := SyncStages_g + F_c + 3 * H_c + 1;
+    constant TxLat_c  : positive := 2;
     constant Word_c   : time     := 20 us;
 
 begin
@@ -61,6 +65,9 @@ begin
             ClkFreqHz_g  => ClkFreqHz_g,
             SyncStages_g => SyncStages_g
         );
+
+    -- Every test ends within 20 ms of simulated time (the longest takes about 3 ms)
+    test_runner_watchdog(runner, 20 ms);
 
     p_main : process is
         type DataArr_t is array (natural range <>) of std_logic_vector(15 downto 0);
@@ -84,26 +91,39 @@ begin
         -- Bit rates 0.99, 0.995, 1.0, 1.005, 1.01 Mb/s as half bits
         constant Rates_c    : TimeArr_t(0 to 4) := (500 ns / 0.99, 500 ns / 0.995, 500 ns, 500 ns / 1.005,
                                                     500 ns / 1.01);
-        constant Jitters_c  : JitArr_t(0 to 2)  := (TbJitRandom, TbJitAlternate, TbJitStretchSync);
+        constant Jitters_c  : JitArr_t(0 to 3)  := (TbJitRandom, TbJitAlternate, TbJitStretchSync, TbJitShrinkSync);
         constant Windows_c  : TimeArr_t(0 to 3) := (0 ns, 50 ns, 100 ns, 200 ns);
         constant Glitch_c   : TimeArr_t(0 to 2) := (20 ns, 40 ns, 49 ns);
-        -- Faults of TC-CD-10 with their bit, time and expected validation result
-        constant ErrFault_c : FaultArr_t(0 to 11) := (TbFaultSyncHalf, TbFaultSyncHalf, TbFaultMissMid, TbFaultMissMid,
+        -- Faults of TC-CD-10 with their data, bit, time and expected validation result. 0xA5A5 has the parity
+        -- bit '1', so its extra bits (starting with '1') give two half-bit intervals after the reference crossing;
+        -- 0xA5A4 has the parity bit '0', so the first half of its extra bit merges with the second half of the
+        -- parity bit (a full-bit interval)
+        constant ErrFault_c : FaultArr_t(0 to 12) := (TbFaultSyncHalf, TbFaultSyncHalf, TbFaultMissMid, TbFaultMissMid,
                                                       TbFaultMissMid, TbFaultShiftMid, TbFaultShort, TbFaultShort,
-                                                      TbFaultShort, TbFaultExtra, TbFaultExtra, TbFaultParity);
-        constant ErrBit_c   : NatArr_t(0 to 11)   := (0, 0, 0, 7, 16, 7, 1, 8, 16, 1, 2, 0);
-        constant ErrTime_c  : TimeArr_t(0 to 11)  := (1.0 us, 2.5 us, 0 ns, 0 ns, 0 ns, 300 ns, 0 ns, 0 ns, 0 ns, 0 ns,
-                                                      0 ns, 0 ns);
-        constant ErrKind_c  : ErrArr_t(0 to 11)   := (RxErrSync_c, RxErrSync_c, RxErrManchester_c, RxErrManchester_c,
+                                                      TbFaultShort, TbFaultExtra, TbFaultExtra, TbFaultParity,
+                                                      TbFaultExtra);
+        constant ErrData_c  : DataArr_t(0 to 12)  := (12 => x"A5A4", others => x"A5A5");
+        constant ErrBit_c   : NatArr_t(0 to 12)   := (0, 0, 0, 7, 16, 7, 1, 8, 16, 1, 2, 0, 1);
+        constant ErrTime_c  : TimeArr_t(0 to 12)  := (1.0 us, 2.5 us, 0 ns, 0 ns, 0 ns, 300 ns, 0 ns, 0 ns, 0 ns, 0 ns,
+                                                      0 ns, 0 ns, 0 ns);
+        constant ErrKind_c  : ErrArr_t(0 to 12)   := (RxErrSync_c, RxErrSync_c, RxErrManchester_c, RxErrManchester_c,
                                                       RxErrBitCount_c, RxErrManchester_c, RxErrBitCount_c,
                                                       RxErrBitCount_c, RxErrBitCount_c, RxErrBitCount_c,
-                                                      RxErrBitCount_c, RxErrParity_c);
-        constant Echo_c     : TimeArr_t(0 to 1)   := (400 ns, 1 us);
+                                                      RxErrBitCount_c, RxErrParity_c, RxErrBitCount_c);
+        -- First sync halves merged with the parity bit before: 1.4 us and 1.65 us after the reference crossing
+        constant Merge_c    : TimeArr_t(0 to 1) := (0.9 us, 1.15 us);
+        -- First sync halves after an idle line (TC-CD-19): accepted from 0.75 us
+        constant First_c    : TimeArr_t(0 to 2) := (0.85 us, 1.0 us, 1.2 us);
+        constant Echo_c     : TimeArr_t(0 to 1) := (400 ns, 1 us);
         -- Echo faults of TC-CD-18 and the word of the transmission they affect
-        constant EchoFlt_c  : EchoArr_t(0 to 2) := (TbEchoFlipBit, TbEchoParity, TbEchoDrop);
-        constant EchoWord_c : NatArr_t(0 to 2)  := (5, 2, 7);
+        constant EchoFlt_c  : EchoArr_t(0 to 4) := (TbEchoFlipBit, TbEchoFlipTwoBits, TbEchoParity, TbEchoSync,
+                                                    TbEchoDrop);
+        constant EchoWord_c : NatArr_t(0 to 4)  := (5, 4, 2, 6, 7);
+        -- Mid-sync crossings of model words after the end of a transmission: inside and outside the own window
+        constant OwnOff_c   : TimeArr_t(0 to 1) := (0.6 us, 1.4 us);
 
-        variable Seed1_v : positive := 3;
+        -- Random data differ between the configurations
+        variable Seed1_v : positive := 3 + ClkFreqHz_g / 1_000_000 + 1000 * SyncStages_g;
         variable Seed2_v : positive := 1999;
         variable Words_v : TxWordArr_t(0 to 39);
         variable TV_v    : time;
@@ -114,6 +134,7 @@ begin
         variable K_v     : natural;
         variable R_v     : natural;
         variable X_v     : natural;
+        variable Busy_v  : natural;
         variable D_v     : std_logic_vector(15 downto 0);
         variable D2_v    : std_logic_vector(15 downto 0);
         variable S_v     : std_logic;
@@ -126,7 +147,6 @@ begin
         variable Txn_v   : TbTxn_t;
         variable Bit0_v  : std_logic_vector(15 downto 0);
         variable Bit1_v  : std_logic_vector(15 downto 0);
-        variable Cov_v   : natural;
         variable Exp_v   : integer;
         variable Dt_v    : time;
 
@@ -349,7 +369,7 @@ begin
             check_value(L_v.Data, data, ERROR, "data at the outputs");
             T_v        := TbBus_v.txnGet(b, TbBus_v.txnCount(b) - 1);
             check_value(T_v.TEnd - T_v.TStart, Word_c, ERROR, "Bus_TxInh low for 20 bit times");
-            check_value(T_v.TStart - Tv_v, TxLatency_c * Period_c, ERROR, "sync starts txLatency cycles later");
+            check_value(T_v.TStart - Tv_v, TxLat_c * Period_c, ERROR, "sync starts txLatency cycles later");
             check_value(TbBus_v.txnCount(1 - b), Oth_v, ERROR, "other bus idle");
             Bit1_v     := Bit1_v or data;
             Bit0_v     := Bit0_v or not data;
@@ -414,6 +434,7 @@ begin
     -- Comment for the style checker: subprograms above, statements below
     begin
         test_runner_setup(runner, runner_cfg);
+        TbBus_v.setSeed(Seed1_v + 17);
         disable_log_msg(ALL_MESSAGES);
         enable_log_msg(ID_LOG_HDR);
         enable_log_msg(ID_SEQUENCER);
@@ -483,20 +504,29 @@ begin
                 doReset;
 
                 for l in 0 to 4 loop
-                    N_v   := Lengths_c(l);
+                    N_v    := Lengths_c(l);
                     makeWords(N_v, l);
-                    R_v   := TbEv_v.readyCount;
-                    M_v   := TbBus_v.rxCount(0);
-                    K_v   := TbBus_v.txnCount(0);
-                    X_v   := TbEv_v.txCount;
+                    R_v    := TbEv_v.readyCount;
+                    M_v    := TbBus_v.rxCount(0);
+                    K_v    := TbBus_v.txnCount(0);
+                    X_v    := TbEv_v.txCount;
+                    Busy_v := TbEv_v.busyCount;
                     txSend(Words_v(0 to N_v - 1), 0, TV_v, E1_v);
                     waitTxDone(X_v + 1, N_v * Word_c + 10 us);
                     wait for 1 us;
                     check_value(TbEv_v.txGet(X_v).Result, TxResultComplete_c, ERROR, "result complete");
-                    Txn_v := TbBus_v.txnGet(0, K_v);
+                    Txn_v  := TbBus_v.txnGet(0, K_v);
+                    -- Tx_Busy from the acceptance of the first word to the end of the last half bit at the encoder,
+                    -- Tx_Done in the cycle after it; the output registers return to idle one cycle later
+                    check_value(TbEv_v.busyCount - Busy_v, 2, ERROR, "Tx_Busy rises and falls once");
+                    check_value(TbEv_v.busyGet(Busy_v), E1_v, ERROR, "Tx_Busy from the acceptance of the first word");
+                    check_value(TbEv_v.busyGet(Busy_v + 1), Txn_v.TEnd - Period_c, ERROR,
+                                "Tx_Busy until the last half bit");
+                    check_value(TbEv_v.txGet(X_v).T, Txn_v.TEnd - Period_c, ERROR,
+                                "Tx_Done in the cycle after the last half bit");
                     check_value(Txn_v.Words, N_v, ERROR, "words in the transmission");
                     check_value(Txn_v.TEnd - Txn_v.TStart, N_v * Word_c, ERROR, "contiguous words (TxInh low)");
-                    check_value(Txn_v.TStart - TV_v, TxLatency_c * Period_c, ERROR, "first sync after txLatency");
+                    check_value(Txn_v.TStart - TV_v, TxLat_c * Period_c, ERROR, "first sync after txLatency");
 
                     for i in 0 to N_v - 1 loop
                         L1_v := TbBus_v.rxGet(0, M_v + i);
@@ -527,7 +557,7 @@ begin
                 TbTxSync  <= '1';
                 TbTxData  <= x"1111";
                 TbTxLast  <= '0';
-                wait until rising_edge(TbClk) and TbTxReady = '1';
+                o1553WaitHighAtEdge(TbClk, TbTxReady, 40 us, "word accepted");
                 E1_v      := now;
                 TbTxValid <= '0';
                 wait until rising_edge(TbClk) and now >= E1_v + 19 us + Period_c;
@@ -535,7 +565,7 @@ begin
                 TbTxSync  <= '0';
                 TbTxData  <= x"2222";
                 TbTxLast  <= '1';
-                wait until rising_edge(TbClk) and TbTxReady = '1' for 40 us;
+                o1553WaitHighAtEdge(TbClk, TbTxReady, 40 us, "late word accepted");
                 TbTxValid <= '0';
                 waitTxDone(X_v + 2, 60 us);
                 wait for 1 us;
@@ -552,7 +582,7 @@ begin
                 TbTxSync  <= '1';
                 TbTxData  <= x"3333";
                 TbTxLast  <= '0';
-                wait until rising_edge(TbClk) and TbTxReady = '1';
+                o1553WaitHighAtEdge(TbClk, TbTxReady, 40 us, "word accepted");
                 E1_v      := now;
                 TbTxValid <= '0';
                 wait until rising_edge(TbClk) and now >= E1_v + 19 us;
@@ -560,7 +590,7 @@ begin
                 TbTxSync  <= '0';
                 TbTxData  <= x"4444";
                 TbTxLast  <= '1';
-                wait until rising_edge(TbClk) and TbTxReady = '1' for 40 us;
+                o1553WaitHighAtEdge(TbClk, TbTxReady, 40 us, "late word accepted");
                 TbTxValid <= '0';
                 waitTxDone(X_v + 1, 60 us);
                 wait for 1 us;
@@ -582,7 +612,7 @@ begin
                     TbTxSync  <= Words_v(0).Sync;
                     TbTxData  <= Words_v(0).Data;
                     TbTxLast  <= '0';
-                    wait until rising_edge(TbClk) and TbTxReady = '1';
+                    o1553WaitHighAtEdge(TbClk, TbTxReady, 40 us, "word accepted");
                     TS_v      := now + Period_c;
                     -- Second word presented (accepted at the start of the parity bit)
                     TbTxSync  <= Words_v(1).Sync;
@@ -610,8 +640,8 @@ begin
             elsif run("test_decode_words") then
                 log(ID_LOG_HDR, "TC-CD-06 decoding of both syncs, merged and not merged with the bits around them");
                 doReset;
-                Cov_v := 0;
 
+                -- SYNC_MERGE: the loops enumerate the eight bins, each pair is checked
                 for s in 0 to 1 loop
                     S_v := '1' when s = 0 else '0';
 
@@ -633,14 +663,11 @@ begin
                             checkRx(0, M_v - 2, '0', D2_v, RxErrNone_c, "SYNC_MERGE word A");
                             checkRx(0, M_v - 1, S_v, D_v, RxErrNone_c, "SYNC_MERGE word B");
                             check_value(TbEv_v.rxGet(0, M_v - 1).Contig, '1', ERROR, "word B contiguous");
-                            Cov_v   := Cov_v + 1;
                         end loop;
 
                     end loop;
 
                 end loop;
-
-                check_value(Cov_v, 8, ERROR, "SYNC_MERGE: all combinations");
 
                 for i in 1 to 40 loop
                     rnd16(D_v);
@@ -651,6 +678,21 @@ begin
                 waitModel(1);
                 checkAllSent(0, "bus A");
                 checkAllSent(1, "bus B");
+                -- Every bit position decoded as '0' and as '1'
+                Bit0_v := (others => '0');
+                Bit1_v := (others => '0');
+
+                for b in 0 to 1 loop
+
+                    for i in 0 to TbEv_v.rxCount(b) - 1 loop
+                        Bit1_v := Bit1_v or TbEv_v.rxGet(b, i).Data;
+                        Bit0_v := Bit0_v or not TbEv_v.rxGet(b, i).Data;
+                    end loop;
+
+                end loop;
+
+                check_value(Bit0_v, x"FFFF", ERROR, "DATA_BITS: every bit position decoded as '0'");
+                check_value(Bit1_v, x"FFFF", ERROR, "DATA_BITS: every bit position decoded as '1'");
 
             elsif run("test_decode_latency") then
                 log(ID_LOG_HDR, "TC-CD-07 word event at rxLatency after the reference crossing");
@@ -685,8 +727,8 @@ begin
             elsif run("test_decode_tolerance") then
                 log(ID_LOG_HDR, "TC-CD-08 bit rate, zero-crossing deviation and zero windows");
                 doReset;
-                Cov_v := 0;
 
+                -- BIT_RATE x CROSSING_DEVIATION x ZERO_WINDOW: the loops enumerate the bins, each pair is checked
                 for r in Rates_c'range loop
 
                     for j in Jitters_c'range loop
@@ -708,7 +750,6 @@ begin
                             check_value(TbEv_v.rxCount(0) - M_v, 2, ERROR,
                                         "rate " & to_string(r) & ", deviation " & to_string(j) & ", zero window " &
                                         to_string(z) & ": two word events");
-                            Cov_v := Cov_v + 1;
                         end loop;
 
                     end loop;
@@ -717,13 +758,14 @@ begin
                     TbBus_v.setZeroWindow(0, 300 ns);
                     rnd16(D_v);
                     rnd16(D2_v);
+                    M_v := TbEv_v.rxCount(0);
                     TbBus_v.txPush(0, tbWord(D_v(0), D_v, 6 us));
                     TbBus_v.txPush(0, tbWord(D2_v(0), D2_v));
                     waitModel(0);
-                    Cov_v := Cov_v + 1;
+                    check_value(TbEv_v.rxCount(0) - M_v, 2, ERROR,
+                                "rate " & to_string(r) & ", zero window 300 ns: two word events");
                 end loop;
 
-                check_value(Cov_v, 65, ERROR, "BIT_RATE x CROSSING_DEVIATION x ZERO_WINDOW combinations");
                 checkAllSent(0, "tolerance words");
 
             elsif run("test_decode_glitches") then
@@ -763,15 +805,15 @@ begin
                 doReset;
 
                 for f in ErrFault_c'range loop
-                    TbBus_v.txPush(0, faultWord('1', x"A5A5", 10 us, ErrFault_c(f), ErrBit_c(f), ErrTime_c(f)));
+                    TbBus_v.txPush(0, faultWord('1', ErrData_c(f), 10 us, ErrFault_c(f), ErrBit_c(f), ErrTime_c(f)));
                     TbBus_v.txPush(0, tbWord('0', std_logic_vector(to_unsigned(16#0F00# + f, 16)), 10 us));
                 end loop;
 
                 waitModel(0);
-                checkCount(0, 24, "one event per faulty and per valid word");
+                checkCount(0, 2 * ErrFault_c'length, "one event per faulty and per valid word");
 
                 for f in ErrFault_c'range loop
-                    checkRx(0, 2 * f, '1', x"A5A5", ErrKind_c(f), "ERROR_KIND fault " & to_string(f));
+                    checkRx(0, 2 * f, '1', ErrData_c(f), ErrKind_c(f), "ERROR_KIND fault " & to_string(f));
                     checkRx(0, 2 * f + 1, '0', std_logic_vector(to_unsigned(16#0F00# + f, 16)), RxErrNone_c,
                             "valid word after fault " & to_string(f));
                 end loop;
@@ -795,6 +837,38 @@ begin
                 waitModel(0);
                 checkCount(0, 1, "no event without a sync");
                 checkRx(0, 0, '0', x"9876", RxErrNone_c, "valid word after the bits");
+
+            elsif run("test_decode_first_sync") then
+                log(ID_LOG_HDR, "TC-CD-19 first sync half after an idle line");
+                doReset;
+
+                -- Accepted from 0.75 us: first halves of 0.85, 1.0 and 1.2 us, normal second half
+                for i in First_c'range loop
+                    rnd16(D_v);
+                    TbBus_v.txPush(0, faultWord('1', D_v, 10 us, TbFaultSyncFirst, 0, First_c(i)));
+                    waitModel(0);
+                    checkRx(0, i, '1', D_v, RxErrNone_c, "first sync half of " & to_string(First_c(i)));
+                end loop;
+
+                checkCount(0, 3, "words with a short first sync half");
+                -- A first half of 0.65 us is no sync half; the second half (merged with the first half of bit 15 of
+                -- 0x0000) then looks like a first half, and the half bit after it is no second half: sync error
+                TbBus_v.txPush(0, faultWord('1', x"0000", 10 us, TbFaultSyncFirst, 0, 0.65 us));
+                waitModel(0);
+                checkCount(0, 4, "one event for a first sync half of 0.65 us");
+                checkRx(0, 3, '1', x"0000", RxErrSync_c, "first sync half of 0.65 us");
+                -- Only the first half is widened: a first half of 1.0 us and a second half of 1.0 us
+                W_v            := faultWord('1', x"8000", 10 us, TbFaultSyncBoth, 0, 1.0 us);
+                W_v.FaultTime2 := 1.0 us;
+                TbBus_v.txPush(0, W_v);
+                waitModel(0);
+                checkCount(0, 5, "one event for a second sync half of 1.0 us");
+                checkRx(0, 4, '1', x"8000", RxErrSync_c, "second sync half of 1.0 us after a first half of 1.0 us");
+                -- A valid word follows
+                TbBus_v.txPush(0, tbWord('0', x"1357", 10 us));
+                waitModel(0);
+                checkCount(0, 6, "valid word after the faults");
+                checkRx(0, 5, '0', x"1357", RxErrNone_c, "valid word after the faults");
 
             elsif run("test_decode_gap") then
                 log(ID_LOG_HDR, "TC-CD-12 gap and contiguity");
@@ -838,6 +912,27 @@ begin
                     check_value(Ev_v.Contig, S_v, ERROR, "contiguous flag of pair " & to_string(g));
                 end loop;
 
+                -- Lower end: the first sync half merged with the second half of the parity bit (a data sync after
+                -- the parity bit '1' of 0x0000), mid-sync crossings 1.4 us and 1.65 us after the reference crossing
+                for g in Merge_c'range loop
+                    rnd16(D_v);
+                    TbBus_v.txPush(0, tbWord('0', x"0000", 10 us));
+                    TbBus_v.txPush(0, faultWord('0', D_v, 0 ns, TbFaultSyncFirst, 0, Merge_c(g)));
+                    waitModel(0);
+                    M_v   := TbEv_v.rxCount(0);
+                    Ev_v  := TbEv_v.rxGet(0, M_v - 1);
+                    L1_v  := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 2);
+                    L2_v  := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 1);
+                    check_value(abs (L2_v.TMidSync - L1_v.TRef - 0.5 us - Merge_c(g)) <= 1 ps, ERROR,
+                                "stimulus of the merged pair");
+                    Exp_v := (L2_v.TMidSync - L1_v.TRef + Period_c / 2) / Period_c;
+                    checkRx(0, M_v - 1, '0', D_v, RxErrNone_c, "second word of merged pair " & to_string(g));
+                    check_value(abs (Ev_v.Gap - Exp_v) <= 1, ERROR,
+                                "gap " & to_string(Ev_v.Gap) & " cycles, stimulus " & to_string(Exp_v));
+                    S_v   := '1' when g = 1 else '0';
+                    check_value(Ev_v.Contig, S_v, ERROR, "contiguous flag of merged pair " & to_string(g));
+                end loop;
+
                 -- An invalid word after a long idle does not restart the gap
                 TbBus_v.txPush(0, faultWord('1', x"2222", 70000 * Period_c, TbFaultParity, 0, 0 ns));
                 TbBus_v.txPush(0, tbWord('1', x"3333", 10 us));
@@ -846,6 +941,21 @@ begin
                 checkRx(0, M_v - 2, '1', x"2222", RxErrParity_c, "invalid word after a long idle");
                 checkRx(0, M_v - 1, '1', x"3333", RxErrNone_c, "valid word after it");
                 check_value(TbEv_v.rxGet(0, M_v - 1).Gap, 65535, ERROR, "gap from the last valid word: all ones");
+                -- A zero gap of 0.5 us, above the idle threshold of 0.4 us, with the same polarity on both sides (the
+                -- parity bit '1' of 0x0000 ends negative, the data sync begins negative): the second word is decoded
+                TbBus_v.txPush(0, tbWord('0', x"0000", 10 us));
+                TbBus_v.txPush(0, tbWord('0', x"4567", 0.5 us));
+                waitModel(0);
+                M_v   := TbEv_v.rxCount(0);
+                L1_v  := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 2);
+                L2_v  := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 1);
+                check_value(L2_v.TStart - L1_v.TEnd, 0.5 us, ERROR, "stimulus: zero gap of 0.5 us");
+                checkRx(0, M_v - 1, '0', x"4567", RxErrNone_c, "word after a zero gap of 0.5 us");
+                Ev_v  := TbEv_v.rxGet(0, M_v - 1);
+                Exp_v := (L2_v.TMidSync - L1_v.TRef + Period_c / 2) / Period_c;
+                check_value(abs (Ev_v.Gap - Exp_v) <= 1, ERROR,
+                            "gap " & to_string(Ev_v.Gap) & " cycles after a zero gap, stimulus " & to_string(Exp_v));
+                check_value(Ev_v.Contig, '0', ERROR, "word after a zero gap of 0.5 us: not contiguous");
 
             elsif run("test_both_buses") then
                 log(ID_LOG_HDR, "TC-CD-13 both buses independent");
@@ -916,6 +1026,22 @@ begin
                 waitModel(0);
                 checkCount(0, 2, "no event for the interrupted word");
                 checkRx(0, 1, '1', x"8888", RxErrNone_c, "word after enabling the bus again");
+                -- Bus B disabled and enabled again during the third word of a transmission: its outputs stay idle
+                -- from the disable to the end of the transmission, no partial word follows
+                X_v        := TbEv_v.txCount;
+                K_v        := TbBus_v.txnCount(1);
+                makeWords(3, 11);
+                txSend(Words_v(0 to 2), 1, TV_v, E1_v);
+                TS_v       := TV_v + TxLat_c * Period_c;
+                wait for TS_v + 41 us - now;
+                TbCfgBusEn <= "01";
+                wait for 5 us;
+                TbCfgBusEn <= "11";
+                waitTxDone(X_v + 1, 40 us);
+                wait for 1 us;
+                check_value(TbBus_v.txnCount(1) - K_v, 1, ERROR, "no transmission after enabling the bus again");
+                check_value(TbBus_v.txnGet(1, K_v).Words, 2, ERROR, "two words before the disable");
+                check_value(TbEv_v.txGet(X_v).Supp, '1', ERROR, "transmission cut by the disable: suppressed");
 
             elsif run("test_shutdown") then
                 log(ID_LOG_HDR, "TC-CD-15 transmitter shutdown");
@@ -932,14 +1058,32 @@ begin
                 waitTxDone(X_v + 1, 40 us);
                 check_value(TbEv_v.txGet(X_v).Supp, '1', ERROR, "transmission on the shut-down bus suppressed");
                 check_value(TbBus_v.txnCount(0), K_v, ERROR, "nothing sent on bus A");
-                M_v        := TbBus_v.rxCount(1);
+                -- A word of the model on bus A during a suppressed transmission on bus A is no own word
+                X_v         := TbEv_v.txCount;
+                M_v         := TbEv_v.rxCount(0);
+                W_v         := tbWord('1', x"5A5A");
+                W_v.StartAt := now + 10 us;
+                TbBus_v.txPush(0, W_v);
+                makeWords(3, 13);
+                txSend(Words_v(0 to 2), 0, TV_v, E1_v);
+                waitModel(0);
+                waitTxDone(X_v + 1, 40 us);
+                check_value(TbEv_v.txGet(X_v).Supp, '1', ERROR, "suppressed transmission of three words");
+                checkRx(0, M_v, '1', x"5A5A", RxErrNone_c, "word during a suppressed transmission");
+                check_value(TbEv_v.rxGet(0, M_v).Own, '0', ERROR, "word during a suppressed transmission: not own");
+                Words_v(0)  := (Sync => '1',
+                                Data => x"1111");
+                X_v         := TbEv_v.txCount - 1;
+                M_v         := TbBus_v.rxCount(1);
                 txSend(Words_v(0 to 0), 1, TV_v, E1_v);
                 waitTxDone(X_v + 2, 40 us);
                 wait for 1 us;
                 check_value(TbEv_v.txGet(X_v + 1).Supp, '0', ERROR, "bus B transmits");
                 check_value(TbBus_v.rxCount(1), M_v + 1, ERROR, "word on bus B");
-                -- Shutdown during a transmission: the bus goes idle at once
+                -- Shutdown during a transmission: the bus goes idle at once; the override during the rest of the
+                -- transmission does not resume it
                 X_v     := TbEv_v.txCount;
+                K_v     := TbBus_v.txnCount(1);
                 txSend(Words_v(0 to 0), 1, TV_v, E1_v);
                 wait until rising_edge(TbClk) and now >= E1_v + 5 us;
                 TbSdSet <= "10";
@@ -948,8 +1092,11 @@ begin
                 wait until rising_edge(TbClk);
                 wait for Period_c / 4;
                 check_value(TbBusTxInh(1), '1', ERROR, "bus B off after the shutdown");
+                pulse(TbSdClr, "10");
                 waitTxDone(X_v + 1, 40 us);
+                wait for 1 us;
                 check_value(TbEv_v.txGet(X_v).Supp, '1', ERROR, "transmission cut by the shutdown");
+                check_value(TbBus_v.txnCount(1) - K_v, 1, ERROR, "no transmission after the override");
                 pulse(TbSdClr, "11");
                 clk(2);
                 check_value(TbStatShut, "00", ERROR, "override of both shutdowns");
@@ -979,6 +1126,29 @@ begin
                 check_value(TbEv_v.txGet(X_v).Supp, '0', ERROR, "33 words not cut");
                 check_value(TbBus_v.txnGet(0, K_v).Words, 33, ERROR, "33 words sent");
                 check_value(TbStatFs, "00", ERROR, "no fail-safe state after 660 us");
+                -- Two transmissions of 33 words back to back (one idle cycle between them) count as one: cut 700 us
+                -- after the start of the first. Before them a pause of 10 us restarts the timer (at least 2 us)
+                wait for 10 us;
+                makeWords(33, 4);
+                X_v   := TbEv_v.txCount;
+                K_v   := TbBus_v.txnCount(0);
+                txSend(Words_v(0 to 32), 0, TV_v, E1_v);
+                TS_v  := TV_v + TxLat_c * Period_c;
+                txSend(Words_v(0 to 32), 0, TV_v, E1_v);
+                waitTxDone(X_v + 2, 700 us);
+                wait for 1 us;
+                check_value(TbBus_v.txnCount(0) - K_v, 2, ERROR, "two transmissions back to back");
+                check_value(TbBus_v.txnGet(0, K_v + 1).TStart - TbBus_v.txnGet(0, K_v).TEnd <= 2 * Period_c, ERROR,
+                            "second transmission at once after the first");
+                Txn_v := TbBus_v.txnGet(0, K_v + 1);
+                check_value(Txn_v.TEnd - TS_v >= 700 us and Txn_v.TEnd - TS_v <= 700 us + 3 * Period_c, ERROR,
+                            "cut 700 us after the start of the first: " & to_string(Txn_v.TEnd - TS_v));
+                check_value(TbStatFs, "01", ERROR, "fail-safe state of bus A after back-to-back transmissions");
+                check_value(TbEv_v.txGet(X_v).Supp, '0', ERROR, "first transmission not cut");
+                check_value(TbEv_v.txGet(X_v + 1).Supp, '1', ERROR, "second transmission cut");
+                pulse(TbFsClr, "01");
+                clk(2);
+                check_value(TbStatFs, "00", ERROR, "bus A released");
                 -- 40 words on bus B: cut 700 us after the start
                 makeWords(40, 2);
                 X_v   := TbEv_v.txCount;
@@ -1013,6 +1183,17 @@ begin
                 txSend(Words_v(0 to 0), 1, TV_v, E1_v);
                 wait for 25 us;
                 check_value(TbBus_v.rxCount(1), M_v + 1, ERROR, "bus B transmits again");
+                -- A release during the rest of a cut transmission does not resume it
+                makeWords(40, 5);
+                X_v := TbEv_v.txCount;
+                K_v := TbBus_v.txnCount(1);
+                txSend(Words_v(0 to 39), 1, TV_v, E1_v);
+                check_value(TbStatFs, "10", ERROR, "fail-safe state of bus B in its last word");
+                pulse(TbFsClr, "10");
+                waitTxDone(X_v + 1, 40 us);
+                wait for 1 us;
+                check_value(TbBus_v.txnCount(1) - K_v, 1, ERROR, "no transmission after the release");
+                check_value(TbEv_v.txGet(X_v).Supp, '1', ERROR, "cut transmission suppressed");
                 -- The reset clears the fail-safe state
                 makeWords(40, 3);
                 txSend(Words_v(0 to 39), 0, TV_v, E1_v);
@@ -1049,7 +1230,7 @@ begin
                 M_v         := TbEv_v.rxCount(0);
                 makeWords(2, 6);
                 txSend(Words_v(0 to 1), 0, TV_v, E1_v);
-                TS_v        := TV_v + TxLatency_c * Period_c;
+                TS_v        := TV_v + TxLat_c * Period_c;
                 W_v         := tbWord('1', x"C0DE");
                 W_v.StartAt := TS_v + Word_c + 19.5 us + 4.0 us - 1.5 us;
                 TbBus_v.txPush(0, W_v);
@@ -1071,6 +1252,27 @@ begin
                 TbBus_v.setEcho(0, false, 400 ns);
                 wait for 50 us;
 
+                -- End of the window, with the echo off: a model word whose mid-sync crossing lies 0.6 us after the end
+                -- of the transmission is an own word (loopDelayMax 1.0 us), one 1.4 us after it is not
+                for k in OwnOff_c'range loop
+                    M_v         := TbEv_v.rxCount(0);
+                    makeWords(1, 8 + k);
+                    txSend(Words_v(0 to 0), 0, TV_v, E1_v);
+                    TS_v        := TV_v + TxLat_c * Period_c + Word_c;
+                    W_v         := tbWord('1', x"0E0E");
+                    W_v.StartAt := TS_v + OwnOff_c(k) - 1.5 us;
+                    TbBus_v.txPush(0, W_v);
+                    waitModel(0);
+                    check_value(TbEv_v.rxCount(0) - M_v, 1, ERROR, "one word after the transmission");
+                    checkRx(0, M_v, '1', x"0E0E", RxErrNone_c, "word after the transmission");
+                    S_v         := '1' when k = 0 else '0';
+                    check_value(TbEv_v.rxGet(0, M_v).Own, S_v, ERROR,
+                                "own flag of a word " & to_string(OwnOff_c(k)) & " after the transmission");
+                    Dt_v        := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 1).TMidSync -
+                                   TbBus_v.txnGet(0, TbBus_v.txnCount(0) - 1).TEnd;
+                    check_value(Dt_v, OwnOff_c(k), ERROR, "stimulus after the end of the transmission");
+                end loop;
+
             elsif run("test_monitor") then
                 log(ID_LOG_HDR, "TC-CD-18 transmission monitor");
                 doReset;
@@ -1086,7 +1288,7 @@ begin
                 for m in 0 to 1 loop
                     TbCfgMonEn <= '1' when m = 0 else '0';
 
-                    for f in 0 to 2 loop
+                    for f in EchoFlt_c'range loop
                         TbBus_v.setEchoFault(0, EchoFlt_c(f), EchoWord_c(f), 3);
                         M_v := TbEv_v.monCount(0);
                         makeWords(10, 9 + f);
@@ -1097,8 +1299,8 @@ begin
                         if m = 0 then
                             check_value(TbEv_v.monCount(0) - M_v, 1, ERROR, "one loopback error for fault " &
                                                                           to_string(f));
-                            if f = 2 then
-                                TS_v := TV_v + TxLatency_c * Period_c + 8 * Word_c + 4 us;
+                            if EchoFlt_c(f) = TbEchoDrop then
+                                TS_v := TV_v + TxLat_c * Period_c + 8 * Word_c + 4 us;
                                 Dt_v := TbEv_v.monGet(0, M_v) - TS_v;
                                 check_value(Dt_v >= -2 * Period_c and Dt_v <= 3 * Period_c, ERROR,
                                             "missing echo reported 4 us after the end of the word");
@@ -1126,7 +1328,7 @@ begin
                 TbTxSync   <= Words_v(0).Sync;
                 TbTxData   <= Words_v(0).Data;
                 TbTxLast   <= '1';
-                wait until rising_edge(TbClk) and TbTxReady = '1';
+                o1553WaitHighAtEdge(TbClk, TbTxReady, 40 us, "word accepted");
                 TbTxValid  <= '0';
                 abortAt(now + 7 us);
                 wait for 30 us;

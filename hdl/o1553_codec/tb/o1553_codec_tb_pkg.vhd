@@ -134,6 +134,13 @@ package o1553_codec_tb_pkg is
 
         impure function readyGet (i : natural) return time;
 
+        -- Clock edges at which Tx_Busy changed (the edge of the register), alternately rising and falling
+        procedure busyPush (t : time);
+
+        impure function busyCount return natural;
+
+        impure function busyGet (i : natural) return time;
+
         procedure clear;
 
     end protected;
@@ -161,6 +168,8 @@ package body o1553_codec_tb_pkg is
         variable MonCnt_v   : NatArr_t := (0, 0);
         variable Ready_v    : TimeArr_t;
         variable ReadyCnt_v : natural  := 0;
+        variable Busy_v     : TimeArr_t;
+        variable BusyCnt_v  : natural  := 0;
 
         procedure rxPush (
             b  : natural;
@@ -237,6 +246,22 @@ package body o1553_codec_tb_pkg is
             return Ready_v(i);
         end function;
 
+        procedure busyPush (t : time) is
+        begin
+            Busy_v(BusyCnt_v) := t;
+            BusyCnt_v         := BusyCnt_v + 1;
+        end procedure;
+
+        impure function busyCount return natural is
+        begin
+            return BusyCnt_v;
+        end function;
+
+        impure function busyGet (i : natural) return time is
+        begin
+            return Busy_v(i);
+        end function;
+
         procedure clear is
         begin
             RxCnt_v    := (0,
@@ -245,6 +270,7 @@ package body o1553_codec_tb_pkg is
             MonCnt_v   := (0,
                            0);
             ReadyCnt_v := 0;
+            BusyCnt_v  := 0;
         end procedure;
 
     end protected body;

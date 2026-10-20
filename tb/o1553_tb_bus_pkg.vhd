@@ -14,7 +14,8 @@
 -- The model is written from MIL-STD-1553B (4.3.3, 4.4.1, 4.5.2.1.2.1) independently of the RTL and
 -- works in continuous time. What it does not reproduce: the analogue waveform (amplitude, rise time,
 -- noise), only the line states after the receiver comparators of a transceiver; collisions of two
--- transmitters are reported, not modelled electrically.
+-- transmitters are neither modelled nor detected (the receiver outputs are the OR of the words of the
+-- model and the echo).
 --
 -- Documentation: hdl/o1553_codec/docs/verification_plan.md (section 1)
 
@@ -36,6 +37,7 @@ package o1553_tb_bus_pkg is
         TbFaultNone,      -- correct word
         TbFaultSyncHalf,  -- second half of the sync lasts FaultTime instead of 1.5 bit times
         TbFaultSyncFirst, -- first half of the sync lasts FaultTime instead of 1.5 bit times
+        TbFaultSyncBoth,  -- first half of the sync lasts FaultTime, the second half FaultTime2
         TbFaultMissMid,   -- bit FaultBit (0 to 16, 16 = parity) has no mid-bit transition
         TbFaultShiftMid,  -- the mid-bit transition of bit FaultBit is shifted by FaultTime
         TbFaultShort,     -- only the first FaultBit bits (0 to 16) are sent, then the line is idle
@@ -47,10 +49,11 @@ package o1553_tb_bus_pkg is
 
     -- Deviation of the zero crossings with respect to the previous zero crossing (MIL 4.5.2.1.2.1)
     type TbJitter_t is (
-        TbJitNone,       -- ideal crossings
-        TbJitRandom,     -- uniform within +/- amplitude
-        TbJitAlternate,  -- +amplitude and -amplitude alternately on successive intervals
-        TbJitStretchSync -- +amplitude on every sync half, -amplitude on the interval after it
+        TbJitNone,        -- ideal crossings
+        TbJitRandom,      -- uniform within +/- amplitude
+        TbJitAlternate,   -- +amplitude and -amplitude alternately on successive intervals
+        TbJitStretchSync, -- +amplitude on every sync half, -amplitude on the interval after it
+        TbJitShrinkSync   -- -amplitude on every sync half, +amplitude on the interval after it
     );
 
     type TbWord_t is record
@@ -61,6 +64,7 @@ package o1553_tb_bus_pkg is
         Fault       : TbFault_t;
         FaultBit    : natural;
         FaultTime   : time;
+        FaultTime2  : time;
         GlitchAt    : time;                          -- glitch after the start of the word (negative: none)
         GlitchLen   : time;
         GlitchLevel : integer range -1 to 1;         -- 1 positive, -1 negative, 0 zero
@@ -94,8 +98,10 @@ package o1553_tb_bus_pkg is
         Words  : natural;
     end record;
 
-    -- Fault of the echo of the own transmission: in word Word of the next transmission
-    type TbEchoFault_t is (TbEchoNone, TbEchoFlipBit, TbEchoParity, TbEchoDrop);
+    -- Fault of the echo of the own transmission: in word Word of the next transmission. FlipBit inverts bit
+    -- Bit (0 = first data bit, the parity is then wrong), FlipTwoBits the bits Bit and Bit + 1 (valid word with
+    -- other data), Parity the parity bit, Sync the sync (valid word of the other sync type), Drop the whole word
+    type TbEchoFault_t is (TbEchoNone, TbEchoFlipBit, TbEchoFlipTwoBits, TbEchoParity, TbEchoSync, TbEchoDrop);
 
     constant TbQueue_c : positive := 256;
     constant TbLog_c   : positive := 2048;
@@ -126,6 +132,9 @@ package o1553_tb_bus_pkg is
             busy : boolean);
 
         impure function isIdle (b : natural) return boolean;
+
+        -- Seeds of the random deviations of both buses (kept by clear)
+        procedure setSeed (seed : positive);
 
         -- Waveform parameters
         procedure setHalfBit (
@@ -221,7 +230,7 @@ package body o1553_tb_bus_pkg is
         gap  : time := 0 ns) return TbWord_t is
     begin
         return (Sync => sync, Data => data, Gap => gap, StartAt => 0 ns, Fault => TbFaultNone, FaultBit => 0,
-                FaultTime => 0 ns, GlitchAt => -1 ns, GlitchLen => 0 ns, GlitchLevel => 0);
+                FaultTime => 0 ns, FaultTime2 => 0 ns, GlitchAt => -1 ns, GlitchLen => 0 ns, GlitchLevel => 0);
     end function;
 
     type TbBus_t is protected body
@@ -306,6 +315,14 @@ package body o1553_tb_bus_pkg is
         begin
             return Count_v(b) = 0 and not Busy_v(b);
         end function;
+
+        procedure setSeed (seed : positive) is
+        begin
+            Seed1_v := (seed,
+                        seed + 101);
+            Seed2_v := (seed + 7919,
+                        seed + 15485);
+        end procedure;
 
         procedure setHalfBit (
             b : natural;

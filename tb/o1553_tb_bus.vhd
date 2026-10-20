@@ -10,11 +10,13 @@
 -- transceivers as the core sees them through its ports. Per bus it
 --  - sends the words of its queue as line states (Manchester II, syncs, odd parity, MIL 4.3.3) with a
 --    programmable half bit, deviation of every zero crossing with respect to the previous one
---    (MIL 4.5.2.1.2.1), zero windows at the crossings, glitches and word faults,
+--    (MIL 4.5.2.1.2.1), zero windows at the crossings (half a window also delays the start and advances
+--    the end of the activity: the receiver threshold), glitches and word faults,
 --  - passes the own transmission of the core back to the receiver outputs with a delay (echo), with
 --    faults on request,
---  - decodes the transmit outputs of the core on the half-bit grid of the transmission, checks the
---    grid, TxP and TxN never '1' together and no transmission while inhibited, and logs every word.
+--  - decodes the transmit outputs of the core by sampling the middle of every half bit of the
+--    transmission, checks that every transition lies on that grid, that TxP and TxN are never '1'
+--    together and that nothing is sent while inhibited, and logs every word and every transmission.
 -- What it does not reproduce: amplitudes, rise times and noise (only the comparator outputs of the
 -- receivers), and collisions of two transmitters (the outputs are ORed).
 --
@@ -217,7 +219,7 @@ begin
                         Bit_v := 1 when W_v.Sync = '1' else -1;
 
                         for i in 0 to 2 loop
-                            if W_v.Fault = TbFaultSyncFirst then
+                            if W_v.Fault = TbFaultSyncFirst or W_v.Fault = TbFaultSyncBoth then
                                 addHalf(Bit_v, W_v.FaultTime / 3);
                             else
                                 addHalf(Bit_v, H_v);
@@ -229,6 +231,8 @@ begin
                         for i in 0 to 2 loop
                             if W_v.Fault = TbFaultSyncHalf then
                                 addHalf(-Bit_v, W_v.FaultTime / 3);
+                            elsif W_v.Fault = TbFaultSyncBoth then
+                                addHalf(-Bit_v, W_v.FaultTime2 / 3);
                             else
                                 addHalf(-Bit_v, H_v);
                             end if;
@@ -313,6 +317,14 @@ begin
                                     Dev_v     := -TbBus_v.getJitterAmp(b);
                                     Stretch_v := false;
                                 end if;
+                            when TbJitShrinkSync =>
+                                if Nom_v(j) - AnchorN_v >= 3 * H_v - 1 ps then
+                                    Dev_v     := -TbBus_v.getJitterAmp(b);
+                                    Stretch_v := true;
+                                elsif Stretch_v then
+                                    Dev_v     := TbBus_v.getJitterAmp(b);
+                                    Stretch_v := false;
+                                end if;
                             when others =>
                                 null;
                         end case;
@@ -323,10 +335,12 @@ begin
                     end if;
                 end loop;
 
-                -- Line state events with zero windows centred on the crossings
+                -- Line state events with zero windows centred on the crossings. The receiver threshold delays the
+                -- start of activity and advances its end by half a zero window (the line rises from zero to the
+                -- threshold, and falls from it to zero)
                 Zw_v  := TbBus_v.getZeroWindow(b);
                 NEv_v := 0;
-                addEvent(T0_v, Lvl_v(0));
+                addEvent(T0_v + Zw_v / 2, Lvl_v(0));
 
                 for j in 1 to N_v - 1 loop
                     if Lvl_v(j - 1) /= Lvl_v(j) then
@@ -339,7 +353,7 @@ begin
                     end if;
                 end loop;
 
-                addEvent(Act_v(N_v), 0);
+                addEvent(Act_v(N_v) - Zw_v / 2, 0);
 
                 -- Glitches: inserted into the event list
                 for wi in 0 to NWords_v - 1 loop
@@ -441,8 +455,17 @@ begin
                                        Half_v = 7 + 2 * TbBus_v.getEchoFaultBit(b) then
                                         Lvl_v := -Lvl_v;
                                     end if;
+                                when TbEchoFlipTwoBits =>
+                                    if Half_v >= 6 + 2 * TbBus_v.getEchoFaultBit(b) and
+                                       Half_v <= 9 + 2 * TbBus_v.getEchoFaultBit(b) then
+                                        Lvl_v := -Lvl_v;
+                                    end if;
                                 when TbEchoParity =>
                                     if Half_v >= 38 then
+                                        Lvl_v := -Lvl_v;
+                                    end if;
+                                when TbEchoSync =>
+                                    if Half_v < 6 then
                                         Lvl_v := -Lvl_v;
                                     end if;
                                 when TbEchoDrop =>

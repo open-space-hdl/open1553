@@ -112,18 +112,25 @@ half bit 39 of the word before, the words are contiguous (CD-EN-05).
 
 - `Shutdown(b)` is set by `Sd_Set(b)`, cleared by `Sd_Clr(b)` and by the reset.
 - `TxEn(b)` = `Cfg_BusEn(b)` and not `Shutdown(b)` and not `FailSafe(b)`; it is output as `Stat_TxEn`.
-- For the bus of the transmission: `TxP` = active and symbol positive and `TxEn`, `TxN` = active and symbol negative
-  and `TxEn`, `TxInh` = not (active and `TxEn`). The other bus is idle.
-- The suppressed flag is cleared at the start of a transmission and set in every cycle in which the encoder is active
-  and `TxEn` of its bus is '0'; it is reported with `Tx_Done` as `Tx_Suppressed`.
-- The selector is combinational apart from `Shutdown` and the suppressed flag, so the fail-safe registers are the only
-  register stage between the encoder and the ports: `txLatency` = 2 (encoder state register, output register).
+- `Cut` is set in the cycle after one in which the encoder is active and `TxEn` of its bus is '0', and cleared when
+  the encoder is idle: once the outputs of a transmission went idle they stay idle until the transmission ends, also
+  when `TxEn` returns in the meantime, so that no partial word follows (CD-BS-02).
+- The bus of the transmission is driven while the encoder is active, `TxEn` is '1' and `Cut` is '0': `TxP` = symbol
+  positive, `TxN` = symbol negative, `TxInh` = '0'. Otherwise, and on the other bus, the outputs are idle.
+- `Sel_TxActive(b)` is '1' while bus b is driven; it opens the own-transmission window of the decoder (section 7.6),
+  so a transmission with idle outputs marks no word on its bus as own (CD-DE-10).
+- The encoder sets its suppressed flag in every cycle in which it is active and its bus is not driven; it is reported
+  with `Tx_Done` as `Tx_Suppressed`.
+- The selector is combinational apart from `Shutdown` and `Cut`, so the fail-safe registers are the only register
+  stage between the encoder and the ports: `txLatency` = 2 (encoder state register, output register).
 
 ## 6. Fail-safe timer and output registers (CD-4, `o1553_codec_fail_safe`, one per bus)
 
 - The entity holds the output registers `Bus_TxP`, `Bus_TxN` and `Bus_TxInh` of its bus.
-- A counter counts the cycles in which the registered `Bus_TxInh` is '0' and is cleared when it is '1'. When it
-  reaches 700 us x `ClkFreq_g`, `FailSafe` is set.
+- A counter counts the cycles in which the registered `Bus_TxInh` is '0'. It is cleared only when `Bus_TxInh` has
+  been '1' for 4`H` cycles (2 us): the transmissions of one terminal are at least 4 us apart, while a protocol engine
+  that runs away and starts transmissions back to back (one idle cycle between them) keeps the counter running. When
+  it reaches 700 us x `ClkFreq_g`, `FailSafe` is set.
 - While `FailSafe` is set, the output registers load `TxP` = `TxN` = '0' and `TxInh` = '1' whatever the selector
   presents. `Fs_Clr` and the reset clear `FailSafe`.
 - The timer observes only the registered outputs, so it cuts a transmission also when the encoder or the selector
@@ -183,13 +190,20 @@ With 150 ns zero-crossing deviation and a bit rate 1 % off, a Q4 interval reache
 2.2325 us and a Q3 interval at least 1.5 x 0.99 - 0.15 - 0.0625 = 1.2725 us; every class keeps at least 17 ns to its
 bounds (CD-DE-03). At 48 MHz and above the margin is at least 59 ns.
 
+The first interval after an idle line runs from the start of activity to the mid-sync crossing. Its start is no zero
+crossing: the receiver threshold delays it by up to half the zero window (150 ns), and the deviation of the mid-sync
+crossing is not bounded by a crossing before it. It lasts at least 1.5 x 0.99 - 0.15 - 0.15 - 0.0625 = 1.12 us at
+16 MHz, below Q3. For this interval only, Q2 also counts as a sync half: a sync after an idle line is recognised from
+0.75 us (specification, section 6). Manchester bits without a sync have their first crossing 0.5 us after the start
+of activity (at most 0.72 us), so they still do not start a sync.
+
 ### 7.5 Word state machine
 
 ![Word state machine of the decoder: Hunt_s, SyncEnd_s, Bits_s and Check_s](img/o1553_codec_decoder_fsm.drawio.svg)
 
 | State | Event | Action | Next state |
 | --- | --- | --- | --- |
-| `Hunt_s` | Crossing after a Q3 or Q4 interval | Mid-sync crossing: falling = command/status sync, rising = data sync; store its time | `SyncEnd_s` |
+| `Hunt_s` | Crossing after a Q3 or Q4 interval, or after a Q2 interval from the start of activity (first sync half after an idle line, section 7.4) | Mid-sync crossing: falling = command/status sync, rising = data sync; store its time | `SyncEnd_s` |
 | `Hunt_s` | Other crossing, idle | None | `Hunt_s` |
 | `SyncEnd_s` | Crossing after Q3 in the direction of a bit boundary | Boundary crossing before bit 0 | `Bits_s` (boundary phase) |
 | `SyncEnd_s` | Crossing after Q4 | Mid-bit crossing of bit 0: falling = one, rising = zero | `Bits_s` (mid phase) |
@@ -201,8 +215,10 @@ bounds (CD-DE-03). At 48 MHz and above the margin is at least 59 ns.
 | `Bits_s` | Other interval | Manchester error | `Hunt_s` |
 | `Bits_s` | Idle | Bit count error (too few bits) | `Hunt_s` |
 | `Check_s` | Crossing after Q2 from the reference, or a second Q1 after a Q1 | Bit count error (a bit follows the parity bit) | `Hunt_s` |
+| `Check_s` | Crossing after a sync half (the classes of `Hunt_s`) before the check timer ends | Word event: valid, or parity error; the crossing is the mid-sync crossing of the next word | `SyncEnd_s` |
+| `Check_s` | First crossing after an idle line, not after a sync half | None: it is no bit of this word | `Check_s` |
 | `Check_s` | Check timer at 3`H` + `F` cycles after the reference crossing | Word event: valid, or parity error when the parity is even | `Hunt_s` |
-| others | | Recovery (section 10) | `Hunt_s` |
+| others | in every cycle, also without a crossing | Recovery (section 10) | `Hunt_s` |
 
 The interval context (time and direction of the last crossing) is kept across the states, so that a boundary crossing
 seen in `Check_s` is the start of the first sync half of a contiguous next word in `Hunt_s`. Only a Q3 or Q4 interval
@@ -224,7 +240,8 @@ data bits decoded so far, the others '0'.
   crossing its value (corrected by the half-cycle of the stamps) is the gap of the new word; contiguous is 2.0 us +/-
   0.4 us, that is 3.2`H` to 4.8`H` cycles (CD-DE-09). Before the first valid word and after the counter saturated,
   the gap is all ones.
-- The own-transmission window of a bus is '1' while the encoder transmits on this bus and for `loopCycles` +
+- The own-transmission window of a bus is '1' while the encoder drives this bus (`Sel_TxActive`, section 5) and for
+  `loopCycles` +
   `SyncStages_g` + `F` + 2 cycles after, where `loopCycles` = 2`H` (1.0 us, `loopDelayMax`); the extension aligns the
   window with the time at which the decoder accepts a crossing. The window is sampled when the mid-sync crossing of a
   word is accepted, and the sample is the own flag of that word (CD-DE-10). The decision is taken per word from its
@@ -272,6 +289,7 @@ response time from this table.
 
 - After the reset: encoder `Idle_s`, all buses idle, no shutdown, no fail-safe state, decoders in `Hunt_s` with no
   previous crossing and the gap all ones (CD-CF-02).
-- Every state machine has a `when others` branch to its idle state. All registers rely on the TMR of the synthesis tool;
+- Every state machine has a `when others` branch to its idle state that is evaluated in every cycle, in the decoder
+  also without line activity. All registers rely on the TMR of the synthesis tool;
   the input synchronisers are triplicated by `olo_intf_sync` (`SyncTmr_g` = true).
 - The codec has no memory and therefore no ECC.

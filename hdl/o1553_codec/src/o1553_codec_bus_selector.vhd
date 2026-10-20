@@ -41,7 +41,7 @@ entity o1553_codec_bus_selector is
         Sel_TxP       : out   std_logic_vector(1 downto 0);
         Sel_TxN       : out   std_logic_vector(1 downto 0);
         Sel_TxInh     : out   std_logic_vector(1 downto 0);
-        -- Encoder active on a bus (own-transmission window of the decoders)
+        -- Bus driven by the encoder (own-transmission window of the decoders)
         Sel_TxActive  : out   std_logic_vector(1 downto 0);
         -- Status
         Stat_TxEn     : out   std_logic_vector(1 downto 0);
@@ -55,10 +55,17 @@ end entity;
 architecture rtl of o1553_codec_bus_selector is
 
     signal Shutdown : std_logic_vector(1 downto 0);
+    signal TxEn     : std_logic_vector(1 downto 0);
+    signal Sel      : natural range 0 to 1;
+    -- The outputs of the current transmission went idle: they stay idle until it ends (CD-BS-02)
+    signal Cut      : std_logic;
 
 begin
 
-    -- Transmitter shutdown and its override (CD-BS-03)
+    TxEn <= Cfg_BusEn and not Shutdown and not FailSafe;
+    Sel  <= 1 when Enc_Bus = '1' else 0;
+
+    -- Transmitter shutdown and its override (CD-BS-03), latch of a cut transmission
     p_shutdown : process (Clk) is
     begin
         if rising_edge(Clk) then
@@ -71,36 +78,36 @@ begin
                 end if;
             end loop;
 
+            Cut <= Enc_Active and (Cut or not TxEn(Sel));
+
             if Rst = '1' then
                 Shutdown <= "00";
+                Cut      <= '0';
             end if;
         end if;
     end process;
 
     -- Routing and gating (CD-BS-01, CD-BS-02)
     p_route : process (all) is
-        variable TxEn_v : std_logic_vector(1 downto 0);
-        variable Sel_v  : natural range 0 to 1;
     begin
-        TxEn_v       := Cfg_BusEn and not Shutdown and not FailSafe;
-        Sel_v        := 1 when Enc_Bus = '1' else 0;
         Sel_TxP      <= "00";
         Sel_TxN      <= "00";
         Sel_TxInh    <= "11";
         Sel_TxActive <= "00";
         Enc_TxOff    <= '0';
         if Enc_Active = '1' then
-            Sel_TxActive(Sel_v) <= '1';
-            if TxEn_v(Sel_v) = '1' then
-                Sel_TxP(Sel_v)   <= Enc_Sym;
-                Sel_TxN(Sel_v)   <= not Enc_Sym;
-                Sel_TxInh(Sel_v) <= '0';
+            if TxEn(Sel) = '1' and Cut = '0' then
+                Sel_TxP(Sel)      <= Enc_Sym;
+                Sel_TxN(Sel)      <= not Enc_Sym;
+                Sel_TxInh(Sel)    <= '0';
+                Sel_TxActive(Sel) <= '1';
             else
                 Enc_TxOff <= '1';
             end if;
         end if;
-        Stat_TxEn <= TxEn_v;
     end process;
+
+    Stat_TxEn <= TxEn;
 
     Stat_Shutdown <= Shutdown;
 
