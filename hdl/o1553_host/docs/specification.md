@@ -51,7 +51,7 @@ Terms used below:
 | HI-HP-01 | Every access shall be answered. A read of a register address without a register shall return 0, a write to it shall have no effect; both with the response OKAY. | (D7) |
 | HI-HP-02 | A read of the memory window shall return the memory word in bits 15 to 0 and 0 in bits 31 to 16, with the response OKAY, also when a single error was corrected (the corrected word). A read whose memory word has a double error shall not be answered by the memory window: the read time-out of the host port answers it with SLVERR (HI-HP-05). | (D7, D14) |
 | HI-HP-03 | A write to the memory window with both byte enables of bits 15 to 0 set shall write bits 15 to 0 into the memory word; bits 31 to 16 shall be ignored. A write with one of these byte enables cleared shall not change the memory. | (D7) |
-| HI-HP-04 | The host shall reach the buffer memory in the cycles without a request of the protocol engine; every host access to the memory window shall be answered within 64 clock cycles while the protocol engine runs its message traffic. | (D8) |
+| HI-HP-04 | The host shall reach the buffer memory in the cycles without a request of the protocol engine. While the protocol engine requests the memory in at most 16 of any 64 consecutive clock cycles, every host access to the memory window shall be answered within 64 clock cycles and every host write shall reach the memory. | (D8) |
 | HI-HP-05 | The read time-out of the host port (`ReadTimeoutClks_g` of `olo_axi_lite_slave`) shall be 128 clock cycles, above the bound of 64 cycles of HI-HP-04, so that it ends only a read with a double error: that read is answered with SLVERR 128 cycles after it reached the host port, which takes no other access meanwhile; the protocol engine keeps its priority on the memory. The double error is also counted and flagged (HI-ECC-01, HI-ECC-02). | (D14) |
 
 ### 2.3 Buffer memory
@@ -121,7 +121,7 @@ Terms used below:
 
 | Property | Behaviour | Handling |
 | --- | --- | --- |
-| Memory requests | Up to 2 reads in consecutive cycles (lookup), 1 read or write per data word, 3 accesses per publication, 8 writes per record, every request held until accepted | Accepted in the cycle of the request (HI-MEM-02) |
+| Memory requests | Up to 2 reads in consecutive cycles (lookup), 1 read or write per data word, 3 accesses per publication, 8 writes per record, every request held until accepted; at most 10 consecutive requests and at most 13 in any 64 cycles (the end of a message: publication, record and the lookup of the next command) | Accepted in the cycle of the request (HI-MEM-02); within the bound of HI-HP-04 |
 | Record events | `Log_Push` one cycle after the last record word was accepted, at most one per message | HI-EV-01 |
 | Indications | One-cycle pulses, `Rt_SyncData` valid with `Rt_FrameSync` | HI-EV-03, HI-EV-05 |
 | State outputs | Levels | Read in the status registers |

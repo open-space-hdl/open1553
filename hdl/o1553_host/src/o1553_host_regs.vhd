@@ -1,0 +1,481 @@
+---------------------------------------------------------------------------------------------------
+-- Copyright (c) 2026 by Julian Schneider
+-- Authors: Julian Schneider
+---------------------------------------------------------------------------------------------------
+
+---------------------------------------------------------------------------------------------------
+-- Description
+---------------------------------------------------------------------------------------------------
+-- Register file of the Open1553 host interface (HI-2, HI-4) with the EDAC monitor (HI-5): configuration
+-- of the RT and the codec, commands, status, the indices of the event log, the interrupt flags and the
+-- error counters of the buffer memory. The addresses and fields come from the generated o1553_regs_pkg.
+--
+-- Documentation: hdl/o1553_host/docs/architecture.md (sections 3, 6 and 7), docs/register_map.md
+
+---------------------------------------------------------------------------------------------------
+-- Libraries
+---------------------------------------------------------------------------------------------------
+library ieee;
+    use ieee.std_logic_1164.all;
+    use ieee.numeric_std.all;
+
+library olo;
+
+library work;
+    use work.o1553_host_pkg.all;
+    use work.o1553_regs_pkg.all;
+
+---------------------------------------------------------------------------------------------------
+-- Entity
+---------------------------------------------------------------------------------------------------
+entity o1553_host_regs is
+    generic (
+        ClkFreq_g : real
+    );
+    port (
+        Clk              : in    std_logic;
+        Rst              : in    std_logic;
+        -- Register accesses of the host port (address bits 14 to 0)
+        Reg_Addr         : in    std_logic_vector(14 downto 0);
+        Reg_Wr           : in    std_logic;
+        Reg_ByteEna      : in    std_logic_vector(3 downto 0);
+        Reg_WrData       : in    std_logic_vector(31 downto 0);
+        Reg_Rd           : in    std_logic;
+        Reg_RdData       : out   std_logic_vector(31 downto 0);
+        Reg_RdValid      : out   std_logic;
+        Irq              : out   std_logic;
+        -- Buffer memory
+        Mem_InitDone     : in    std_logic;
+        Scrub_Enable     : out   std_logic;
+        Scrub_PassDone   : in    std_logic;
+        Scrub_Overrun    : in    std_logic;
+        Ecc_Sec          : in    std_logic_vector(2 downto 0);
+        Ecc_Ded          : in    std_logic_vector(2 downto 0);
+        Ecc_DedEvent     : out   std_logic;
+        -- Event log and time base
+        Log_WrIdx        : out   std_logic_vector(7 downto 0);
+        Log_Push         : in    std_logic;
+        Log_Irq          : in    std_logic;
+        Time_Tag         : in    std_logic_vector(31 downto 0);
+        -- Indications of the RT
+        Rt_TimeSync      : in    std_logic;
+        Rt_FrameSync     : in    std_logic;
+        Rt_SyncData      : in    std_logic_vector(15 downto 0);
+        Rt_ResetReq      : in    std_logic;
+        Rt_SelfTestReq   : in    std_logic;
+        -- Configuration of the RT
+        Cfg_RtEn         : out   std_logic;
+        Cfg_BcstEn       : out   std_logic;
+        Cfg_IllegalEn    : out   std_logic;
+        Cfg_LogErrors    : out   std_logic;
+        Cfg_RespTime     : out   std_logic_vector(15 downto 0);
+        Cfg_ServiceReq   : out   std_logic;
+        Cfg_Busy         : out   std_logic;
+        Cfg_SubsysFlag   : out   std_logic;
+        Cfg_TermFlag     : out   std_logic;
+        Cfg_Vector       : out   std_logic_vector(15 downto 0);
+        Cfg_BitHost      : out   std_logic_vector(7 downto 0);
+        Cfg_BitClr       : out   std_logic_vector(7 downto 0);
+        Cfg_WrapEn       : out   std_logic;
+        Cfg_TimeEn       : out   std_logic;
+        Cfg_FrameEn      : out   std_logic;
+        Cfg_HealthEn     : out   std_logic;
+        Cfg_HealthSet    : out   std_logic_vector(15 downto 0);
+        Cfg_AddrCheck    : out   std_logic;
+        -- State of the RT
+        Stat_Addr        : in    std_logic_vector(4 downto 0);
+        Stat_AddrValid   : in    std_logic;
+        Stat_AddrErr     : in    std_logic_vector(1 downto 0);
+        Stat_StatusWord  : in    std_logic_vector(15 downto 0);
+        Stat_LastCmd     : in    std_logic_vector(15 downto 0);
+        Stat_Bit         : in    std_logic_vector(15 downto 0);
+        Stat_TfInhibit   : in    std_logic;
+        Stat_Health      : in    std_logic_vector(15 downto 0);
+        Stat_Frame       : in    std_logic_vector(7 downto 0);
+        Stat_TxInUse     : in    std_logic;
+        Stat_TxInUseSa   : in    std_logic_vector(4 downto 0);
+        Stat_TxInUseBuf  : in    std_logic;
+        Stat_TxInUsePend : in    std_logic;
+        Stat_MsgActive   : in    std_logic;
+        -- Configuration and state of the codec
+        Cfg_BusEn        : out   std_logic_vector(1 downto 0);
+        Cfg_MonEn        : out   std_logic;
+        Stat_TxEn        : in    std_logic_vector(1 downto 0);
+        Stat_Shutdown    : in    std_logic_vector(1 downto 0);
+        Stat_FailSafe    : in    std_logic_vector(1 downto 0)
+    );
+end entity;
+
+---------------------------------------------------------------------------------------------------
+-- Architecture
+---------------------------------------------------------------------------------------------------
+architecture rtl of o1553_host_regs is
+
+    -- Writable bits of CONTROL
+    constant ControlMask_c : std_logic_vector(31 downto 0) := x"000F033F";
+
+    -- Interrupt flags
+    constant Flags_c : positive := IrqFlagsScrubOvr_c + 1;
+
+    type TwoProcess_r is record
+        -- Configuration
+        Control   : std_logic_vector(31 downto 0);
+        RespTime  : std_logic_vector(15 downto 0);
+        TermCond  : std_logic_vector(3 downto 0);
+        Vector    : std_logic_vector(15 downto 0);
+        BitHost   : std_logic_vector(7 downto 0);
+        -- Command pulses
+        AddrCheck : std_logic;
+        EccClr    : std_logic;
+        BitClr    : std_logic_vector(7 downto 0);
+        HealthSet : std_logic_vector(15 downto 0);
+        -- Event log and interrupts
+        WrIdx     : unsigned(7 downto 0);
+        RdIdx     : std_logic_vector(7 downto 0);
+        Flags     : std_logic_vector(Flags_c - 1 downto 0);
+        Enable    : std_logic_vector(Flags_c - 1 downto 0);
+        BitLast   : std_logic_vector(7 downto 0);
+        SyncData  : std_logic_vector(15 downto 0);
+        Passes    : unsigned(15 downto 0);
+        Irq       : std_logic;
+        -- Read response
+        RdData    : std_logic_vector(31 downto 0);
+        RdValid   : std_logic;
+    end record;
+
+    signal r, r_next : TwoProcess_r;
+
+    signal EccRdEna   : std_logic;
+    signal EccRdChan  : std_logic_vector(1 downto 0);
+    signal EccRdSec   : std_logic_vector(15 downto 0);
+    signal EccRdDed   : std_logic_vector(15 downto 0);
+    signal EccRdValid : std_logic;
+    signal EccEvtSec  : std_logic;
+    signal EccEvtDed  : std_logic;
+
+    function toSl (b : boolean) return std_logic is
+    begin
+        if b then
+            return '1';
+        else
+            return '0';
+        end if;
+    end function;
+
+    -- Bit mask of the enabled bytes
+    function byteMask (be : std_logic_vector(3 downto 0)) return std_logic_vector is
+        variable Mask_v : std_logic_vector(31 downto 0);
+    begin
+
+        for i in 0 to 3 loop
+            Mask_v(8 * i + 7 downto 8 * i) := (others => be(i));
+        end loop;
+
+        return Mask_v;
+    end function;
+
+begin
+
+    p_comb : process (all) is
+        variable v       : TwoProcess_r;
+        variable Addr_v  : natural range 0 to 2 ** 15 - 1;
+        variable Mask_v  : std_logic_vector(31 downto 0);
+        variable Ones_v  : std_logic_vector(31 downto 0);
+        variable Img_v   : std_logic_vector(31 downto 0);
+        variable Rd_v    : std_logic_vector(31 downto 0);
+        variable Set_v   : std_logic_vector(Flags_c - 1 downto 0);
+        variable Clear_v : std_logic_vector(Flags_c - 1 downto 0);
+    begin
+        v           := r;
+        v.AddrCheck := '0';
+        v.EccClr    := '0';
+        v.BitClr    := (others => '0');
+        v.HealthSet := (others => '0');
+        v.RdValid   := '0';
+
+        Addr_v  := to_integer(unsigned(Reg_Addr(14 downto 2) & "00"));
+        Mask_v  := byteMask(Reg_ByteEna);
+        Ones_v  := Reg_WrData and Mask_v;
+        Clear_v := (others => '0');
+
+        -- Writes: RW with byte enables, W1, W1C and W1S with the written ones (HI-RF-01, HI-RF-04)
+        if Reg_Wr = '1' then
+
+            case Addr_v is
+
+                when RegControl_c =>
+                    v.Control := ((r.Control and not Mask_v) or Ones_v) and ControlMask_c;
+
+                when RegCommand_c =>
+                    v.AddrCheck := Ones_v(CommandAddrCheck_c);
+                    v.EccClr    := Ones_v(CommandEccClr_c);
+
+                when RegRespTime_c =>
+                    Img_v      := x"0000" & r.RespTime;
+                    Img_v      := (Img_v and not Mask_v) or Ones_v;
+                    v.RespTime := Img_v(RespTimeRespTimeHi_c downto RespTimeRespTimeLo_c);
+
+                when RegTermCond_c =>
+                    Img_v      := x"0000000" & r.TermCond;
+                    Img_v      := (Img_v and not Mask_v) or Ones_v;
+                    v.TermCond := Img_v(TermCondTermFlag_c downto TermCondServiceReq_c);
+
+                when RegVector_c =>
+                    Img_v    := x"0000" & r.Vector;
+                    Img_v    := (Img_v and not Mask_v) or Ones_v;
+                    v.Vector := Img_v(VectorVectorHi_c downto VectorVectorLo_c);
+
+                when RegBit_c =>
+                    v.BitClr  := Ones_v(BitFaultsHi_c downto BitFaultsLo_c);
+                    Img_v     := x"0000" & r.BitHost & x"00";
+                    Img_v     := (Img_v and not Mask_v) or Ones_v;
+                    v.BitHost := Img_v(BitHostHi_c downto BitHostLo_c);
+
+                when RegHealth_c =>
+                    v.HealthSet := Ones_v(HealthHealthHi_c downto HealthHealthLo_c);
+
+                when RegLogRdIdx_c =>
+                    Img_v   := x"000000" & r.RdIdx;
+                    Img_v   := (Img_v and not Mask_v) or Ones_v;
+                    v.RdIdx := Img_v(LogRdIdxRdIdxHi_c downto LogRdIdxRdIdxLo_c);
+
+                when RegIrqFlags_c =>
+                    Clear_v := Ones_v(Flags_c - 1 downto 0);
+
+                when RegIrqEnable_c =>
+                    Img_v    := (31 downto Flags_c => '0') & r.Enable;
+                    Img_v    := (Img_v and not Mask_v) or Ones_v;
+                    v.Enable := Img_v(Flags_c - 1 downto 0);
+
+                when others =>
+                    null;
+
+            end case;
+
+        end if;
+
+        -- Event log (HI-EV-01, HI-EV-02)
+        Set_v := (others => '0');
+        if Log_Push = '1' then
+            v.WrIdx := r.WrIdx + 1;
+            if std_logic_vector(r.WrIdx + 1) = r.RdIdx then
+                Set_v(IrqFlagsLogOvf_c) := '1';
+            end if;
+            Set_v(IrqFlagsRecord_c) := Log_Irq;
+        end if;
+
+        -- Interrupt flags: the event wins over a clear in the same cycle (HI-EV-03)
+        Set_v(IrqFlagsTimeSync_c)  := Rt_TimeSync;
+        Set_v(IrqFlagsFrameSync_c) := Rt_FrameSync;
+        Set_v(IrqFlagsResetReq_c)  := Rt_ResetReq;
+        Set_v(IrqFlagsSelfTest_c)  := Rt_SelfTestReq;
+        Set_v(IrqFlagsBit_c)       := toSl((Stat_Bit(7 downto 0) and not r.BitLast) /= x"00");
+        Set_v(IrqFlagsEccSec_c)    := EccEvtSec;
+        Set_v(IrqFlagsEccDed_c)    := EccEvtDed;
+        Set_v(IrqFlagsScrubOvr_c)  := Scrub_Overrun;
+        v.Flags                    := (r.Flags and not Clear_v) or Set_v;
+        v.BitLast                  := Stat_Bit(7 downto 0);
+
+        -- Interrupt output (HI-EV-04)
+        v.Irq := toSl((v.Flags and v.Enable) /= (Flags_c - 1 downto 0 => '0'));
+
+        -- Data word of the frame synchronisation (HI-EV-05), scrub passes
+        if Rt_FrameSync = '1' then
+            v.SyncData := Rt_SyncData;
+        end if;
+        if Scrub_PassDone = '1' then
+            v.Passes := r.Passes + 1;
+        end if;
+
+        -- Reads, answered in the next cycle; the error counters through the read port of the EDAC monitor one
+        -- cycle later (HI-RF-05, HI-ECC-01)
+        Rd_v      := (others => '0');
+        EccRdEna  <= '0';
+        EccRdChan <= "00";
+
+        case Addr_v is
+
+            when RegId_c =>
+                Rd_v := RegMapId_c;
+
+            when RegControl_c =>
+                Rd_v := r.Control;
+
+            when RegRespTime_c =>
+                Rd_v(RespTimeRespTimeHi_c downto RespTimeRespTimeLo_c) := r.RespTime;
+
+            when RegTermCond_c =>
+                Rd_v(TermCondTermFlag_c downto TermCondServiceReq_c) := r.TermCond;
+
+            when RegVector_c =>
+                Rd_v(VectorVectorHi_c downto VectorVectorLo_c) := r.Vector;
+
+            when RegBit_c =>
+                Rd_v(BitFaultsHi_c downto BitFaultsLo_c) := Stat_Bit(7 downto 0);
+                Rd_v(BitHostHi_c downto BitHostLo_c)     := r.BitHost;
+
+            when RegHealth_c =>
+                Rd_v(HealthHealthHi_c downto HealthHealthLo_c) := Stat_Health;
+
+            when RegRtAddress_c =>
+                Rd_v(RtAddressAddrHi_c downto RtAddressAddrLo_c) := Stat_Addr;
+                Rd_v(RtAddressValid_c)                           := Stat_AddrValid;
+                Rd_v(RtAddressParityErr_c)                       := Stat_AddrErr(0);
+                Rd_v(RtAddressAddr31_c)                          := Stat_AddrErr(1);
+
+            when RegRtStatus_c =>
+                Rd_v(RtStatusStatusWordHi_c downto RtStatusStatusWordLo_c) := Stat_StatusWord;
+                Rd_v(RtStatusTfInhibit_c)                                  := Stat_TfInhibit;
+                Rd_v(RtStatusMsgActive_c)                                  := Stat_MsgActive;
+
+            when RegRtLastCmd_c =>
+                Rd_v(RtLastCmdLastCmdHi_c downto RtLastCmdLastCmdLo_c) := Stat_LastCmd;
+
+            when RegRtFrame_c =>
+                Rd_v(RtFrameFrameHi_c downto RtFrameFrameLo_c) := Stat_Frame;
+
+            when RegTxInUse_c =>
+                Rd_v(TxInUseSaHi_c downto TxInUseSaLo_c) := Stat_TxInUseSa;
+                Rd_v(TxInUseBuf_c)                       := Stat_TxInUseBuf;
+                Rd_v(TxInUsePending_c)                   := Stat_TxInUsePend;
+                Rd_v(TxInUseInUse_c)                     := Stat_TxInUse;
+
+            when RegBusStatus_c =>
+                Rd_v(BusStatusTxEnHi_c downto BusStatusTxEnLo_c)         := Stat_TxEn;
+                Rd_v(BusStatusShutdownHi_c downto BusStatusShutdownLo_c) := Stat_Shutdown;
+                Rd_v(BusStatusFailSafeHi_c downto BusStatusFailSafeLo_c) := Stat_FailSafe;
+
+            when RegCoreStatus_c =>
+                Rd_v(CoreStatusInitDone_c) := Mem_InitDone;
+
+            when RegTimeTag_c =>
+                Rd_v := Time_Tag;
+
+            when RegLogWrIdx_c =>
+                Rd_v(LogWrIdxWrIdxHi_c downto LogWrIdxWrIdxLo_c) := std_logic_vector(r.WrIdx);
+
+            when RegLogRdIdx_c =>
+                Rd_v(LogRdIdxRdIdxHi_c downto LogRdIdxRdIdxLo_c) := r.RdIdx;
+
+            when RegIrqFlags_c =>
+                Rd_v(Flags_c - 1 downto 0) := r.Flags;
+
+            when RegIrqEnable_c =>
+                Rd_v(Flags_c - 1 downto 0) := r.Enable;
+
+            when RegSyncData_c =>
+                Rd_v(SyncDataSyncDataHi_c downto SyncDataSyncDataLo_c) := r.SyncData;
+
+            when RegEccProtocol_c =>
+                EccRdEna  <= Reg_Rd;
+                EccRdChan <= "00";
+
+            when RegEccHost_c =>
+                EccRdEna  <= Reg_Rd;
+                EccRdChan <= "01";
+
+            when RegEccScrub_c =>
+                EccRdEna  <= Reg_Rd;
+                EccRdChan <= "10";
+
+            when RegScrubPasses_c =>
+                Rd_v(ScrubPassesPassesHi_c downto ScrubPassesPassesLo_c) := std_logic_vector(r.Passes);
+
+            when others =>
+                null;
+
+        end case;
+
+        if Reg_Rd = '1' and not (Addr_v = RegEccProtocol_c or Addr_v = RegEccHost_c or Addr_v = RegEccScrub_c) then
+            v.RdValid := '1';
+            v.RdData  := Rd_v;
+        end if;
+        if EccRdValid = '1' then
+            v.RdValid := '1';
+            v.RdData  := EccRdDed & EccRdSec;
+        end if;
+
+        r_next <= v;
+    end process;
+
+    -- Outputs
+    Reg_RdData     <= r.RdData;
+    Reg_RdValid    <= r.RdValid;
+    Irq            <= r.Irq;
+    Scrub_Enable   <= r.Control(ControlScrubEn_c);
+    Ecc_DedEvent   <= EccEvtDed;
+    Log_WrIdx      <= std_logic_vector(r.WrIdx);
+    Cfg_RtEn       <= r.Control(ControlRtEn_c);
+    Cfg_BcstEn     <= r.Control(ControlBcstEn_c);
+    Cfg_IllegalEn  <= r.Control(ControlIllegalEn_c);
+    Cfg_LogErrors  <= r.Control(ControlLogErrors_c);
+    Cfg_RespTime   <= r.RespTime;
+    Cfg_ServiceReq <= r.TermCond(TermCondServiceReq_c);
+    Cfg_Busy       <= r.TermCond(TermCondBusy_c);
+    Cfg_SubsysFlag <= r.TermCond(TermCondSubsysFlag_c);
+    Cfg_TermFlag   <= r.TermCond(TermCondTermFlag_c);
+    Cfg_Vector     <= r.Vector;
+    Cfg_BitHost    <= r.BitHost;
+    Cfg_BitClr     <= r.BitClr;
+    Cfg_WrapEn     <= r.Control(ControlWrapEn_c);
+    Cfg_TimeEn     <= r.Control(ControlTimeEn_c);
+    Cfg_FrameEn    <= r.Control(ControlFrameEn_c);
+    Cfg_HealthEn   <= r.Control(ControlHealthEn_c);
+    Cfg_HealthSet  <= r.HealthSet;
+    Cfg_AddrCheck  <= r.AddrCheck;
+    Cfg_BusEn      <= r.Control(ControlBusEnHi_c downto ControlBusEnLo_c);
+    Cfg_MonEn      <= r.Control(ControlMonEn_c);
+
+    p_seq : process (Clk) is
+    begin
+        if rising_edge(Clk) then
+            r <= r_next;
+            if Rst = '1' then
+                r.Control   <= RegControlReset_c;
+                r.RespTime  <= respTimeReset(ClkFreq_g);
+                r.TermCond  <= (others => '0');
+                r.Vector    <= (others => '0');
+                r.BitHost   <= (others => '0');
+                r.AddrCheck <= '0';
+                r.EccClr    <= '0';
+                r.BitClr    <= (others => '0');
+                r.HealthSet <= (others => '0');
+                r.WrIdx     <= (others => '0');
+                r.RdIdx     <= (others => '0');
+                r.Flags     <= (others => '0');
+                r.Enable    <= (others => '0');
+                r.BitLast   <= (others => '0');
+                r.SyncData  <= (others => '0');
+                r.Passes    <= (others => '0');
+                r.Irq       <= '0';
+                r.RdData    <= (others => '0');
+                r.RdValid   <= '0';
+            end if;
+        end if;
+    end process;
+
+    -- EDAC monitor (HI-5): channel 0 protocol reads, 1 host reads, 2 scrubber; a read of a counter
+    -- register clears its channel
+    i_ecc : entity olo.olo_ft_ecc_monitor
+        generic map (
+            Channels_g     => 3,
+            CounterWidth_g => 16
+        )
+        port map (
+            Clk        => Clk,
+            Rst        => Rst,
+            Clr        => r.EccClr,
+            In_EccSec  => Ecc_Sec,
+            In_EccDed  => Ecc_Ded,
+            DedSticky  => open,
+            Evt_Sec    => EccEvtSec,
+            Evt_Ded    => EccEvtDed,
+            Rd_Channel => EccRdChan,
+            Rd_Ena     => EccRdEna,
+            Rd_Clr     => '1',
+            Rd_SecCnt  => EccRdSec,
+            Rd_DedCnt  => EccRdDed,
+            Rd_Valid   => EccRdValid
+        );
+
+end architecture;

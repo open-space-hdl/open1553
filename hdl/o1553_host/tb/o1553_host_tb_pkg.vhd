@@ -1,0 +1,307 @@
+---------------------------------------------------------------------------------------------------
+-- Copyright (c) 2026 by Julian Schneider
+-- Authors: Julian Schneider
+---------------------------------------------------------------------------------------------------
+
+---------------------------------------------------------------------------------------------------
+-- Description
+---------------------------------------------------------------------------------------------------
+-- Package of the o1553_host testbench: signals between the test sequence and the harness, the
+-- default tables of the specification (section 6), written from the specification independently of
+-- the RTL, the fill pattern and the reference model of the buffer memory.
+--
+-- Documentation: hdl/o1553_host/docs/verification_plan.md
+
+---------------------------------------------------------------------------------------------------
+-- Libraries
+---------------------------------------------------------------------------------------------------
+library ieee;
+    use ieee.std_logic_1164.all;
+    use ieee.numeric_std.all;
+
+---------------------------------------------------------------------------------------------------
+-- Package Header
+---------------------------------------------------------------------------------------------------
+package o1553_host_tb_pkg is
+
+    constant TbMemWords_c : positive := 8192;
+
+    -- Clock (harness) and reset input (test sequence); outputs of the DUT
+    signal TbClk         : std_logic := '0';
+    signal TbRstIn       : std_logic := '1';
+    signal TbRst         : std_logic;
+    signal TbIrq         : std_logic;
+    signal TbInitDone    : std_logic;
+    signal TbLogWrIdx    : std_logic_vector(7 downto 0);
+    signal TbTimeTag     : std_logic_vector(31 downto 0);
+    signal TbEccDedEvent : std_logic;
+
+    -- Error injection into the buffer memory
+    signal TbErrInjFlip  : std_logic_vector(21 downto 0) := (others => '0');
+    signal TbErrInjValid : std_logic                     := '0';
+
+    -- Record events and indications of the RT, driven by the test sequence
+    signal TbLogPush     : std_logic                     := '0';
+    signal TbLogIrq      : std_logic                     := '0';
+    signal TbRtTimeSync  : std_logic                     := '0';
+    signal TbRtFrameSync : std_logic                     := '0';
+    signal TbRtSyncData  : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbRtResetReq  : std_logic                     := '0';
+    signal TbRtSelfTest  : std_logic                     := '0';
+
+    -- State inputs of the RT and of the codec, driven by the test sequence
+    signal TbStatAddr        : std_logic_vector(4 downto 0)  := (others => '0');
+    signal TbStatAddrValid   : std_logic                     := '0';
+    signal TbStatAddrErr     : std_logic_vector(1 downto 0)  := (others => '0');
+    signal TbStatStatusWord  : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbStatLastCmd     : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbStatBit         : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbStatTfInhibit   : std_logic                     := '0';
+    signal TbStatHealth      : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbStatFrame       : std_logic_vector(7 downto 0)  := (others => '0');
+    signal TbStatTxInUse     : std_logic                     := '0';
+    signal TbStatTxInUseSa   : std_logic_vector(4 downto 0)  := (others => '0');
+    signal TbStatTxInUseBuf  : std_logic                     := '0';
+    signal TbStatTxInUsePend : std_logic                     := '0';
+    signal TbStatMsgActive   : std_logic                     := '0';
+    signal TbStatTxEn        : std_logic_vector(1 downto 0)  := (others => '0');
+    signal TbStatShutdown    : std_logic_vector(1 downto 0)  := (others => '0');
+    signal TbStatFailSafe    : std_logic_vector(1 downto 0)  := (others => '0');
+
+    -- Configuration outputs of the DUT
+    signal TbCfgRtEn       : std_logic;
+    signal TbCfgBcstEn     : std_logic;
+    signal TbCfgIllegalEn  : std_logic;
+    signal TbCfgLogErrors  : std_logic;
+    signal TbCfgRespTime   : std_logic_vector(15 downto 0);
+    signal TbCfgServiceReq : std_logic;
+    signal TbCfgBusy       : std_logic;
+    signal TbCfgSubsysFlag : std_logic;
+    signal TbCfgTermFlag   : std_logic;
+    signal TbCfgVector     : std_logic_vector(15 downto 0);
+    signal TbCfgBitHost    : std_logic_vector(7 downto 0);
+    signal TbCfgBitClr     : std_logic_vector(7 downto 0);
+    signal TbCfgWrapEn     : std_logic;
+    signal TbCfgTimeEn     : std_logic;
+    signal TbCfgFrameEn    : std_logic;
+    signal TbCfgHealthEn   : std_logic;
+    signal TbCfgHealthSet  : std_logic_vector(15 downto 0);
+    signal TbCfgAddrCheck  : std_logic;
+    signal TbCfgBusEn      : std_logic_vector(1 downto 0);
+    signal TbCfgMonEn      : std_logic;
+
+    -- Pulse outputs, counted by the harness: cycles with the output active, rising edges of the
+    -- activity, OR of the values seen
+    signal TbAddrCheckCyc : natural                       := 0;
+    signal TbAddrCheckPls : natural                       := 0;
+    signal TbBitClrCyc    : natural                       := 0;
+    signal TbBitClrPls    : natural                       := 0;
+    signal TbBitClrOr     : std_logic_vector(7 downto 0)  := (others => '0');
+    signal TbHealthSetCyc : natural                       := 0;
+    signal TbHealthSetPls : natural                       := 0;
+    signal TbHealthSetOr  : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbDedEvtCyc    : natural                       := 0;
+    signal TbDedEvtPls    : natural                       := 0;
+
+    -- Requester model of the memory port (harness): generated traffic in the word addresses Lo to Hi
+    -- RT: the access shapes of o1553_rt (lookup pairs, single data words, publications, 8-write records, a
+    --     lookup followed by a record, the end of a message), each followed by 64 to 100 free cycles
+    -- Burst: runs of 16 consecutive requests, each followed by 48 to 60 free cycles (the bound of the memory
+    --     port: at most 16 requests in any 64 consecutive cycles)
+    -- Sweep: one read per cycle from Lo to Hi, then off
+    -- Hog: one read per cycle without end
+    type TbReqMode_t is (TbReqOff, TbReqRt, TbReqBurst, TbReqSweep, TbReqHog);
+
+    signal TbReqMode    : TbReqMode_t := TbReqOff;
+    signal TbReqLo      : natural     := 0;
+    signal TbReqHi      : natural     := TbMemWords_c - 1;
+    signal TbReqWrites  : boolean     := true;
+    signal TbReqCheck   : boolean     := true;
+    -- Requests accepted, responses received, responses outstanding; generation idle (between operations)
+    signal TbReqAcc     : natural := 0;
+    signal TbReqRsp     : natural := 0;
+    signal TbReqOut     : natural := 0;
+    signal TbReqIdle    : boolean := true;
+    -- Directed request of the test sequence (toggle TbDirReq; the model toggles TbDirAck with the response)
+    signal TbDirReq     : boolean                       := false;
+    signal TbDirAddr    : natural                       := 0;
+    signal TbDirWrite   : std_logic                     := '0';
+    signal TbDirData    : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbDirAck     : boolean                       := false;
+    signal TbDirRspData : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbDirRspDed  : std_logic                     := '0';
+
+    -- Host port monitor (harness): cycles from the read address handshake to the read data handshake
+    signal TbRdLatMax   : natural                      := 0;
+    signal TbRdLatLast  : natural                      := 0;
+    signal TbRdRespLast : std_logic_vector(1 downto 0) := "00";
+    signal TbRdCount    : natural                      := 0;
+    signal TbRdLatClr   : boolean                      := false;
+    -- Event pulsed by the harness in the cycle in which the register file takes the next write (the cycle after the
+    -- write data handshake) plus TbEvAtWrOfs: 0 RECORD, 2 TIME_SYNC, 3 FRAME_SYNC, 4 RESET_REQ, 5 SELF_TEST,
+    -- 6 BIT (bit 0 of the BIT word rises); -1 none
+    signal TbEvAtWr     : integer := -1;
+    signal TbEvAtWrOfs  : integer := 0;
+
+    -- Conflicts observed on the memory (coverpoint CONFLICT): protocol request with a host access to the memory
+    -- window in progress, during the initialisation, both
+    signal TbCovProtHost     : boolean := false;
+    signal TbCovProtInit     : boolean := false;
+    signal TbCovHostInit     : boolean := false;
+    signal TbCovProtHostInit : boolean := false;
+
+    -- Default word of the illegal command tables at word address 0x0100 to 0x01FF (specification section 6)
+    function tbTableDefault (addr : natural) return std_logic_vector;
+
+    -- Content of the buffer memory after the initialisation
+    function tbInitWord (addr : natural) return std_logic_vector;
+
+    -- Fill pattern: distinct for every address within a seed and for every seed at one address
+    function tbPattern (
+        addr : natural;
+        seed : natural) return std_logic_vector;
+
+    -- Codeword position of data bit n (bit 0 overall parity, powers of two Hamming parity)
+    function tbDataPos (n : natural) return natural;
+
+    type TbMemErr_t is (TbMemOk, TbMemSingle, TbMemDouble);
+
+    type TbMemArr_t is array (0 to TbMemWords_c - 1) of std_logic_vector(15 downto 0);
+
+    type TbErrArr_t is array (0 to TbMemWords_c - 1) of TbMemErr_t;
+
+    -- Reference model of the buffer memory
+    type TbRef_t is protected
+
+        -- Content after the initialisation, no errors
+        procedure init;
+
+        -- A write: new content, no error
+        procedure write (
+            addr : natural;
+            data : std_logic_vector(15 downto 0));
+
+        -- The error injected into the last write of the word
+        procedure setErr (
+            addr : natural;
+            err  : TbMemErr_t);
+
+        impure function read (addr : natural) return std_logic_vector;
+
+        impure function err (addr : natural) return TbMemErr_t;
+
+    end protected;
+
+end package;
+
+---------------------------------------------------------------------------------------------------
+-- Package Body
+---------------------------------------------------------------------------------------------------
+package body o1553_host_tb_pkg is
+
+    function tbTableDefault (addr : natural) return std_logic_vector is
+        constant Entry_c : natural := (addr - 16#0100#) / 4;
+        constant Word_c  : natural := addr mod 4;
+        constant Tr_c    : natural := Entry_c / 32;
+        constant Sa_c    : natural := Entry_c mod 32;
+        -- Words of an entry: own 0 to 15, own 16 to 31, broadcast 0 to 15, broadcast 16 to 31
+        type Entry_t is array (0 to 3) of std_logic_vector(15 downto 0);
+
+        constant RxSa_c  : Entry_t := (x"FFFF", x"FFFF", x"FFFF", x"FFFF");
+        constant TxSa_c  : Entry_t := (x"FFFF", x"FFFF", x"0000", x"0000");
+        constant None_c  : Entry_t := (x"0000", x"0000", x"0000", x"0000");
+        -- Mode codes T/R = '1': own 0 to 8, 16, 18, 19; broadcast 1, 3 to 8. T/R = '0': 17, 20, 21
+        constant ModeT_c : Entry_t := (x"01FF", x"000D", x"01FA", x"0000");
+        constant ModeR_c : Entry_t := (x"0000", x"0032", x"0000", x"0032");
+    begin
+        if Sa_c = 31 and Tr_c = 1 then
+            return ModeT_c(Word_c);
+        elsif Sa_c = 31 then
+            return ModeR_c(Word_c);
+        elsif Sa_c = 0 or Sa_c = 8 then
+            return None_c(Word_c);
+        elsif Tr_c = 1 then
+            return TxSa_c(Word_c);
+        else
+            return RxSa_c(Word_c);
+        end if;
+    end function;
+
+    function tbInitWord (addr : natural) return std_logic_vector is
+    begin
+        if addr >= 16#0100# and addr <= 16#01FF# then
+            return tbTableDefault(addr);
+        else
+            return x"0000";
+        end if;
+    end function;
+
+    function tbPattern (
+        addr : natural;
+        seed : natural) return std_logic_vector is
+        constant Sum_c : unsigned(15 downto 0) := to_unsigned((addr + seed * 499) mod 65536, 16);
+        constant Mul_c : unsigned(31 downto 0) := Sum_c * to_unsigned(40503, 16);
+    begin
+        -- Odd multiplier modulo 2^16: a bijection of the sum, so distinct per address and per seed
+        return std_logic_vector(Mul_c(15 downto 0));
+    end function;
+
+    function tbDataPos (n : natural) return natural is
+        variable Pos_v : natural := 0;
+        variable Cnt_v : integer := -1;
+    begin
+
+        while Cnt_v < n loop
+            Pos_v := Pos_v + 1;
+            -- Positions that are not a power of two hold data
+            if (to_unsigned(Pos_v, 8) and to_unsigned(Pos_v - 1, 8)) /= 0 then
+                Cnt_v := Cnt_v + 1;
+            end if;
+        end loop;
+
+        return Pos_v;
+    end function;
+
+    type TbRef_t is protected body
+
+        variable Mem_v : TbMemArr_t;
+        variable Err_v : TbErrArr_t;
+
+        procedure init is
+        begin
+
+            for i in 0 to TbMemWords_c - 1 loop
+                Mem_v(i) := tbInitWord(i);
+                Err_v(i) := TbMemOk;
+            end loop;
+
+        end procedure;
+
+        procedure write (
+            addr : natural;
+            data : std_logic_vector(15 downto 0)) is
+        begin
+            Mem_v(addr) := data;
+            Err_v(addr) := TbMemOk;
+        end procedure;
+
+        procedure setErr (
+            addr : natural;
+            err  : TbMemErr_t) is
+        begin
+            Err_v(addr) := err;
+        end procedure;
+
+        impure function read (addr : natural) return std_logic_vector is
+        begin
+            return Mem_v(addr);
+        end function;
+
+        impure function err (addr : natural) return TbMemErr_t is
+        begin
+            return Err_v(addr);
+        end function;
+
+    end protected body;
+
+end package body;
