@@ -1,0 +1,104 @@
+# o1553_codec: Verification Plan
+
+## 1. Overview
+
+The codec is verified through its ports. The far end of both buses is the bus model of `tb/`, a behavioural model of
+the bus, of the other terminals and of the two transceivers, written from MIL-STD-1553B independently of the RTL:
+
+- It runs in continuous time (`wait for` with real delays), not on `Clk`. A word is generated half bit by half bit as
+  the line states the receiver of the core would see: positive, negative and zero, with a programmable bit rate
+  deviation, a programmable deviation of every zero crossing, a zero window at every crossing (the time the line needs
+  to pass the threshold band) and glitches at given times.
+- It injects every word validation error of MIL 4.4.1.1: a sync half of wrong length or polarity, a missing or
+  shifted mid-bit transition at a given bit, words that end before the parity bit or have bits after it, even parity,
+  Manchester bits without a sync; and gaps of any length between words.
+- It decodes `Bus_TxP` and `Bus_TxN` of each bus with its own decoder, records every transmitted word with the
+  measured time of every transition, checks that `Bus_TxP` and `Bus_TxN` are never '1' together and that a bus
+  transmits only while its `Bus_TxInh` is '0', and measures the length of every transmission.
+- As the transceiver, it can pass the own transmission of a bus back to its receiver outputs with a delay, and
+  corrupt or drop words of that echo.
+
+The bench computes every expected word and every expected time from the stimulus, never from the RTL.
+
+## 2. Test configuration
+
+| Testbench | Harness | DUT and environment |
+| --- | --- | --- |
+| `o1553_codec_tb` | `o1553_codec_th` | `o1553_codec`; the bus model of `tb/` on `Bus_*` of both buses; a word source process that drives the transmit stream with a word list and a programmed delay per word; monitors of the transmit result, of the word events of both buses (with the clock cycle of every event), of the status levels and of `Mon_Error` |
+
+| VUnit configuration | `ClkFreq_g`, `SyncStages_g` | Purpose |
+| --- | --- | --- |
+| `c100` | 100 MHz, 2 | Nominal clock; all tests |
+| `c16` | 16 MHz, 2 | Lowest clock: coarsest sampling, smallest decoder margins (architecture section 7.4) |
+| `c400` | 400 MHz, 2 | Highest clock: largest counters and the longest glitch filter |
+| `c100_s4` | 100 MHz, 4 | Longest synchroniser: `rxLatency` and the decoder with four stages |
+
+The tests marked "all" run in every configuration; the others in `c100` only.
+
+Shared verification components (`tb/`): `o1553_tb_pkg` (test end procedure that fails on unexpected and on missing
+expected alerts, timed waits that check their condition), `o1553_tb_bus_pkg` (word and timing types, waveform
+parameters, the decoder of the model, reference functions for parity and Manchester code), `o1553_tb_bus` (the bus
+model entity with a command queue per bus and a log of the transmitted words).
+
+## 3. Test cases
+
+| Test ID | Description | Requirements |
+| --- | --- | --- |
+| `test_reset_idle` (TC-CD-01) | After the reset both buses are idle (`Bus_TxP` = `Bus_TxN` = '0', `Bus_TxInh` = '1'), no event, no shutdown, no fail-safe state, `Bus_RxEn` follows `Cfg_BusEn` in all four combinations; a valid word sent at once after the reset is decoded (all) | CD-CF-02, CD-EN-10, CD-BS-04, CD-IF-01 |
+| `test_encode_words` (TC-CD-02) | Single-word transmissions on both buses with both sync types and the data 0x0000, 0xFFFF, 0x5555, 0xAAAA, 0x8000, 0x7FFF, 0x0001 and 100 random words: the model decodes sync type, data and parity; every half bit lasts exactly 500 ns; both sync shapes; one transition per bit at mid-bit; `Bus_TxInh` low exactly over the 20 bit times; the other bus idle; `Bus_TxP` and `Bus_TxN` never '1' together (all) | CD-EN-01, CD-EN-02, CD-EN-03, CD-EN-04, CD-EN-09, CD-EN-10, CD-IF-02, CD-BS-01 |
+| `test_encode_transmissions` (TC-CD-03) | Transmissions of 1, 2, 3, 32 and 33 words with mixed sync types: no gap between the words (every sync starts 20 us after the one before), `Tx_Ready` for a further word only in the first cycle of the parity bit, the first sync starts `txLatency` cycles after the acceptance of the first word, `Tx_Busy` over the transmission, `Tx_Done` with "complete" one cycle after the last half bit | CD-EN-05, CD-EN-06, CD-IF-03 |
+| `test_encode_underrun` (TC-CD-04) | The next word is presented one cycle after the start of the parity bit of the current word: the transmission ends after the current word with "ended after an underrun", the late word starts a new transmission later; the same word presented in the first cycle of the parity bit continues the transmission without a gap | CD-EN-06, CD-EN-07 |
+| `test_encode_abort` (TC-CD-05) | `Tx_Abort` in the sync, in a data bit, in the parity bit of a word with a next word accepted, and while idle: the bus goes idle in the next cycle, `Tx_Done` with "aborted", the accepted next word is not sent; while idle nothing happens | CD-EN-08 |
+| `test_decode_words` (TC-CD-06) | The model sends both sync types with the data of TC-CD-02 and random words, single and contiguous, in all four combinations of a sync merged or not merged with the bit before and the bit after; every word is reported once with its sync type, data and the result valid (all) | CD-DE-04, CD-DE-05, CD-DE-06, CD-IF-04 |
+| `test_decode_latency` (TC-CD-07) | For 50 words the clock cycle of the event minus the time of the reference crossing at the ports is `rxLatency` +/- 1 cycle, also with zero windows and crossing deviations (all) | CD-DE-08, CD-DE-01 |
+| `test_decode_tolerance` (TC-CD-08) | Random words with bit rates of 0.99, 0.995, 1.0, 1.005 and 1.01 Mb/s, zero-crossing deviations up to +/- 150 ns relative to the previous crossing (random, and the worst case that stretches a sync half and shortens the next half bit), zero windows from 0 ns to 300 ns and sine-like slow crossings: all valid and correct until the functional coverage of section 5 is complete (all) | CD-DE-03 |
+| `test_decode_glitches` (TC-CD-09) | Pulses of the opposite polarity and of zero of 20 ns, 40 ns and 49 ns inside half bits, in the sync and on the idle line: the words stay valid and no event is added; a pulse of 50 ns plus two clock periods inside a half bit gives a Manchester error (all) | CD-DE-02 |
+| `test_decode_errors` (TC-CD-10) | Negative tests, one word each, followed by a valid word: sync second half of 1.0 us and of 2.5 us; mid-bit transition missing in bit 0, bit 7 and the parity bit; mid-bit transition shifted by 300 ns; the line returns to zero after bit 0, bit 15 and before the parity bit; one and two bits after the parity bit; even parity: every word is reported once with the expected error kind and the bits decoded so far, the valid word after it is decoded (all) | CD-DE-06, CD-DE-07, CD-DE-11 |
+| `test_decode_no_sync` (TC-CD-11) | 16 Manchester bits without a sync, and noise of random half-bit symbols: no event; a valid word that follows is decoded | CD-DE-11 |
+| `test_decode_gap` (TC-CD-12) | Pairs of words with mid-sync crossings 2.0, 1.65, 2.35, 2.45, 2.5, 4.0 us and 600 us after the reference crossing of the first word: the gap in clock cycles within one cycle of the stimulus, contiguous for 1.65 to 2.35 us, not contiguous from 2.45 us; the gap saturates for 600 us and is all ones for the first word after the reset and after an invalid word that follows a long idle | CD-DE-09 |
+| `test_both_buses` (TC-CD-13) | Words on both buses with the same timing (events in the same cycle) and offset by a few cycles; a command decoded on bus B while the codec transmits 32 words on bus A; both reported correctly and independently | CD-DE-12, CD-IF-04 |
+| `test_bus_disable` (TC-CD-14) | `Cfg_BusEn(1)` = '0': `Bus_RxEn(1)` '0', no events of bus B also with words on it, a transmission on bus B ends with `Tx_Suppressed` and idle outputs, bus A works; disabling bus A during a word: no event for that word, the bus restarts cleanly when enabled again | CD-BS-02, CD-BS-04, CD-DE-12 |
+| `test_shutdown` (TC-CD-15) | `Sd_Set(0)`: a transmission on bus A has idle outputs and ends with `Tx_Suppressed`, `Stat_Shutdown(0)` and `Stat_TxEn(0)` show it, bus B transmits; `Sd_Set` during a transmission makes the bus idle in the next cycles; `Sd_Clr(0)` enables bus A again; the reset clears both shutdowns | CD-BS-01, CD-BS-02, CD-BS-03, CD-IF-05 |
+| `test_fail_safe` (TC-CD-16) | A transmission of 33 words runs to its end (660 us) without fail-safe; a transmission of 40 words on bus B is cut 700 us after its start (within one cycle): `Bus_TxInh(1)` '1', `Bus_TxP(1)` and `Bus_TxN(1)` '0', `Stat_FailSafe(1)` '1', bus A unaffected; the next transmission on bus B is suppressed; `Fs_Clr(0)` does not release bus B, `Fs_Clr(1)` does; the reset clears the state | CD-FS-01, CD-FS-02, CD-FS-03, CD-BS-02 |
+| `test_own_words` (TC-CD-17) | The model echoes the transmission of the bus with 400 ns delay: every echoed word carries the own flag; a word of the model 4.9 us after the end of a transmission carries it, one 5.1 us after does not; a word on the other bus during the transmission does not | CD-DE-10 |
+| `test_monitor` (TC-CD-18) | With `Cfg_MonEn` = '1' and a correct echo: no loopback error over 33 words; the model flips a data bit of one echoed word, sends one echoed word with even parity, and drops one echoed word: a loopback error of the bus for each, at the event or 4 us after the end of the word; with `Cfg_MonEn` = '0' the same faults give no error; suppressed words and the echo of an aborted word give no error | CD-MO-01, CD-MO-02, CD-IF-05 |
+| `lint/synth_check.py` | Elaboration of `o1553_codec` with `ClkFreq_g` = 16, 100 and 400 MHz succeeds; 15, 125 and 156.25 MHz and 402 MHz stop with the message of CD-CF-01 | CD-CF-01 |
+
+## 4. Negative tests
+
+| Check | Proven by |
+| --- | --- |
+| Sync validation (CD-DE-07, sync error) | TC-CD-10, second sync half of 1.0 us and 2.5 us |
+| Manchester validation (Manchester error) | TC-CD-10, missing and shifted mid-bit transitions; TC-CD-09, long glitch |
+| Bit count, both directions (bit count error) | TC-CD-10, early end and extra bits |
+| Parity (parity error) | TC-CD-10 |
+| Contiguity (CD-DE-09) | TC-CD-12, 2.45 us and 2.5 us |
+| Glitch filter | TC-CD-09, 49 ns ignored and 50 ns plus two periods detected |
+| Fail-safe timer (CD-FS-01) | TC-CD-16, 40-word transmission cut |
+| Transmission monitor (CD-MO-01) | TC-CD-18, corrupted, invalid and missing echo |
+| Underrun (CD-EN-07) | TC-CD-04 |
+| Elaboration check (CD-CF-01) | `lint/synth_check.py`, invalid frequencies |
+
+## 5. Functional coverage
+
+| Coverpoint | Requirements | Bins | Goal |
+| --- | --- | --- | --- |
+| `BIT_RATE` | CD-DE-03 | 0.99, 0.995, 1.0, 1.005, 1.01 Mb/s | 100 % |
+| `CROSSING_DEVIATION` | CD-DE-03 | -150 to -100 ns, -100 to -1 ns, 0 ns, 1 to 100 ns, 100 to 150 ns | 100 % |
+| `ZERO_WINDOW` | CD-DE-03 | 0 ns, 1 to 100 ns, 101 to 200 ns, 201 to 300 ns | 100 % |
+| `SYNC_MERGE` | CD-DE-04 | sync type x (merged with the bit before: yes, no) x (merged with the bit after: yes, no) | 100 % |
+| `DATA_BITS` | CD-DE-05, CD-EN-03 | each of the 16 bit positions at '0' and at '1', decoded and encoded | 100 % |
+| `ERROR_KIND` | CD-DE-07 | sync, Manchester, bit count (short), bit count (long), parity | 100 % |
+| `TRANSMISSION_LENGTH` | CD-EN-05 | 1, 2 to 31, 32, 33 words | 100 % |
+
+## 6. Generic coverage
+
+| Generic | Declared range | Simulated | Synthesised |
+| --- | --- | --- | --- |
+| `ClkFreq_g` | 16 MHz to 400 MHz, multiples of 2 MHz | 16, 100, 400 MHz | 16, 100, 400 MHz |
+| `SyncStages_g` | 2 to 4 | 2, 4 | 2, 4 |
+
+## 7. Traceability
+
+Every requirement of the specification is covered by the test cases of section 3; `python tools/compliance.py`
+lists the test cases per requirement and per clause in [the compliance matrix](../../../docs/compliance.md).

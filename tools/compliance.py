@@ -131,21 +131,32 @@ def load_requirements():
 
 
 def load_tests():
-    """Test cases of the verification plans: test ID -> requirement IDs, and the test names of the plans that no
-    testbench of the repository runs."""
+    """Test cases of the verification plans: test ID -> requirement IDs, and the test names of the plans of tested
+    modules that no testbench of the repository runs (a module without a testbench is in specification)."""
     tests = {}
+    owners = {}
     names = set()
+    tested = tested_modules()
     for plan in sorted(ROOT.glob("hdl/*/docs/verification_plan.md")):
+        module = plan.parent.parent.name
         for row in table_rows(plan.read_text(encoding="utf-8")):
             if len(row) >= 3 and row[0].startswith("`test_"):
                 m = re.search(r"\((TC-[A-Z0-9]+-\d+)\)", row[0])
                 tid = m.group(1) if m else row[0]
                 tests.setdefault(tid, set()).update(expand_ids(row[-1]))
-                names.add(row[0].split("`")[1])
+                owners[tid] = module
+                if module in tested:
+                    names.add(row[0].split("`")[1])
+            elif len(row) >= 3 and row[0].startswith("`lint/synth_check.py`"):
+                # Elaboration and synthesis checks run by the CI with lint/synth_check.py
+                tests.setdefault("synth_check", set()).update(expand_ids(row[-1]))
+                owners.setdefault("synth_check", module)
+                if module in tested and not (ROOT / "lint" / "synth_check.py").exists():
+                    names.add("lint/synth_check.py")
     run_names = set()
     for tb in ROOT.glob("hdl/*/tb/*.vhd"):
         run_names.update(re.findall(r'run\("(test_\w+)"\)', tb.read_text(encoding="utf-8")))
-    return tests, sorted(names - run_names)
+    return tests, owners, sorted(names - run_names)
 
 
 def tested_modules():
@@ -173,12 +184,14 @@ def owner_modules(owner):
 
 def test_key(tid):
     parts = tid.split("-")
+    if len(parts) < 2:
+        return ("~", 0)
     return (parts[1], int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0)
 
 
 def main():
     reqs = load_requirements()
-    tests, not_run = load_tests()
+    tests, owners, not_run = load_tests()
     tested = tested_modules()
     matrix = load_matrix()
     lines = [
@@ -207,14 +220,15 @@ def main():
             refs = parse_clauses(clause, rstd)
             req_ids = sorted(r for r, (_, rr) in reqs.items() if any(covers(a, b) for a in refs for b in rr))
             test_ids = sorted({t for t, ids in tests.items() if ids & set(req_ids)}, key=test_key)
+            run_ids = [t for t in test_ids if owners.get(t) in tested]
             modules = owner_modules(owner)
             if owner.startswith(("Out of scope", "Not a requirement")):
                 status = "Out of scope"
             elif owner.startswith("User guide"):
                 status = "User guide"
-            elif test_ids and level == "Target":
+            elif run_ids and level == "Target":
                 status = "Interface verified; target hardware"
-            elif test_ids:
+            elif run_ids:
                 status = "Verified"
             elif modules and not set(modules) & tested:
                 status = f"Planned (phase {phase})" if phase else "Planned"
