@@ -12,6 +12,7 @@ and the reset synchroniser with the microsecond time base (HI-6).
 | [architecture.md](docs/architecture.md) | Blocks, ports, address map, arbitration, host access, timing |
 | [register_map.md](docs/register_map.md) | Registers and fields, generated from `regs/o1553_regs.yml` |
 | [verification_plan.md](docs/verification_plan.md) | Test cases |
+| [verification_report.md](docs/verification_report.md) | Results, measured timing, coverage, checks of the testbench |
 
 ## Register map
 
