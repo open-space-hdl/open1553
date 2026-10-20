@@ -114,13 +114,12 @@ after `Rb_Rd`, except the error counters (two cycles, the read port of `olo_ft_e
 the host access of HI-3; a read is answered when its data returns.
 
 The slave answers every write with OKAY at once and offers no error input for reads. A read with a double error
-(HI-HP-02, D14) therefore needs one of two implementations; the decision is open (section 9):
-
-- A: `olo_axi_lite_slave` gets an optional read error input (`Rb_RdErr`, default '0') that turns the response of
-  `Rb_RdValid` into SLVERR; developed in open-logic-ft and offered to Open Logic.
-- B: the host access does not acknowledge a read with a double error; the read time-out of the slave
-  (`ReadTimeoutClks_g` = 128) answers it with SLVERR. A regular read takes at most 64 cycles (HI-HP-04), so the
-  time-out never ends a regular read; a read with a double error takes 128 cycles.
+(HI-HP-02, D14) is therefore not acknowledged by the host access: the read time-out of the slave (`ReadTimeoutClks_g`
+= 128) answers it with SLVERR (HI-HP-05). A regular read takes at most 64 cycles (HI-HP-04), so the time-out never ends
+a regular read. The slave takes no other access during the 128 cycles; the memory keeps serving the protocol engine,
+and the double error is counted and sets `ECC_DED` (section 7), so software learns about it also without the
+response. A read error input of `olo_axi_lite_slave` (`Rb_RdErr`) would answer at once; it is a possible later item of
+open-logic-ft.
 
 ## 5. Buffer memory (HI-3)
 
@@ -189,8 +188,12 @@ BIT word bit 4 of the RT and so the terminal flag condition (D14).
 - Every register of the module has a reset value (D16); the initialisation and the host access have a `when others`
   branch to their idle state (D15).
 
-## 9. Open decision
+## 9. Notes for the user guide
 
-| Item | Options | Proposal |
-| --- | --- | --- |
-| SLVERR of a host read with a double error (section 4) | A: read error input of `olo_axi_lite_slave` (open-logic-ft, then Open Logic); B: the read time-out of the slave | B for release 0.1.0: it uses the documented time-out of the slave, needs no change of Open Logic and costs time only for a faulty read; A as an improvement through open-logic-ft when the lead wants it |
+- A host read of a memory word with a double error is answered with SLVERR after the read time-out of 128 clock cycles;
+  the host port takes no other access meanwhile. The error is also counted (`ECC_HOST`) and sets the interrupt flag
+  `ECC_DED`, so software learns about it without relying on the response. A read of a word with a single error is
+  answered with OKAY and the corrected word.
+- The content of the buffer memory is defined from `CORE_STATUS.INIT_DONE` on; host writes before may be overwritten
+  by the initialisation.
+- A memory write needs both byte enables of bits 15 to 0; write whole 32-bit words.

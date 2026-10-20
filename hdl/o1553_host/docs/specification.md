@@ -49,9 +49,10 @@ Terms used below:
 | ID | Requirement | Clauses |
 | --- | --- | --- |
 | HI-HP-01 | Every access shall be answered. A read of a register address without a register shall return 0, a write to it shall have no effect; both with the response OKAY. | (D7) |
-| HI-HP-02 | A read of the memory window shall return the memory word in bits 15 to 0 and 0 in bits 31 to 16, with the response OKAY; a read whose memory word has a double error shall have the response SLVERR. | (D7, D14) |
+| HI-HP-02 | A read of the memory window shall return the memory word in bits 15 to 0 and 0 in bits 31 to 16, with the response OKAY, also when a single error was corrected (the corrected word). A read whose memory word has a double error shall not be answered by the memory window: the read time-out of the host port answers it with SLVERR (HI-HP-05). | (D7, D14) |
 | HI-HP-03 | A write to the memory window with both byte enables of bits 15 to 0 set shall write bits 15 to 0 into the memory word; bits 31 to 16 shall be ignored. A write with one of these byte enables cleared shall not change the memory. | (D7) |
 | HI-HP-04 | The host shall reach the buffer memory in the cycles without a request of the protocol engine; every host access to the memory window shall be answered within 64 clock cycles while the protocol engine runs its message traffic. | (D8) |
+| HI-HP-05 | The read time-out of the host port (`ReadTimeoutClks_g` of `olo_axi_lite_slave`) shall be 128 clock cycles, above the bound of 64 cycles of HI-HP-04, so that it ends only a read with a double error: that read is answered with SLVERR 128 cycles after it reached the host port, which takes no other access meanwhile; the protocol engine keeps its priority on the memory. The double error is also counted and flagged (HI-ECC-01, HI-ECC-02). | (D14) |
 
 ### 2.3 Buffer memory
 
@@ -136,7 +137,7 @@ Terms used below:
 
 | Condition | Detection | Response |
 | --- | --- | --- |
-| Double error in a host read | Double error flag of the memory | SLVERR (HI-HP-02), counted, `ECC_DED`, `Ecc_DedEvent` |
+| Double error in a host read | Double error flag of the memory | No answer of the memory window; SLVERR by the read time-out after 128 cycles (HI-HP-05), counted, `ECC_DED`, `Ecc_DedEvent` |
 | Double error in a protocol read | Double error flag of the memory | Passed to the RT (RT-FT-01, RT-FT-02, RT-FT-05, RT-FT-06), counted, `ECC_DED`, `Ecc_DedEvent` |
 | Double error found by the scrubber | `Scrub_EccDed` | Counted, `ECC_DED`, `Ecc_DedEvent`; the word is not written back |
 | Single error | Single error flag of the memory or `Scrub_EccSec` | Corrected data used, counted, `ECC_SEC`; the scrubber writes the word back |
