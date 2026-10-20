@@ -47,7 +47,7 @@ Terms used below:
 | RT-IF-01 | The RT shall take the word events of both buses from `o1553_codec` (`Rx_Valid`, `Rx_Sync`, `Rx_Data`, `Rx_Error`, `Rx_Contig`, `Rx_Gap`, `Rx_Own`) and the line activity of both buses (`Rx_Active`: '1' from the start of activity on the line until the line has been in the zero state for 0.4 us). | MIL 4.4.1.1, 4.4.1.2 |
 | RT-IF-02 | The RT shall send its words to `o1553_codec` as a valid / ready stream with sync type, 16 data bits, last-word flag and bus, take the transmission result (`Tx_Done`, `Tx_Result`, `Tx_Suppressed`) and end a transmission at once with `Tx_Abort`. | MIL 4.3.3.6 |
 | RT-IF-03 | The RT shall control the transmitter state of each bus with one-cycle commands to `o1553_codec`: shutdown (`Sd_Set`), override of the shutdown (`Sd_Clr`) and release of the fail-safe state (`Fs_Clr`), and read the fail-safe states (`Stat_FailSafe`) and loopback errors (`Mon_Error`). | MIL 4.4.1.3, 4.3.3.5.1.7.5, 4.3.3.5.1.7.6 |
-| RT-IF-04 | The RT shall access the buffer memory through one memory port: requests as a valid / ready stream of 13-bit word address, write flag and 16 data bits; for every read one response, in the order of the requests, with the data and the single and double error flags of the ECC. | none |
+| RT-IF-04 | The RT shall access the buffer memory through one memory port: requests as a valid / ready stream of 13-bit word address, write flag and 16 data bits; for every read one response, in the order of the requests, with the data and the double error flag of the ECC (single errors are corrected and counted by the EDAC monitor of the host). | none |
 | RT-IF-05 | The RT shall take its configuration as levels and one-cycle commands from the register file and present its state as levels (the signals of architecture section 3). | none |
 | RT-IF-06 | The RT shall write each event record to the record index given by the event log (`Log_WrIdx`) and signal the complete record with a one-cycle event (`Log_Push`) that carries whether the record requests an interrupt. | none |
 | RT-IF-07 | The RT shall indicate the synchronize mode commands, reset remote terminal and initiate self test with one-cycle pulses (`Rt_TimeSync`, `Rt_FrameSync` with `Rt_SyncData`, `Rt_ResetReq`, `Rt_SelfTestReq`). | MIL 4.3.3.5.1.7.2, 4.3.3.5.1.7.12; ECSS 7.1.2a, 7.2.1a |
@@ -58,8 +58,8 @@ Terms used below:
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |
-| RT-CV-01 | A command candidate that is not at a message position of the message in progress on its bus shall be a valid command when its address field (bits 15 to 11) equals the RT address, or equals 31 while broadcast is enabled (`Cfg_BcstEn`), and the RT is enabled (`Cfg_RtEn`), its address is valid (RT-AD-02) and the buffer memory is initialised (`Mem_InitDone`). Other words shall be ignored, and the RT shall not respond to them. | MIL 4.4.3.1, 4.4.3.3, 4.3.3.5.1.2, 30.3 |
-| RT-CV-02 | The RT shall decode the T/R bit (bit 10, '1' = transmit), the subaddress (bits 9 to 5) and the word count (bits 4 to 0, 0 = 32 words). Subaddresses 0 and 31 shall select a mode command whose mode code is bits 4 to 0; both shall have the same meaning. | MIL 4.3.3.5.1.3 to 4.3.3.5.1.5, 4.3.3.5.1.7, 30.4.1 |
+| RT-CV-01 | A command candidate that is not at a message position of the message in progress on its bus shall be a valid command when its address field (bits 15 to 11) equals the RT address, or equals 31 while broadcast is enabled (`Cfg_BcstEn`), and the RT is enabled (`Cfg_RtEn`), its address is valid (RT-AD-02) and the buffer memory is initialised (`Mem_InitDone`). Other words shall be ignored, and the RT shall not respond to them. | MIL 4.4.3.1, 4.4.3.3, 4.3.3.5.1.2, 30.3; ECSS 6.3a |
+| RT-CV-02 | The RT shall decode the T/R bit (bit 10, '1' = transmit), the subaddress (bits 9 to 5) and the word count (bits 4 to 0, 0 = 32 words). Subaddresses 0 and 31 shall select a mode command whose mode code is bits 4 to 0; both shall have the same meaning. | MIL 4.3.3.5.1.3 to 4.3.3.5.1.5, 4.3.3.5.1.7, 30.4.1; ECSS 6.2.1.1a |
 | RT-CV-03 | Every valid command shall release the fail-safe state of its bus (`Fs_Clr`). | MIL 4.4.1.3 |
 | RT-CV-04 | Every combination of the fields of a valid command shall lead to one of the behaviours of sections 2.3 and 2.7; no combination shall cause a transmission other than a status word with its data words. | MIL 4.4.3.1 |
 
@@ -67,8 +67,8 @@ Terms used below:
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |
-| RT-MF-01 | Receive command to subaddress 1 to 30: the RT shall receive the number of data words of the command, contiguous on the bus of the command, and after the last one transmit its status word at the response time (RT-TM-01). | MIL 4.3.3.6.1, 4.4.3.5 |
-| RT-MF-02 | Transmit command to subaddress 1 to 30: the RT shall transmit its status word at the response time, followed contiguously by the number of data words of the command. | MIL 4.3.3.6.2 |
+| RT-MF-01 | Receive command to subaddress 1 to 30: the RT shall receive the number of data words of the command, contiguous on the bus of the command, and after the last one transmit its status word at the response time (RT-TM-01). | MIL 4.3.3.6.1, 4.4.3.5; ECSS 6.2.2a |
+| RT-MF-02 | Transmit command to subaddress 1 to 30: the RT shall transmit its status word at the response time, followed contiguously by the number of data words of the command. | MIL 4.3.3.6.2; ECSS 6.2.2a |
 | RT-MF-03 | RT to RT, receiving terminal: when the word after a receive command is contiguous and is a transmit command (command sync, T/R = '1', subaddress 1 to 30) to another RT address than the own and than 31, the RT shall wait for the status word of that terminal (command sync, address of the transmit command), then receive the data words contiguous to it, and respond as in RT-MF-01. | MIL 4.3.3.6.3, 30.8, 30.9 |
 | RT-MF-04 | RT to RT, transmitting terminal: the RT shall answer the transmit command as in RT-MF-02, whatever precedes it. Received and transmitted data shall not depend on whether a message is part of an RT to RT transfer. | MIL 4.3.3.6.3, 30.8 |
 | RT-MF-05 | Mode command without data word (mode codes 0 to 15, T/R = '1'): the RT shall transmit its status word at the response time. | MIL 4.3.3.6.4 |
@@ -87,13 +87,13 @@ Terms used below:
 | RT-DV-03 | Word count too high: when the line of the bus of a receive message is active (`Rx_Active`) in the cycle in which the RT presents its status word, or for a broadcast message in the corresponding cycle, that is a message error. | MIL 4.4.3.6 |
 | RT-DV-04 | RT to RT time-out: when the mid-sync crossing of the first data word comes later than 57.0 us after the reference crossing of the receive command, or the first data word does not come, that is a message error. | MIL 30.9 |
 | RT-DV-05 | RT to RT format: when the word after the receive command is a command candidate that is neither the transmit command of RT-MF-03 nor a valid command, or when the word at the position of the status word of the other terminal is a command candidate with another address than that of the transmit command, and is not a valid command, that is a message error. | MIL 30.9 |
-| RT-DV-06 | A message error shall set the message error bit, suppress the status word, discard the whole message (no data published, no mode code executed) and end the message. A command candidate that caused the error, or that follows contiguously on the bus of the message after the error, shall not be evaluated as a command; the first word after a gap (`Rx_Contig` = '0') or after the line has been idle shall be. | MIL 4.4.3.6, 4.3.3.5.3.3 |
+| RT-DV-06 | A message error shall set the message error bit, suppress the status word, discard the whole message (no data published, no mode code executed) and end the message. A command candidate that caused the error, or that follows contiguously on the bus of the message after the error, shall not be evaluated as a command; the first word after the line of that bus has been idle (`Rx_Active` = '0') for 1.0 us shall be (architecture section 5.2). | MIL 4.4.3.6, 4.3.3.5.3.3 |
 
 ### 2.5 Superseding commands and dual standby bus
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |
-| RT-SU-01 | A valid command (RT-CV-01) on either bus while a message is in progress (receiving, waiting for the response time or transmitting) shall supersede that message: a transmission of the RT shall end at once (`Tx_Abort`), the message shall be discarded without setting the message error bit, and the RT shall process the new command and respond on its bus at its response time. | MIL 4.4.3.2, 4.6.3.2 |
+| RT-SU-01 | A valid command (RT-CV-01) on either bus while a message is in progress (receiving, waiting for the response time or transmitting) shall supersede that message: a transmission of the RT shall end at once (`Tx_Abort`), the message shall be discarded without setting the message error bit, and the RT shall process the new command and respond on its bus at its response time. | MIL 4.4.3.2, 4.6.3.2; ECSS 6.3a |
 | RT-SU-02 | A command candidate at a message position on the bus of the message in progress shall be handled as a word of that message (sections 2.3 and 2.4): at a data word position a contiguous one is a message error (RT-DV-01) and one that is not contiguous ends the message as too short and is then evaluated as a command (RT-DV-02); at the position of the RT to RT transmit command or of the status word of the other terminal, a valid command shall supersede the message (RT-DV-05). | MIL 4.4.3.2 |
 | RT-SU-03 | When valid commands of both buses are reported in the same clock cycle, the RT shall process the command of bus A and ignore the command of bus B. | MIL 4.6.3.2 |
 | RT-SU-04 | The RT shall transmit only on the bus of the command it answers, and never on both buses at the same time. | MIL 4.6.3.1, 4.2 |
@@ -106,7 +106,7 @@ Terms used below:
 | RT-TM-01 | The RT shall present its status word so that the mid-sync crossing of the status word at the ports comes `Cfg_RespTime` clock cycles (+/- 1) after the reference crossing of the last word at the ports. `Cfg_RespTime` shall be effective from `rtRespMin` (architecture section 8) to 12.0 us; a smaller value shall be taken as `rtRespMin` and a larger one as 12.0 us. | MIL 4.3.3.8 |
 | RT-TM-02 | The status word and the data words of a response shall be contiguous. | MIL 4.3.3.6.2, 4.3.3.6.5 |
 | RT-TM-03 | The RT shall accept a new valid command at any time after a message has ended, including the cycle after its last word was sent or its status word was suppressed. | MIL 4.4.3.2 |
-| RT-TM-04 | The indications of RT-IF-07 for mode codes 1, 3 and 17 shall come in the cycle in which the RT presents the status word, or would present it for a broadcast command: `Cfg_RespTime` - 3`H` - 2 clock cycles (+/- 1) after the reference crossing of the mode command (mode codes 1, 3) or of its data word (mode code 17). The indication of mode code 8 shall come one cycle after the end of the status word, or in that cycle for a broadcast command. | MIL 4.3.3.5.1.7.2, 4.3.3.5.1.7.12; ECSS 8.2.2.2b, c, 8.3.1.2a, 8.3.2.2a |
+| RT-TM-04 | The indications of RT-IF-07 for mode codes 1, 3 and 17 shall come in the cycle in which the RT presents the status word, or would present it for a broadcast command: `Cfg_RespTime` - 3`H` - 2 clock cycles (+/- 1) after the reference crossing of the mode command (mode codes 1, 3) or of its data word (mode code 17). The indication of mode code 8 shall come in the first clock cycle after the end of the status word at the ports, or in the presentation cycle for a broadcast command. | MIL 4.3.3.5.1.7.2, 4.3.3.5.1.7.12; ECSS 8.2.2.2b, c, 8.3.1.2a, 8.3.2.2a |
 
 ### 2.7 Illegal commands
 
@@ -123,24 +123,24 @@ Terms used below:
 | RT-MC-01 | Mode codes shall be executed only for legal mode commands, after the command (mode codes 0 to 15) or its data word (receive mode codes 16 to 31) has been validated, and also when they are broadcast. | MIL 4.3.3.5.1.7 |
 | RT-MC-02 | Mode code 0 (dynamic bus control): status word with the dynamic bus control acceptance bit '0'. | MIL 4.3.3.5.1.7.1 (I7); ECSS 6.2.1.2.4b |
 | RT-MC-03 | Mode code 1 (synchronize): status word and time synchronisation indication (`Rt_TimeSync`). | MIL 4.3.3.5.1.7.2; ECSS 8.2.2.2b |
-| RT-MC-04 | Mode code 2 (transmit status word): the status word of the last valid command before it, unchanged; the status word shall not be reset and the last command word not updated by mode code 2. | MIL 4.3.3.5.1.7.3; ECSS 6.2.1.2.1b |
+| RT-MC-04 | Mode code 2 (transmit status word): the status word of the last valid command before it, unchanged; the status word shall not be reset by mode code 2. | MIL 4.3.3.5.1.7.3, 30.4.2.1; ECSS 6.2.1.2.1b |
 | RT-MC-05 | Mode code 3 (initiate self test): status word and self test request (`Rt_SelfTestReq`); the RT keeps answering normally. | MIL 4.3.3.5.1.7.4, 30.4.4 (I6); ECSS 6.2.1.2.4b |
-| RT-MC-06 | Mode codes 4 and 5 (transmitter shutdown and its override): status word, then shutdown (`Sd_Set`) or override (`Sd_Clr`) of the transmitter of the other bus than the bus of the command; never of the bus of the command. | MIL 4.3.3.5.1.7.5, 4.3.3.5.1.7.6 |
+| RT-MC-06 | Mode codes 4 and 5 (transmitter shutdown and its override): status word, then shutdown (`Sd_Set`) or override (`Sd_Clr`) of the transmitter of the other bus than the bus of the command; never of the bus of the command. | MIL 4.3.3.5.1.7.5, 4.3.3.5.1.7.6, 30.4.2.1 |
 | RT-MC-07 | Mode codes 6 and 7 (inhibit terminal flag and its override): status word, then set or clear the terminal flag inhibit. | MIL 4.3.3.5.1.7.7, 4.3.3.5.1.7.8 |
-| RT-MC-08 | Mode code 8 (reset remote terminal): status word, then reset the protocol state (status bits, last command word, terminal flag inhibit, transmitter shutdowns of both buses, frame number) and pulse `Rt_ResetReq`; until the reset is complete the RT shall not respond on either bus. | MIL 4.3.3.5.1.7.9, 30.4.3 (I4); ECSS 6.2.1.2.2b |
+| RT-MC-08 | Mode code 8 (reset remote terminal): status word, then reset the protocol state (status bits, last command word, terminal flag inhibit, transmitter shutdowns of both buses, frame number) and pulse `Rt_ResetReq`; until the reset is complete the RT shall not respond on either bus. | MIL 4.3.3.5.1.7.9, 30.4.2.1, 30.4.3 (I4); ECSS 6.2.1.2.2b |
 | RT-MC-09 | Mode code 16 (transmit vector word): status word and the vector word of the host (`Cfg_Vector`). | MIL 4.3.3.5.1.7.11; ECSS 6.2.1.2.3b |
 | RT-MC-10 | Mode code 17 (synchronize with data word): after the data word, status word and frame synchronisation indication (`Rt_FrameSync`) with the data word (`Rt_SyncData`). | MIL 4.3.3.5.1.7.12; ECSS 8.3.1.2a, 8.3.2.2a |
 | RT-MC-11 | Mode code 18 (transmit last command word): status word, unchanged, and the last command word before it; the status word shall not be reset and the last command word not updated by mode code 18. | MIL 4.3.3.5.1.7.13; ECSS 6.2.1.2.1b |
 | RT-MC-12 | Mode code 19 (transmit BIT word): status word and the BIT word (RT-ST-07). | MIL 4.3.3.5.1.7.14; ECSS 6.2.1.2.4b |
 | RT-MC-13 | Mode codes 20 and 21 (selected transmitter shutdown and its override): after the data word, status word; data word 0 selects bus A and 1 bus B; the selected transmitter shall be shut down or released unless it is the transmitter of the bus of the command; other data words shall change nothing. | MIL 4.3.3.5.1.7.15, 4.3.3.5.1.7.16 (I5); ECSS 6.2.1.2.4b |
-| RT-MC-14 | Reserved mode codes 9 to 15 and 22 to 31 that the table makes legal: status word; for T/R = '1' and a mode code 22 to 31 the data word 0x0000; for T/R = '0' the received data word only in the event record. | MIL 4.3.3.5.1.7.10, 4.3.3.5.1.7.17 (I8) |
+| RT-MC-14 | Reserved mode codes 9 to 15 and 22 to 31, and mode codes 16 to 21 with the T/R bit that MIL 4.3.3.5.1.7 does not give them (16, 18, 19 with T/R = '0'; 17, 20, 21 with T/R = '1'), that the table makes legal: status word and no action; for T/R = '1' and a mode code 17 or 20 to 31 the data word 0x0000; for T/R = '0' the received data word only in the event record. | MIL 4.3.1, 4.3.3.5.1.7.10, 4.3.3.5.1.7.17 (I8) |
 | RT-MC-15 | Mode codes shall not use subaddress buffers. | MIL 4.3.3.5.1.7 |
 
 ### 2.9 Status word, last command word, BIT word
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |
-| RT-ST-01 | The status word shall carry the RT address (bits 15 to 11), the message error bit (10), the instrumentation bit '0' (9), the service request bit (8), three reserved bits '0' (7 to 5), the broadcast command received bit (4), the busy bit (3), the subsystem flag bit (2), the dynamic bus control acceptance bit '0' (1) and the terminal flag bit (0). | MIL 4.3.3.5.3 to 4.3.3.5.3.12, 30.5.2; ECSS 6.2.1.2.5a |
+| RT-ST-01 | The status word shall carry the RT address (bits 15 to 11), the message error bit (10), the instrumentation bit '0' (9), the service request bit (8), three reserved bits '0' (7 to 5), the broadcast command received bit (4), the busy bit (3), the subsystem flag bit (2), the dynamic bus control acceptance bit '0' (1) and the terminal flag bit (0). | MIL 4.3.3.5.3, 4.3.3.5.3.1 to 4.3.3.5.3.12, 30.5.2; ECSS 6.2.1.1a, 6.2.1.2.5a |
 | RT-ST-02 | After every valid command except mode codes 2 and 18 the message error and broadcast command received bits shall be cleared, and the service request, busy and subsystem flag bits shall be taken from `Cfg_ServiceReq`, `Cfg_Busy` and `Cfg_SubsysFlag`. | MIL 4.3.3.5.4 (I10) |
 | RT-ST-03 | The terminal flag bit shall be '1' while a terminal flag condition is present (RT-ST-08, or `Cfg_TermFlag`) and the terminal flag is not inhibited (mode codes 6, 7). | MIL 4.3.3.5.3.11; ECSS 6.2.1.2.5a.10 |
 | RT-ST-04 | The broadcast command received bit shall be set after a valid broadcast message (RT-MF-10). | MIL 4.3.3.5.3.7 |
@@ -154,9 +154,9 @@ Terms used below:
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |
-| RT-BF-01 | For a receive command to subaddress 1 to 30 the RT shall write the data words into the buffer of that subaddress that is not published, and after a valid message write the receive status word (published buffer, word count, broadcast flag) and then increment the message count. An invalid, illegal, superseded or busy message shall change neither. | MIL 4.4.3.5, 4.4.3.6 (D9); ECSS 8.5.2a |
-| RT-BF-02 | For a transmit command to subaddress 1 to 30 the RT shall read the control word of the subaddress when it validates the command, transmit from the transmit buffer selected there and indicate the subaddress and buffer as in use (`Stat_TxInUse`) from that read until the last data word has been read. After the last data word is sent it shall write the transmit status word (buffer, word count) and increment the message count. | (D9); ECSS 8.6.2.2e |
-| RT-BF-03 | With data wrap-around enabled (`Cfg_WrapEn`), a transmit command to subaddress 30 shall transmit the words of the published receive buffer of subaddress 30. | MIL 30.7; ECSS 8.7.4a, b |
+| RT-BF-01 | For a receive command to subaddress 1 to 30 the RT shall write the data words into the buffer of that subaddress that is not published, and after a valid message, when its status word has been sent (a broadcast message: in its presentation cycle), publish it: read the message count, write the receive status word (published buffer, word count, broadcast flag), then write the count + 1 (RT-FT-06 when the count read has a double error). An invalid, illegal, superseded or busy message shall change neither. | MIL 4.4.3.5, 4.4.3.6 (D9); ECSS 8.5.2a |
+| RT-BF-02 | For a transmit command to subaddress 1 to 30 the RT shall read the control word of the subaddress when it validates the command and transmit from the transmit buffer selected there. It shall indicate the subaddress as in use (`Stat_TxInUse`, `Stat_TxInUseSa`) from the start of the lookup of the command, before the control word is read, with the buffer pending (`Stat_TxInUsePend`) until the control word has been read and then the buffer (`Stat_TxInUseBuf`), until the last data word has been read; a command that turns out illegal or with a double error ends the indication. After the last data word is sent it shall publish the message as in RT-BF-01 with the transmit status word (buffer, word count). | (D9); ECSS 8.6.2.2e |
+| RT-BF-03 | With data wrap-around enabled (`Cfg_WrapEn`), a transmit command to subaddress 30 shall transmit the words of the published receive buffer of subaddress 30. | MIL 30.7; ECSS 6.4a to d, 8.7.4a, b |
 | RT-BF-04 | The RT shall write only data words of receive buffers, the receive and transmit status words, the message counts and event records; it shall never write control words, tables or transmit buffers. | (D9) |
 
 ### 2.11 Event records
@@ -179,21 +179,23 @@ Terms used below:
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |
-| RT-SV-01 | With the time service enabled (`Cfg_TimeEn`), words 0 to 4 of a transmit message of subaddress 29 shall be words 0 to 4 of the published receive buffer of subaddress 29, and words at and beyond its word count 0x0000; words 5 and later shall come from the transmit buffer. | ECSS 8.2.1.2a to d (I13) |
+| RT-SV-01 | With the time service enabled (`Cfg_TimeEn`), words 0 to 4 of a transmit message of subaddress 29 shall be words 0 to 4 of the published receive buffer of subaddress 29, and words at and beyond its word count 0x0000; words 5 and later shall come from the transmit buffer. | ECSS 6.4a to d, 8.2.1.2a to d (I13) |
 | RT-SV-02 | A valid receive message to subaddress 29 (also broadcast) shall deliver the time message to the host: its event record with interrupt when enabled in the control word. | ECSS 7.1.1a, 8.2.1.2e |
 | RT-SV-03 | A valid mode code 1 (time synchronisation) and a valid mode code 17 (frame synchronisation) shall deliver the synchronisation to the host: indication (RT-IF-07), and event record with interrupt when enabled. | ECSS 7.1.2a, 7.2.1a, 8.2.2.2b, c, 8.3.1.2a, 8.3.2.2a |
-| RT-SV-04 | A valid mode code 17 shall store bits 7 to 0 of its data word as the frame number. With the frame service enabled (`Cfg_FrameEn`), word 1 of a transmit message of subaddress 1 shall be the frame number (bits 15 to 8 '0'). | ECSS 8.3.1.2b, 8.3.2.2b, Table 8-2 (I3) |
-| RT-SV-05 | The RT shall keep the RT health word: the host sets bits (`Cfg_HealthSet`); a valid receive message to subaddress 1 with at least one data word clears the bits that are '1' in its word 0; no other event clears a bit. With the health service enabled (`Cfg_HealthEn`), word 0 of a transmit message of subaddress 1 shall be the health word. Bit n of ECSS Table 8-8 is bit 15 - n. | ECSS 8.7.1b, 8.7.2a to d, 8.7.3a, b, f, g (I3) |
+| RT-SV-04 | A valid mode code 17 shall store bits 7 to 0 of its data word as the frame number. With the frame service enabled (`Cfg_FrameEn`), word 1 of a transmit message of subaddress 1 shall be the frame number (bits 15 to 8 '0'). | MIL 4.3.1; ECSS 8.3.1.2b, 8.3.2.2b, Table 8-2 (I3) |
+| RT-SV-05 | The RT shall keep the RT health word: the host sets bits (`Cfg_HealthSet`); with the health service enabled (`Cfg_HealthEn`), a valid receive message to subaddress 1 with at least one data word clears the bits that are '1' in its word 0; no other event clears a bit. With the health service enabled (`Cfg_HealthEn`), word 0 of a transmit message of subaddress 1 shall be the health word. Bit n of ECSS Table 8-8 is bit 15 - n. | ECSS 6.4a to d, 8.7.1b, 8.7.2a to d, 8.7.3a, b, f, g (I3) |
 | RT-SV-06 | Word 1 of a valid receive message to subaddress 1 (reset services) shall reach the host through the published buffer and the event record of subaddress 1. | ECSS 8.7.3c, h (I14) |
 
 ### 2.14 Fault handling and reset
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |
-| RT-FT-01 | A double error in a control word or table entry read for a command shall make the RT answer with its status word only, without storing or sending data, and with the error code "memory" in the event record; it shall set the memory bit of the BIT word. | (D14) |
+| RT-FT-01 | A double error in a control word or table entry read for a command shall make the RT answer with its status word only, with the message error bit set, without storing or sending data, and with the error code "memory" in the event record; it shall set the memory bit of the BIT word. | (D14) |
 | RT-FT-02 | A double error in a word to be transmitted shall end the transmission before that word, and set the memory bit of the BIT word. | (D14) |
 | RT-FT-03 | Every state machine shall return to its idle state from an illegal state, and the reset shall bring every register to its reset value (architecture section 3). | (D15, D16) |
 | RT-FT-04 | When the RT is disabled (`Cfg_RtEn` = '0') or its address becomes invalid during a message, the message shall end at once (transmission aborted, nothing published). | MIL 30.3 |
+| RT-FT-05 | A double error in the receive status word read for data word 0 of a receive message (the buffer that is not published unknown) shall make the RT write none of the data words of the message and not publish it; it shall set the message error bit, the memory bit of the BIT word and the error code "memory". | (D9, D14) |
+| RT-FT-06 | A double error in the message count read for a publication shall cancel the publication: no status word and no count written, so that every publication changes the count for sure (D9). The RT shall set the memory bit of the BIT word and, unless a new command has come since, the message error bit, and report the error code "not published" in the event record of the message, which is written also for a subaddress without logging when `Cfg_LogErrors` = '1'. | (D9, D14) |
 
 ### 2.15 Configuration
 
@@ -242,11 +244,13 @@ Terms used below:
 | Data word not contiguous | `Rx_Contig` = '0' at a data word position | Message error | gap |
 | Too few data words | No word within 21.0 us, or a command candidate that is not contiguous at a data word position | Message error; such a command candidate is then evaluated as a command | word count low |
 | Too many data words | Line active when the status word is due | Message error | word count high |
-| RT to RT data too late or missing | 57.0 us after the receive command | Message error | RT to RT time-out |
+| RT to RT data too late or missing | First data word 57.0 us after the receive command, or none within 21.0 us of the status word of the other terminal | Message error | RT to RT time-out |
 | Wrong transmit command or status word in an RT to RT transfer | Command candidate at the position, not as expected | Message error | RT to RT format |
 | Illegal command | Table or fixed rule | Status word with message error bit (RT-IL-03) | illegal |
 | Valid command during a message | RT-SU-01 | Message discarded, new command processed | superseded |
 | Double error in a control word, table entry or data word | ECC flag of the memory response | RT-FT-01, RT-FT-02 | memory |
+| Double error in the receive status word read at data word 0 | ECC flag of the memory response | Nothing written, not published (RT-FT-05) | memory |
+| Double error in the message count read of a publication | ECC flag of the memory response | Not published (RT-FT-06) | not published |
 | Busy | `Cfg_Busy` | RT-ST-05 | busy |
 | Transmission not completed (underrun not caused by a double error) | `Tx_Result` | BIT word bit | transmit |
 | RT disabled or address invalid during a message | RT-FT-04 | Message ended | disabled |
