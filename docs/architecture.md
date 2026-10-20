@@ -375,16 +375,16 @@ publication of D9 provides the consistent DTD and ATR words that the protocol ne
 
 ### 7.7 Buffer memory map
 
-The buffer memory holds 8192 words of 16 bits. Phase a uses these regions; the module specification of
-`o1553_host` fixes the addresses and the formats.
+The buffer memory holds 8192 words of 16 bits. Phase a uses these regions; the architecture of `o1553_rt`
+(section 4) fixes the addresses and the formats, and `o1553_host` adopts them.
 
 | Region | Size (words) | Content |
 | --- | --- | --- |
-| Subaddress control and status words | 192 | Per T/R bit and subaddress: the control word of the host (selected transmit buffer, event log and interrupt enables) and the two status words of the core (published buffer, word count and broadcast flag of the last message; message count), D9 |
-| Illegal command tables | 264 | Word count masks per T/R bit and subaddress for own and broadcast commands (2 words each), mode code legality (I8) |
+| Subaddress descriptors | 256 | Per T/R bit and subaddress, 4 words: the control word of the host (selected transmit buffer, event log and interrupt enables) and the two status words of the core (buffer, word count and broadcast flag of the last message; message count), D9 |
+| Illegal command tables | 256 | Per T/R bit and subaddress, 4 words: masks of the legal word counts for own and for broadcast commands (2 words each); the entries of subaddress 31 hold the mode code legality (I8) |
 | Subaddress buffers | 4096 | Two buffers of 32 words per T/R bit and subaddress |
 | Event log | 2048 | Ring of records (D10) |
-| Reserved | 1592 | BC message lists and BM records in later phases |
+| Reserved | 1536 | BC message lists and BM records in later phases |
 
 ## 8 Open Logic usage
 

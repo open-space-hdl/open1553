@@ -12,8 +12,8 @@ requirement IDs), and writes docs/compliance.md: for every clause of the matrix 
 the test cases that verify them.
 
 A clause whose owner module has no testbench yet is planned. A clause with test cases of tested modules is verified
-when its owner and every module also involved (column "Also involved") have a testbench, and partly verified
-otherwise. With --check the file is not written; the exit code is 1
+when its owner, every module also involved (column "Also involved") and every module with a requirement that traces
+to it have a testbench, and partly verified otherwise. With --check the file is not written; the exit code is 1
 when a clause owned by a tested module has no test case, when a requirement of a tested module has no test case, or
 when a test case of a plan is not run by a testbench.
 """
@@ -207,8 +207,9 @@ def main():
         "",
         "A clause is listed with every requirement whose reference lies in the clause, and with the test cases that",
         "verify these requirements. A clause whose owner module has no testbench yet is planned for the phase of the",
-        "architecture. A clause with test cases is verified when its owner and every module also involved have a",
-        "testbench, and partly verified while one of them has none. The interpretations of the standards are listed in",
+        "architecture. A clause with test cases is verified when its owner, every module also involved and every module",
+        "with a requirement that traces to it have a testbench, and partly verified while one of them has none. The",
+        "interpretations of the standards are listed in",
         "section 6 of the architecture.",
     ]
     missing = []
@@ -224,19 +225,19 @@ def main():
         for rstd, clause, name, owner, contrib, phase, level in (r for r in matrix if r[0] == std):
             refs = parse_clauses(clause, rstd)
             req_ids = sorted(r for r, (_, rr) in reqs.items() if any(covers(a, b) for a in refs for b in rr))
-            test_ids = sorted({t for t, ids in tests.items() if ids & set(req_ids)}, key=test_key)
+            test_ids = sorted({t for t, ids in tests.items() if ids & set(req_ids)}, key=lambda t: (test_key(t), t))
             run_ids = [t for t in test_ids if owners.get(t) in tested]
             modules = owner_modules(owner)
-            involved = owner_modules(f"{owner} {contrib}")
+            # Modules that the clause involves: owner, column "Also involved", and the modules of its requirements
+            involved = set(owner_modules(f"{owner} {contrib}")) | {reqs[r][0] for r in req_ids}
             if owner.startswith(("Out of scope", "Not a requirement")):
                 status = "Out of scope"
             elif owner.startswith("User guide"):
                 status = "User guide"
             elif run_ids and level == "Target":
                 status = "Interface verified; target hardware"
-            elif run_ids and set(involved) - tested:
-                # The requirements of tested modules are verified, the owner or a module also involved has no
-                # testbench yet
+            elif run_ids and involved - tested:
+                # The requirements of tested modules are verified; a module the clause involves has no testbench yet
                 status = f"Partly verified; planned (phase {phase})" if phase else "Partly verified; planned"
             elif run_ids:
                 status = "Verified"
