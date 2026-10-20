@@ -16,6 +16,8 @@ with scrubbing).
 
 | Document | Content |
 | --- | --- |
+| [docs/architecture.md](docs/architecture.md) | Architecture: building blocks, decisions, interpretations of the standards, traceability matrix |
+| [docs/compliance.md](docs/compliance.md) | Compliance matrix with MIL-STD-1553B and ECSS-E-ST-50-13C (generated) |
 | [docs/roadmap.md](docs/roadmap.md) | Development phases and module status |
 | [docs/conventions.md](docs/conventions.md) | Coding, verification and repository conventions |
 
