@@ -24,7 +24,7 @@ section 6 of the architecture.
 | 4.3.3.2 | Data code | CD-2 | CD-DE-05, CD-EN-01 | TC-CD-02, TC-CD-06 | Verified |
 | 4.3.3.3 | Transmission bit rate | CD-2 | CD-CF-01, CD-DE-03, CD-EN-02 | TC-CD-02, TC-CD-08, synth_check | Verified |
 | 4.3.3.4 | Word size | CD-2 | CD-EN-03 | TC-CD-02 | Verified |
-| 4.3.3.5 | Word formats | CD-2 | CD-BS-02, CD-BS-03, CD-DE-04, CD-DE-05, CD-EN-03, CD-EN-04, CD-IF-02, RT-CV-01, RT-CV-02, RT-DV-06, RT-IF-03, RT-IF-07, RT-IL-02, RT-MC-01, RT-MC-02, RT-MC-03, RT-MC-04, RT-MC-05, RT-MC-06, RT-MC-07, RT-MC-08, RT-MC-09, RT-MC-10, RT-MC-11, RT-MC-12, RT-MC-13, RT-MC-14, RT-MC-15, RT-MF-10, RT-ST-01, RT-ST-02, RT-ST-03, RT-ST-04, RT-ST-05, RT-ST-06, RT-ST-07, RT-ST-08, RT-TM-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-14, TC-CD-15, TC-CD-16, TC-CD-19, TC-RT-01, TC-RT-03, TC-RT-06, TC-RT-07, TC-RT-08, TC-RT-10, TC-RT-12, TC-RT-13, TC-RT-18, TC-RT-21 | Verified |
+| 4.3.3.5 | Word formats | CD-2 | CD-BS-02, CD-BS-03, CD-DE-04, CD-DE-05, CD-EN-03, CD-EN-04, CD-IF-02, HI-ECC-02, HI-RF-02, RT-CV-01, RT-CV-02, RT-DV-06, RT-IF-03, RT-IF-07, RT-IL-02, RT-MC-01, RT-MC-02, RT-MC-03, RT-MC-04, RT-MC-05, RT-MC-06, RT-MC-07, RT-MC-08, RT-MC-09, RT-MC-10, RT-MC-11, RT-MC-12, RT-MC-13, RT-MC-14, RT-MC-15, RT-MF-10, RT-ST-01, RT-ST-02, RT-ST-03, RT-ST-04, RT-ST-05, RT-ST-06, RT-ST-07, RT-ST-08, RT-TM-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-14, TC-CD-15, TC-CD-16, TC-CD-19, TC-HI-03, TC-HI-05, TC-HI-08, TC-RT-01, TC-RT-03, TC-RT-06, TC-RT-07, TC-RT-08, TC-RT-10, TC-RT-12, TC-RT-13, TC-RT-18, TC-RT-21 | Partly verified; planned (phase a) |
 | 4.3.3.5.1 | Command word | RT-1 | CD-BS-02, CD-BS-03, CD-DE-04, CD-EN-03, CD-EN-04, RT-CV-01, RT-CV-02, RT-IF-03, RT-IF-07, RT-IL-02, RT-MC-01, RT-MC-02, RT-MC-03, RT-MC-04, RT-MC-05, RT-MC-06, RT-MC-07, RT-MC-08, RT-MC-09, RT-MC-10, RT-MC-11, RT-MC-12, RT-MC-13, RT-MC-14, RT-MC-15, RT-ST-06, RT-ST-07, RT-TM-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-14, TC-CD-15, TC-CD-16, TC-CD-19, TC-RT-01, TC-RT-03, TC-RT-06, TC-RT-07, TC-RT-12, TC-RT-13, TC-RT-18 | Verified |
 | 4.3.3.5.1.1 | Sync | CD-2 | CD-DE-04, CD-EN-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-19 | Verified |
 | 4.3.3.5.1.2 | Remote terminal address | RT-1 | RT-CV-01 | TC-RT-01, TC-RT-18 | Verified |
@@ -54,18 +54,18 @@ section 6 of the architecture.
 | 4.3.3.5.2.1 | Sync | CD-2 | CD-DE-04, CD-EN-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-19 | Verified |
 | 4.3.3.5.2.2 | Data | CD-2 | CD-DE-05, CD-EN-03 | TC-CD-02, TC-CD-06 | Verified |
 | 4.3.3.5.2.3 | Parity | CD-2 | CD-EN-03 | TC-CD-02 | Verified |
-| 4.3.3.5.3 | Status word | RT-2 | CD-EN-03, CD-EN-04, RT-DV-06, RT-MF-10, RT-ST-01, RT-ST-03, RT-ST-04, RT-ST-05, RT-ST-08 | TC-CD-02, TC-RT-08, TC-RT-10, TC-RT-13, TC-RT-21 | Verified |
+| 4.3.3.5.3 | Status word | RT-2 | CD-EN-03, CD-EN-04, HI-ECC-02, HI-RF-02, RT-DV-06, RT-MF-10, RT-ST-01, RT-ST-03, RT-ST-04, RT-ST-05, RT-ST-08 | TC-CD-02, TC-HI-03, TC-HI-05, TC-HI-08, TC-RT-08, TC-RT-10, TC-RT-13, TC-RT-21 | Partly verified; planned (phase a) |
 | 4.3.3.5.3.1 | Sync | RT-2 | CD-EN-04, RT-ST-01 | TC-CD-02, TC-RT-13 | Verified |
 | 4.3.3.5.3.2 | RT address | RT-2 | RT-ST-01 | TC-RT-13 | Verified |
 | 4.3.3.5.3.3 | Message error bit | RT-2 | RT-DV-06, RT-ST-01 | TC-RT-10, TC-RT-13, TC-RT-21 | Verified |
 | 4.3.3.5.3.4 | Instrumentation bit | RT-2 | RT-ST-01 | TC-RT-13 | Verified |
-| 4.3.3.5.3.5 | Service request bit | RT-2 | RT-ST-01 | TC-RT-13 | Partly verified; planned (phase a) |
+| 4.3.3.5.3.5 | Service request bit | RT-2 | HI-RF-02, RT-ST-01 | TC-HI-03, TC-HI-05, TC-RT-13 | Partly verified; planned (phase a) |
 | 4.3.3.5.3.6 | Reserved status bits | RT-2 | RT-ST-01 | TC-RT-13 | Verified |
 | 4.3.3.5.3.7 | Broadcast command received bit | RT-2 | RT-MF-10, RT-ST-01, RT-ST-04 | TC-RT-08, TC-RT-13 | Verified |
-| 4.3.3.5.3.8 | Busy bit | RT-2 (I9) | RT-ST-01, RT-ST-05 | TC-RT-13 | Partly verified; planned (phase a) |
-| 4.3.3.5.3.9 | Subsystem flag bit | RT-2 | RT-ST-01 | TC-RT-13 | Partly verified; planned (phase a) |
+| 4.3.3.5.3.8 | Busy bit | RT-2 (I9) | HI-RF-02, RT-ST-01, RT-ST-05 | TC-HI-03, TC-HI-05, TC-RT-13 | Partly verified; planned (phase a) |
+| 4.3.3.5.3.9 | Subsystem flag bit | RT-2 | HI-RF-02, RT-ST-01 | TC-HI-03, TC-HI-05, TC-RT-13 | Partly verified; planned (phase a) |
 | 4.3.3.5.3.10 | Dynamic bus control acceptance bit | RT-2 (I7) | RT-ST-01 | TC-RT-13 | Verified |
-| 4.3.3.5.3.11 | Terminal flag bit | RT-2 | RT-ST-01, RT-ST-03, RT-ST-08 | TC-RT-10, TC-RT-13 | Partly verified; planned (phase a) |
+| 4.3.3.5.3.11 | Terminal flag bit | RT-2 | HI-ECC-02, RT-ST-01, RT-ST-03, RT-ST-08 | TC-HI-08, TC-RT-10, TC-RT-13 | Partly verified; planned (phase a) |
 | 4.3.3.5.3.12 | Parity bit | RT-2 | CD-EN-03, RT-ST-01 | TC-CD-02, TC-RT-13 | Verified |
 | 4.3.3.5.4 | Status word reset | RT-2 (I10) | RT-ST-02 | TC-RT-13 | Verified |
 | 4.3.3.6 | Message formats | RT-1 | CD-DE-09, CD-EN-05, RT-IF-02, RT-IL-02, RT-MF-01, RT-MF-02, RT-MF-03, RT-MF-04, RT-MF-05, RT-MF-06, RT-MF-07, RT-MF-08, RT-MF-09, RT-MF-10, RT-TM-02 | TC-CD-03, TC-CD-12, TC-RT-03, TC-RT-04, TC-RT-06, TC-RT-08, TC-RT-09, TC-RT-12 | Partly verified; planned (phase a) |
@@ -110,10 +110,10 @@ section 6 of the architecture.
 | 30.4.2.1 | Remote terminal required mode codes | RT-3 | RT-MC-04, RT-MC-06, RT-MC-08 | TC-RT-06, TC-RT-07, TC-RT-13 | Verified |
 | 30.4.2.2 | Bus controller required mode codes | BC-2 | - | - | Planned (phase b) |
 | 30.4.3 | Reset remote terminal | RT-3 (I4) | RT-MC-08 | TC-RT-06, TC-RT-07 | Verified |
-| 30.4.4 | Initiate RT self test | RT-3 (I6) | RT-MC-05 | TC-RT-06 | Partly verified; planned (phase a) |
-| 30.5.1 | Information content | RT-2 | RT-ST-09 | TC-RT-01 | Partly verified; planned (phase a) |
+| 30.4.4 | Initiate RT self test | RT-3 (I6) | HI-EV-03, RT-MC-05 | TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-06 | Partly verified; planned (phase a) |
+| 30.5.1 | Information content | RT-2 | HI-MEM-04, HI-RF-05, RT-ST-09 | TC-HI-01, TC-HI-04, TC-RT-01 | Partly verified; planned (phase a) |
 | 30.5.2 | Status bit requirements | RT-2 | RT-ST-01 | TC-RT-13 | Verified |
-| 30.5.3 | Busy bit | RT-2 (I9) | RT-ST-05 | TC-RT-13 | Partly verified; planned (phase a) |
+| 30.5.3 | Busy bit | RT-2 (I9) | HI-RF-02, RT-ST-05 | TC-HI-03, TC-HI-05, TC-RT-13 | Partly verified; planned (phase a) |
 | 30.6 | Broadcast | RT-1 (I2) | RT-IL-02, RT-MF-08 | TC-RT-08, TC-RT-12 | Partly verified; planned (phase a) |
 | 30.7 | Data wrap-around | RT-4 | RT-BF-03 | TC-RT-14 | Verified |
 | 30.8 | Message formats | RT-1 (I1) | RT-MF-03, RT-MF-04 | TC-RT-04, TC-RT-09 | Partly verified; planned (phase a) |
@@ -137,7 +137,7 @@ section 6 of the architecture.
 | 6.2.1.2.1b | Mode code usage | RT-3 | RT-MC-04, RT-MC-11 | TC-RT-06, TC-RT-13 | Partly verified; planned (phase a) |
 | 6.2.1.2.2 | Mode code 8 | RT-3 (I4) | RT-MC-08 | TC-RT-06, TC-RT-07 | Verified |
 | 6.2.1.2.3a | Mode code 16 only after a service request | BC-2 | - | - | Planned (phase b) |
-| 6.2.1.2.3b | Content of the vector word | RT-3 | RT-MC-09 | TC-RT-06 | Partly verified; planned (phase a) |
+| 6.2.1.2.3b | Content of the vector word | RT-3 | HI-RF-02, RT-MC-09 | TC-HI-03, TC-HI-05, TC-RT-06 | Partly verified; planned (phase a) |
 | 6.2.1.2.4a | Non-recommended mode codes not issued | BC-2 | - | - | Planned (phase b) |
 | 6.2.1.2.4b | Reaction to non-recommended mode codes | RT-3 (I5, I6) | RT-MC-02, RT-MC-05, RT-MC-12, RT-MC-13 | TC-RT-06, TC-RT-13 | Verified |
 | 6.2.1.2.5 | Terminal status word | RT-2 | RT-ST-01, RT-ST-03 | TC-RT-10, TC-RT-13 | Partly verified; planned (phase a) |
@@ -145,9 +145,9 @@ section 6 of the architecture.
 | 6.3a | Terminal operation | RT-1 | RT-CV-01, RT-SU-01 | TC-RT-01, TC-RT-11, TC-RT-18, TC-RT-21 | Partly verified; planned (phase a) |
 | 6.4a to d | Subaddress usage | RT-4 (I8) | RT-BF-03, RT-SV-01, RT-SV-05 | TC-RT-14, TC-RT-15 | Verified |
 | 6.5a | No automatic retries | BC-2 | - | - | Planned (phase b) |
-| 7.1.1a | TimeData primitive | RT-6 (deliver) | RT-EV-02, RT-SV-02 | TC-RT-15, TC-RT-16 | Partly verified; planned (phase a) |
-| 7.1.2a | TimeSynchronize primitive | RT-6 (deliver) | RT-EV-02, RT-IF-07, RT-SV-03 | TC-RT-06, TC-RT-15, TC-RT-16 | Partly verified; planned (phase a) |
-| 7.2.1a | CommunicationSynchronize primitive | RT-6 (deliver) | RT-EV-02, RT-IF-07, RT-SV-03 | TC-RT-06, TC-RT-15, TC-RT-16 | Partly verified; planned (phase a) |
+| 7.1.1a | TimeData primitive | RT-6 (deliver) | HI-EV-03, RT-EV-02, RT-SV-02 | TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-15, TC-RT-16 | Partly verified; planned (phase a) |
+| 7.1.2a | TimeSynchronize primitive | RT-6 (deliver) | HI-EV-03, RT-EV-02, RT-IF-07, RT-SV-03 | TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-06, TC-RT-15, TC-RT-16 | Partly verified; planned (phase a) |
+| 7.2.1a | CommunicationSynchronize primitive | RT-6 (deliver) | HI-EV-03, RT-EV-02, RT-IF-07, RT-SV-03 | TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-06, TC-RT-15, TC-RT-16 | Partly verified; planned (phase a) |
 | 7.3.1a, b, 7.3.2a | Set Data service primitives | BC-2 | - | - | Planned (phase b) |
 | 7.4.1a, b, 7.4.2a | Get Data service primitives | BC-2 | - | - | Planned (phase b) |
 | 7.5.1a | Data block transfer primitive | DB-1 | - | - | Planned (phase d) |
@@ -157,9 +157,9 @@ section 6 of the architecture.
 | 8.2.2.2a to c | Time synchronization, RT | RT-6 | RT-MC-03, RT-SV-03, RT-TM-04 | TC-RT-06, TC-RT-07, TC-RT-15 | Verified |
 | 8.2.2.2d | Order of time message and time synchronization | Out of scope (host application) | - | - | Out of scope |
 | 8.3.1.1a to l | Communication frames with time synchronization, BC | BC-1 | - | - | Planned (phase b) |
-| 8.3.1.2a, b | Communication frames with time synchronization, RT | RT-6 | RT-MC-10, RT-SV-03, RT-SV-04, RT-TM-04 | TC-RT-06, TC-RT-07, TC-RT-15 | Verified |
+| 8.3.1.2a, b | Communication frames with time synchronization, RT | RT-6 | HI-EV-05, RT-MC-10, RT-SV-03, RT-SV-04, RT-TM-04 | TC-HI-10, TC-RT-06, TC-RT-07, TC-RT-15 | Partly verified; planned (phase a) |
 | 8.3.2.1a to h | Communication frames without time synchronization, BC | BC-1 | - | - | Planned (phase b) |
-| 8.3.2.2a, b | Communication frames without time synchronization, RT | RT-6 | RT-MC-10, RT-SV-03, RT-SV-04, RT-TM-04 | TC-RT-06, TC-RT-07, TC-RT-15 | Verified |
+| 8.3.2.2a, b | Communication frames without time synchronization, RT | RT-6 | HI-EV-05, RT-MC-10, RT-SV-03, RT-SV-04, RT-TM-04 | TC-HI-10, TC-RT-06, TC-RT-07, TC-RT-15 | Partly verified; planned (phase a) |
 | 8.3.3a to c | Accurate message transfer | BC-1 | - | - | Planned (phase b) |
 | 8.4.1a to d | Set Data, BC | BC-2 | - | - | Planned (phase b) |
 | 8.5.1a to d | Get Data, BC | BC-2 | - | - | Planned (phase b) |
@@ -169,15 +169,15 @@ section 6 of the architecture.
 | 8.6.2.1a to k | Data acquisition, BC | DB-2 | - | - | Planned (phase d) |
 | 8.6.2.2a to d, f to m | Data acquisition, RT | DB-1 | - | - | Planned (phase d) |
 | 8.6.2.2e | Consistent acquisition transfer request | RT-4 (D9) | RT-BF-02 | TC-RT-04, TC-RT-19 | Verified |
-| 8.7.1a to e | RT monitoring | RT-6 (I14) | RT-SV-05 | TC-RT-15 | Partly verified; planned (phase a) |
-| 8.7.2a to d | RT health data word | RT-6 (I3) | RT-SV-05 | TC-RT-15 | Partly verified; planned (phase a) |
-| 8.7.3a to h | Terminal configuration commands | RT-6 (I3, I14) | RT-SV-05, RT-SV-06 | TC-RT-15 | Partly verified; planned (phase a) |
+| 8.7.1a to e | RT monitoring | RT-6 (I14) | HI-RF-02, HI-RF-05, RT-SV-05 | TC-HI-03, TC-HI-04, TC-HI-05, TC-RT-15 | Partly verified; planned (phase a) |
+| 8.7.2a to d | RT health data word | RT-6 (I3) | HI-RF-04, RT-SV-05 | TC-HI-05, TC-RT-15 | Partly verified; planned (phase a) |
+| 8.7.3a to h | Terminal configuration commands | RT-6 (I3, I14) | HI-EV-03, RT-SV-05, RT-SV-06 | TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-15 | Partly verified; planned (phase a) |
 | 8.7.4a, b | Data wrap-around, RT | RT-4 | RT-BF-03 | TC-RT-14 | Verified |
 | 8.7.4c | Data wrap-around, BC | BC-2 | - | - | Planned (phase b) |
 | 9.1a, 9.2a, 9.3a, b | Test and verification of the data bus system | Out of scope (project); the verification of the core follows section 9 | - | - | Out of scope |
 
-Clauses: interface verified; target hardware 1; out of scope 12; partly verified 38; planned 22; user guide 2; verified
-79.
+Clauses: interface verified; target hardware 1; out of scope 12; partly verified 42; planned 22; user guide 2; verified
+75.
 
 ## 3. Requirements
 
@@ -186,6 +186,7 @@ Requirements of the module specifications and the test cases that verify them.
 | Module | Requirements | Verified by a test case | Without a test case |
 | --- | --- | --- | --- |
 | `o1553_codec` | 39 | 39 | - |
+| `o1553_host` | 34 | 34 | in specification |
 | `o1553_rt` | 88 | 88 | - |
 
-Requirements: 127; of tested modules without a test case: 0; test cases of the plans not run by a testbench: 0.
+Requirements: 161; of tested modules without a test case: 0; test cases of the plans not run by a testbench: 0.
