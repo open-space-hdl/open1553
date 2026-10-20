@@ -54,6 +54,7 @@ entity o1553_codec_synth is
         Rx_Contig     : out   std_logic_vector(1 downto 0);
         Rx_Gap        : out   std_logic_vector(31 downto 0);
         Rx_Own        : out   std_logic_vector(1 downto 0);
+        Rx_Active     : out   std_logic_vector(1 downto 0);
         Sd_Set        : in    std_logic_vector(1 downto 0);
         Sd_Clr        : in    std_logic_vector(1 downto 0);
         Fs_Clr        : in    std_logic_vector(1 downto 0);
@@ -105,6 +106,7 @@ begin
             Rx_Contig     => Rx_Contig,
             Rx_Gap        => Rx_Gap,
             Rx_Own        => Rx_Own,
+            Rx_Active     => Rx_Active,
             Sd_Set        => Sd_Set,
             Sd_Clr        => Sd_Clr,
             Fs_Clr        => Fs_Clr,

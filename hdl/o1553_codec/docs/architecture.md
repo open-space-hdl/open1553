@@ -51,6 +51,7 @@ line state of its bus into word events.
 | `Rx_Contig` | 2 | out | Contiguous flag per bus |
 | `Rx_Gap` | 32 | out | Gap per bus in clock cycles, bus b in bits 16b+15 to 16b, all ones when not known or longer |
 | `Rx_Own` | 2 | out | Own-transmission flag per bus |
+| `Rx_Active` | 2 | out | Line activity per bus (CD-DE-13) |
 | `Sd_Set`, `Sd_Clr` | 2 | in | One-cycle commands: shut the transmitter of a bus down, enable it again |
 | `Fs_Clr` | 2 | in | One-cycle command: valid command received on the bus, release its fail-safe state |
 | `Stat_TxEn` | 2 | out | Effective transmitter enable per bus |
@@ -247,6 +248,12 @@ data bits decoded so far, the others '0'.
   own sync, not at its event: an echo has its mid-sync crossing at most 1.0 us after the mid-sync crossing of the word
   sent, inside the transmission, while the earliest foreign word (a command 4.0 us after the reference crossing of the
   last word sent) has it 3.5 us after the end of the transmission.
+- `Rx_Active` is '1' while the crossing detector has an accepted polarity (`LastPol`): from the start of activity
+  (section 7.3) to the idle event. The start is accepted `F` samples after the first sample of the new state, which
+  reaches the decoder `SyncStages_g` + 1 cycles after the ports; the idle event comes ceil(0.8`H`) cycles after the
+  first zero sample. With the output register, `Rx_Active` rises `SyncStages_g` + `F` + 1 and falls
+  `SyncStages_g` + ceil(0.8`H`) + 2 cycles after the line at the ports, at most one cycle earlier depending on the
+  sampling phase (CD-DE-13). A zero window or a zero gap shorter than 0.4 us does not end the activity.
 
 ## 8. Transmission monitor (CD-5, `o1553_codec_monitor`)
 
@@ -254,7 +261,9 @@ data bits decoded so far, the others '0'.
   data, bus) to the monitor; the monitor holds it as the expected word with a deadline of 8`H` cycles (4 us).
 - A word event of that bus with the own-transmission flag ends the expectation: a valid word with the same sync type
   and data is a match, anything else a loopback error.
-- The deadline without such an event, and a new expected word while one is still pending, are loopback errors.
+- The deadline without such an event is a loopback error. The expectation of a word has always ended when the next
+  word is complete (the timer register holds less than 8 us of cycles, also after an upset, and a word lasts 20 us),
+  so a new expected word replaces nothing.
 - Own words while no word is expected are ignored (for example the echo of a word cut by an abort).
 - With `Cfg_MonEn` = '0' no word is expected and no error is reported (CD-MO-02).
 

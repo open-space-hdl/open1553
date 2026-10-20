@@ -60,6 +60,7 @@ package o1553_codec_tb_pkg is
     signal TbRxContig : std_logic_vector(1 downto 0);
     signal TbRxGap    : std_logic_vector(31 downto 0);
     signal TbRxOwn    : std_logic_vector(1 downto 0);
+    signal TbRxActive : std_logic_vector(1 downto 0);
     signal TbStatTxEn : std_logic_vector(1 downto 0);
     signal TbStatShut : std_logic_vector(1 downto 0);
     signal TbStatFs   : std_logic_vector(1 downto 0);
@@ -134,6 +135,18 @@ package o1553_codec_tb_pkg is
 
         impure function readyGet (i : natural) return time;
 
+        -- Clock edges at which Rx_Active of a bus changed (the edge of the register), alternately rising and
+        -- falling
+        procedure actPush (
+            b : natural;
+            t : time);
+
+        impure function actCount (b : natural) return natural;
+
+        impure function actGet (
+            b : natural;
+            i : natural) return time;
+
         -- Clock edges at which Tx_Busy changed (the edge of the register), alternately rising and falling
         procedure busyPush (t : time);
 
@@ -169,6 +182,8 @@ package body o1553_codec_tb_pkg is
         variable Ready_v    : TimeArr_t;
         variable ReadyCnt_v : natural  := 0;
         variable Busy_v     : TimeArr_t;
+        variable Act_v      : TimeArr2_t;
+        variable ActCnt_v   : NatArr_t := (0, 0);
         variable BusyCnt_v  : natural  := 0;
 
         procedure rxPush (
@@ -246,6 +261,26 @@ package body o1553_codec_tb_pkg is
             return Ready_v(i);
         end function;
 
+        procedure actPush (
+            b : natural;
+            t : time) is
+        begin
+            Act_v(b)(ActCnt_v(b)) := t;
+            ActCnt_v(b)           := ActCnt_v(b) + 1;
+        end procedure;
+
+        impure function actCount (b : natural) return natural is
+        begin
+            return ActCnt_v(b);
+        end function;
+
+        impure function actGet (
+            b : natural;
+            i : natural) return time is
+        begin
+            return Act_v(b)(i);
+        end function;
+
         procedure busyPush (t : time) is
         begin
             Busy_v(BusyCnt_v) := t;
@@ -271,6 +306,8 @@ package body o1553_codec_tb_pkg is
                            0);
             ReadyCnt_v := 0;
             BusyCnt_v  := 0;
+            ActCnt_v   := (0,
+                           0);
         end procedure;
 
     end protected body;

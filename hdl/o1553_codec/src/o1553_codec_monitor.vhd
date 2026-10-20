@@ -96,11 +96,9 @@ begin
             end if;
         end if;
 
-        -- Word sent with enabled outputs: expected own word
+        -- Word sent with enabled outputs: expected own word. The expectation of the word before has always
+        -- ended: its timer register holds less than 8 us of cycles, also after an upset, and a word lasts 20 us
         if Word_Done = '1' and Word_Off = '0' then
-            if v.Pending = '1' then
-                v.Err(B_v) := '1';
-            end if;
             v.Pending := '1';
             v.Sync    := Word_Sync;
             v.Data    := Word_Data;

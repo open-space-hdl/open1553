@@ -15,7 +15,7 @@ CONFIGS = {
 
 ALL_TESTS = ("test_reset_idle", "test_encode_words", "test_decode_words", "test_decode_latency",
              "test_decode_tolerance", "test_decode_glitches", "test_decode_errors", "test_own_words",
-             "test_decode_first_sync")
+             "test_decode_first_sync", "test_line_activity")
 
 
 def configure(lib):

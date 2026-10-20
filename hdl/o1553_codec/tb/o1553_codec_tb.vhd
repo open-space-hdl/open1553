@@ -49,14 +49,19 @@ end entity;
 ---------------------------------------------------------------------------------------------------
 architecture sim of o1553_codec_tb is
 
-    constant Period_c : time := 1 sec / ClkFreqHz_g;
+    constant Period_c  : time := 1 sec / ClkFreqHz_g;
     -- Latencies of the architecture (sections 4.1 and 7.6), computed here from the generics, not taken from the RTL:
     -- half bit H, glitch filter F = ceil(50 ns x f) + 1, rxLatency = S + F + 3H + 1, txLatency = 2
-    constant H_c      : positive := ClkFreqHz_g / 2_000_000;
-    constant F_c      : positive := (50 * (ClkFreqHz_g / 1_000_000) + 999) / 1000 + 1;
-    constant RxLat_c  : positive := SyncStages_g + F_c + 3 * H_c + 1;
-    constant TxLat_c  : positive := 2;
-    constant Word_c   : time     := 20 us;
+    constant H_c       : positive := ClkFreqHz_g / 2_000_000;
+    constant F_c       : positive := (50 * (ClkFreqHz_g / 1_000_000) + 999) / 1000 + 1;
+    constant RxLat_c   : positive := SyncStages_g + F_c + 3 * H_c + 1;
+    constant TxLat_c   : positive := 2;
+    -- Idle threshold ceil(0.8H) of the architecture (section 7.3); latencies of Rx_Active from the start and from
+    -- the end of the line activity at the ports
+    constant Idle_c    : positive := (8 * H_c + 9) / 10;
+    constant ActRise_c : positive := SyncStages_g + F_c + 1;
+    constant ActFall_c : positive := SyncStages_g + Idle_c + 2;
+    constant Word_c    : time     := 20 us;
 
 begin
 
@@ -340,6 +345,30 @@ begin
                            to_string(L_v.TRef));
             end loop;
 
+        end procedure;
+
+        -- One period of line activity of bus b: edges k (rise) and k + 1 (fall) of Rx_Active against the start and
+        -- the end of the activity at the ports
+        procedure checkAct (
+            b    : natural;
+            k    : natural;
+            tOn  : time;
+            tOff : time;
+            msg  : string) is
+            variable R_v : time;
+            variable F_v : time;
+        begin
+            check_value(TbEv_v.actCount(b) >= k + 2, ERROR, msg & ": a period of activity");
+            if TbEv_v.actCount(b) >= k + 2 then
+                R_v := TbEv_v.actGet(b, k) - tOn;
+                F_v := TbEv_v.actGet(b, k + 1) - tOff;
+                logAligned(msg & ": Rx_Active rises " & to_string(R_v / (Period_c / 100)) & " and falls " &
+                           to_string(F_v / (Period_c / 100)) & " hundredths of a cycle after the line");
+                check_value(R_v >= (ActRise_c - 1) * Period_c and R_v <= ActRise_c * Period_c, ERROR,
+                            msg & ": Rx_Active rises " & to_string(R_v) & " after the start of the activity");
+                check_value(F_v >= (ActFall_c - 1) * Period_c and F_v <= ActFall_c * Period_c, ERROR,
+                            msg & ": Rx_Active falls " & to_string(F_v) & " after the end of the activity");
+            end if;
         end procedure;
 
         -- Single-word transmission checked at the outputs (TC-CD-02)
@@ -1354,6 +1383,94 @@ begin
                 wait for 30 us;
                 check_value(TbEv_v.monCount(0), M_v, ERROR, "no loopback error for suppressed and cut words");
                 TbBus_v.setEcho(0, false, 400 ns);
+
+            elsif run("test_line_activity") then
+                log(ID_LOG_HDR, "TC-CD-20 line activity");
+                doReset;
+                check_value(TbRxActive, "00", ERROR, "no activity after the reset");
+                -- A single word: activity from its start to its end
+                K_v         := TbEv_v.actCount(0);
+                W_v         := tbWord('1', x"1234");
+                W_v.StartAt := now + 5 us;
+                TbBus_v.txPush(0, W_v);
+                waitModel(0);
+                L1_v        := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 1);
+                checkAct(0, K_v, L1_v.TStart, L1_v.TEnd, "single word");
+                check_value(TbEv_v.actCount(0) - K_v, 2, ERROR, "edges of Rx_Active");
+                -- Two contiguous words with zero windows of 200 ns: one period of activity (the threshold delays the
+                -- start and advances the end by half a window)
+                TbBus_v.setZeroWindow(0, 200 ns);
+                K_v  := TbEv_v.actCount(0);
+                TbBus_v.txPush(0, tbWord('0', x"5555", 10 us));
+                TbBus_v.txPush(0, tbWord('1', x"AAAA"));
+                waitModel(0);
+                L1_v := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 2);
+                L2_v := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 1);
+                checkAct(0, K_v, L1_v.TStart + 100 ns, L2_v.TEnd - 100 ns, "contiguous words with zero windows");
+                check_value(TbEv_v.actCount(0) - K_v, 2, ERROR, "edges of Rx_Active");
+                TbBus_v.setZeroWindow(0, 0 ns);
+                -- A zero gap of 0.3 us keeps the line active; one of 0.5 us ends the activity
+                K_v  := TbEv_v.actCount(0);
+                TbBus_v.txPush(0, tbWord('1', x"1111", 10 us));
+                TbBus_v.txPush(0, tbWord('1', x"2222", 0.3 us));
+                waitModel(0);
+                L1_v := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 2);
+                L2_v := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 1);
+                checkAct(0, K_v, L1_v.TStart, L2_v.TEnd, "zero gap of 0.3 us");
+                check_value(TbEv_v.actCount(0) - K_v, 2, ERROR, "edges of Rx_Active");
+                K_v  := TbEv_v.actCount(0);
+                TbBus_v.txPush(0, tbWord('1', x"3333", 10 us));
+                TbBus_v.txPush(0, tbWord('1', x"4444", 0.5 us));
+                waitModel(0);
+                L1_v := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 2);
+                L2_v := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 1);
+                checkAct(0, K_v, L1_v.TStart, L1_v.TEnd, "first word before a zero gap of 0.5 us");
+                checkAct(0, K_v + 2, L2_v.TStart, L2_v.TEnd, "second word after a zero gap of 0.5 us");
+                check_value(TbEv_v.actCount(0) - K_v, 4, ERROR, "edges of Rx_Active");
+                -- Manchester bits without a sync are activity without a word
+                K_v  := TbEv_v.actCount(0);
+                M_v  := TbEv_v.rxCount(0);
+                TbBus_v.txPush(0, faultWord('1', x"0F0F", 10 us, TbFaultNoSync, 0, 0 ns));
+                waitModel(0);
+                L1_v := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 1);
+                checkAct(0, K_v, L1_v.TStart, L1_v.TEnd, "bits without a sync");
+                check_value(TbEv_v.actCount(0) - K_v, 2, ERROR, "edges of Rx_Active");
+                check_value(TbEv_v.rxCount(0), M_v, ERROR, "no word event for bits without a sync");
+                -- A pulse of 49 ns on the idle line is no activity; one of 50 ns plus two clock periods is
+                K_v             := TbEv_v.actCount(0);
+                W_v             := faultWord('0', x"0000", 0 ns, TbFaultNoWord, 0, 5 us);
+                W_v.StartAt     := now + 5 us;
+                W_v.GlitchAt    := 1 us;
+                W_v.GlitchLen   := 49 ns;
+                W_v.GlitchLevel := 1;
+                TbBus_v.txPush(0, W_v);
+                waitModel(0);
+                check_value(TbEv_v.actCount(0), K_v, ERROR, "no activity for a pulse of 49 ns");
+                TS_v            := now + 5 us;
+                W_v.StartAt     := TS_v;
+                W_v.GlitchLen   := 50 ns + 2 * Period_c;
+                TbBus_v.txPush(0, W_v);
+                waitModel(0);
+                checkAct(0, K_v, TS_v + 1 us, TS_v + 1 us + 50 ns + 2 * Period_c, "pulse of 50 ns plus two periods");
+                check_value(TbEv_v.actCount(0) - K_v, 2, ERROR, "edges of Rx_Active");
+                -- Bus B disabled during a word: no activity from then on, and none while it is disabled
+                K_v         := TbEv_v.actCount(1);
+                TS_v        := now + 5 us;
+                W_v         := tbWord('1', x"6666");
+                W_v.StartAt := TS_v;
+                TbBus_v.txPush(1, W_v);
+                wait for TS_v + 8 us - now;
+                TbCfgBusEn  <= "01";
+                TV_v        := now;
+                TbBus_v.txPush(1, tbWord('1', x"7777", 30 us));
+                waitModel(1);
+                check_value(TbEv_v.actCount(1) - K_v, 2, ERROR, "one period of activity on the disabled bus");
+                if TbEv_v.actCount(1) - K_v = 2 then
+                    Dt_v := TbEv_v.actGet(1, K_v + 1) - TV_v;
+                    check_value(Dt_v >= 0 ns and Dt_v <= 3 * Period_c, ERROR,
+                                "activity ends when the bus is disabled: " & to_string(Dt_v));
+                end if;
+                TbCfgBusEn <= "11";
 
             end if;
         end loop;

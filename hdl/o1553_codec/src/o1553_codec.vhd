@@ -65,6 +65,8 @@ entity o1553_codec is
         Rx_Contig     : out   std_logic_vector(1 downto 0);
         Rx_Gap        : out   std_logic_vector(31 downto 0);
         Rx_Own        : out   std_logic_vector(1 downto 0);
+        -- Line activity per bus
+        Rx_Active     : out   std_logic_vector(1 downto 0);
         -- Transmitter shutdown and fail-safe release
         Sd_Set        : in    std_logic_vector(1 downto 0);
         Sd_Clr        : in    std_logic_vector(1 downto 0);
@@ -250,7 +252,8 @@ begin
                 Rx_Error  => Rx_ErrorI(3 * b + 2 downto 3 * b),
                 Rx_Contig => Rx_Contig(b),
                 Rx_Gap    => Rx_Gap(16 * b + 15 downto 16 * b),
-                Rx_Own    => Rx_OwnI(b)
+                Rx_Own    => Rx_OwnI(b),
+                Rx_Active => Rx_Active(b)
             );
 
     end generate;

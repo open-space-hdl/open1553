@@ -9,8 +9,8 @@
 -- Decoder of one bus of the Open1553 bus interface (CD-3): glitch filter, zero-crossing detector with
 -- half-cycle resolution, classification of the intervals between crossings in half bits, word state
 -- machine with sync, bit and parity decoding, word validation, a word event at a fixed latency after
--- the reference crossing, gap, contiguity and own-transmission flag (MIL-STD-1553B 4.3.3.2,
--- 4.3.3.5, 4.4.1.1, 4.4.1.2, 4.5.2.1.2.1).
+-- the reference crossing, gap, contiguity and own-transmission flag, and the line activity
+-- (MIL-STD-1553B 4.3.3.2, 4.3.3.5, 4.4.1.1, 4.4.1.2, 4.5.2.1.2.1).
 --
 -- Documentation: hdl/o1553_codec/docs/architecture.md (section 7)
 
@@ -47,7 +47,9 @@ entity o1553_codec_decoder is
         Rx_Error  : out   std_logic_vector(2 downto 0);
         Rx_Contig : out   std_logic;
         Rx_Gap    : out   std_logic_vector(15 downto 0);
-        Rx_Own    : out   std_logic
+        Rx_Own    : out   std_logic;
+        -- Line activity: from the start of activity until the line has been zero for 0.4 us
+        Rx_Active : out   std_logic
     );
 end entity;
 
@@ -460,6 +462,7 @@ begin
     Rx_Contig <= r.OContig;
     Rx_Gap    <= r.OGap;
     Rx_Own    <= r.OOwn;
+    Rx_Active <= '0' when r.LastPol = LineZero_c else '1';
 
     p_seq : process (Clk) is
     begin
