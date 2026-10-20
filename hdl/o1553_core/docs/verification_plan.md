@@ -19,17 +19,16 @@ The tests cross every seam between the modules (section 5); the behaviour of eac
 testbench, and the core tests repeat it only where the assembled core adds something: the timing at the ports, the
 host sequences against the bus traffic, the containment of memory errors from the memory to the bus and to the host.
 
-Measurement for the report: in every test a passive monitor of the harness records the request pattern of the RT on
-the memory port inside the core (`Mem_Req_Valid`, `Mem_Req_Ready` of `o1553_rt`, through VHDL-2008 external names):
-the longest run of requests in consecutive cycles, the most requests in any 64 consecutive cycles, and the requests
-that waited for a host access. The monitor decides nothing; it is the only place where the testbench reads a signal
-inside the core, and it is limited to this measurement.
+Measurement for the report: a monitor of the host port records, per read, the cycles from the read address handshake
+to the read data handshake, and the report states the longest host read during the bus traffic of TC-CORE-04,
+TC-CORE-08 and TC-CORE-09. The request pattern of the RT on its memory port is a measured property of the RT
+verification report (`o1553_rt_tb` with a memory model without wait cycles); the core testbench observes ports only.
 
 ## 2. Test configuration
 
 | Testbench | Harness | DUT and environment |
 | --- | --- | --- |
-| `o1553_core_tb` | `o1553_core_th` | `o1553_core`; AXI4-Lite VVC on the host port; bus model on both buses; drivers of the straps and of the error injection; logs of the indications and `Irq`; monitor of the memory port of the RT |
+| `o1553_core_tb` | `o1553_core_th` | `o1553_core`; AXI4-Lite VVC on the host port; bus model on both buses; drivers of the straps and of the error injection; logs of the indications and `Irq`; monitor of the host reads |
 
 | VUnit configuration | `ClkFreq_g`, `SyncStages_g`, `RamRdLatency_g`, `EccPipeline_g` | Purpose |
 | --- | --- | --- |
@@ -60,7 +59,7 @@ every configuration, the others in `c100`. Every test runs under a VUnit watchdo
 | `test_ecss_services` (TC-CORE-11) | Time message (subaddress 29 receive to 29 transmit), frame number (mode code 17 to subaddress 1 transmit word 1), health word (`HEALTH` to subaddress 1 transmit word 0, reset services of subaddress 1 receive), data wrap-around (subaddress 30), each also with its enable off | CORE-RT-03 |
 | `test_dual_bus` (TC-CORE-12) | A command on the other bus during a message (superseding); shutdown and override mode codes: `BUS_STATUS` and no response on the shut-down bus; `BUS_EN` | CORE-RT-01, CORE-RT-03, CORE-RT-04 |
 | `test_reset_mode` (TC-CORE-13) | Mode code 8: `Rt_ResetReq`, protocol state reset, buffer memory unchanged; `Rst`: buffer memory initialised again, registers at their reset values | CORE-ST-01, CORE-RT-05 |
-| `lint/synth_check.py` (TC-CORE-14) | Elaboration and synthesis of `o1553_core` at 16, 100 and 400 MHz, `SyncStages_g` 4, `MemLatency` 2 and 7, scrub period 1 ms, without latches; a clock frequency and a scrub period outside the rules stop with their messages | CORE-CF-01, CORE-CF-02, CORE-ST-02 |
+| `lint/synth_check.py` (TC-CORE-14) | Elaboration and synthesis of `o1553_core` at 16, 100 and 400 MHz, `SyncStages_g` 2 and 4, `RamRdLatency_g` 1 and 4, `EccPipeline_g` 0 and 2 (`MemLatency` 2 and 7), scrub period 0.0 and 1 ms, without latches; a clock frequency and a scrub period outside the rules stop with their messages | CORE-CF-01, CORE-CF-02, CORE-ST-02 |
 
 ## 4. Negative tests
 
