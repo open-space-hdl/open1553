@@ -67,6 +67,7 @@ The word fields of `Rx_*` are valid in the cycle of `Rx_Valid` only.
 | `halfBitCycles(ClkFreq_g)` | `H` = `ClkFreq_g` / 2.0e6 | Encoder half bit, decoder classes and timers |
 | `glitchCycles(ClkFreq_g)` | `F` = ceil(50 ns x `ClkFreq_g`) + 1 | Glitch filter (CD-DE-02) |
 | `txLatency` | 2 | Clock cycles from the acceptance of the first word to the start of its sync at the ports (CD-EN-06) |
+| `loopDelayMax`, `loopCycles(ClkFreq_g)` | 1.0 us, 2`H` | Largest transceiver loop delay of the own-transmission window (CD-DE-10) |
 | `rxLatency(ClkFreq_g, SyncStages_g)` | `SyncStages_g` + `F` + 3`H` + 2 | Clock cycles from the reference crossing at the ports to the word event (CD-DE-08) |
 | `oddParity(Data)` | not xor of the 16 bits | Parity bit of a word |
 | `checkClkFreq(ClkFreq_g)` | assertion text | Elaboration check of CD-CF-01 |
@@ -212,8 +213,13 @@ word at its sync (CD-DE-11). A word reported with an error carries the data bits
   crossing its value (corrected by the half-cycle of the stamps) is the gap of the new word; contiguous is 2.0 us +/-
   0.4 us, that is 3.2`H` to 4.8`H` cycles (CD-DE-09). Before the first valid word and after the counter saturated,
   the gap is all ones.
-- The own-transmission flag is '1' while the encoder transmits on this bus and for 10`H` cycles (5 us) after
-  (CD-DE-10).
+- The own-transmission window of a bus is '1' while the encoder transmits on this bus and for `loopCycles` +
+  `SyncStages_g` + `F` + 2 cycles after, where `loopCycles` = 2`H` (1.0 us, `loopDelayMax`); the extension aligns the
+  window with the time at which the decoder accepts a crossing. The window is sampled when the mid-sync crossing of a
+  word is accepted, and the sample is the own flag of that word (CD-DE-10). The decision is taken per word from its
+  own sync, not at its event: an echo has its mid-sync crossing at most 1.0 us after the mid-sync crossing of the word
+  sent, inside the transmission, while the earliest foreign word (a command 4.0 us after the reference crossing of the
+  last word sent) has it 3.5 us after the end of the transmission.
 
 ## 8. Transmission monitor (CD-5, `o1553_codec_monitor`)
 
@@ -236,7 +242,20 @@ word at its sync (CD-DE-11). A word reported with an error carries the data bits
 
 A protocol engine that answers a command with a response time `T` (reference crossing of the last received word to
 the mid-sync crossing of its first word, both at the ports) presents the first word `T` - 3`H` - `txLatency` cycles
-after the reference crossing, that is `T` - 3`H` - 2 - `rxLatency` cycles after the word event.
+after the reference crossing, that is `T` - 3`H` - 2 - `rxLatency` cycles after the word event. At the shortest
+response time, `T` = 4.0 us at the ports (at the bus the transceiver delays add to it), the engine has this many
+clock cycles between the word event and the first word:
+
+| `ClkFreq_g` | `SyncStages_g` | `H` | `F` | `rxLatency` | Event to first word at `T` = 4.0 us |
+| --- | --- | --- | --- | --- | --- |
+| 16 MHz | 2 | 8 | 2 | 30 cycles (1.875 us) | 8 cycles (0.5 us) |
+| 16 MHz | 4 | 8 | 2 | 32 cycles (2.0 us) | 6 cycles (0.375 us) |
+| 100 MHz | 2 | 50 | 6 | 160 cycles (1.6 us) | 88 cycles (0.88 us) |
+| 400 MHz | 2 | 200 | 21 | 625 cycles (1.5625 us) | 373 cycles (0.9325 us) |
+
+The 4.0 us minimum is therefore reachable at the largest latency (16 MHz, four synchroniser stages) when the
+protocol engine decides within 6 clock cycles; the RT specification states the lower bound of its programmable
+response time from this table.
 
 ## 10. Reset and fault tolerance
 

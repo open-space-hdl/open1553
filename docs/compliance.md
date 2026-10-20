@@ -77,8 +77,8 @@ architecture. The interpretations of the standards are listed in section 6 of th
 | 4.3.3.6.7.2 | Remote terminal to remote terminal(s) transfers (broadcast) | RT-1 | - | - | Planned (phase a) |
 | 4.3.3.6.7.3 | Mode command without data word (broadcast) | RT-1 | - | - | Planned (phase a) |
 | 4.3.3.6.7.4 | Mode command with data word (broadcast) | RT-1 | - | - | Planned (phase a) |
-| 4.3.3.7 | Intermessage gap | BC-2 | CD-DE-09 | TC-CD-12 | Planned (phase b) |
-| 4.3.3.8 | Response time | RT-1 | CD-DE-08, CD-EN-06 | TC-CD-03, TC-CD-04, TC-CD-07 | Planned (phase a) |
+| 4.3.3.7 | Intermessage gap | BC-2 | CD-DE-09, CD-DE-10 | TC-CD-12, TC-CD-17 | Planned (phase b) |
+| 4.3.3.8 | Response time | RT-1 | CD-DE-08, CD-DE-10, CD-EN-06 | TC-CD-03, TC-CD-04, TC-CD-07, TC-CD-17 | Planned (phase a) |
 | 4.3.3.9 | Minimum no-response time-out | RT-1 | CD-DE-08 | TC-CD-07 | Planned (phase a) |
 | 4.4.1.1 | Word validation | CD-3 | CD-DE-06, CD-DE-07, CD-IF-04 | TC-CD-06, TC-CD-10, TC-CD-13 | Planned (phase a) |
 | 4.4.1.2 | Transmission continuity | CD-3 | CD-DE-07, CD-DE-09 | TC-CD-10, TC-CD-12 | Planned (phase a) |
