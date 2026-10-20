@@ -68,7 +68,7 @@ The word fields of `Rx_*` are valid in the cycle of `Rx_Valid` only.
 | `glitchCycles(ClkFreq_g)` | `F` = ceil(50 ns x `ClkFreq_g`) + 1 | Glitch filter (CD-DE-02) |
 | `txLatency` | 2 | Clock cycles from the acceptance of the first word to the start of its sync at the ports (CD-EN-06) |
 | `loopDelayMax`, `loopCycles(ClkFreq_g)` | 1.0 us, 2`H` | Largest transceiver loop delay of the own-transmission window (CD-DE-10) |
-| `rxLatency(ClkFreq_g, SyncStages_g)` | `SyncStages_g` + `F` + 3`H` + 2 | Clock cycles from the reference crossing at the ports to the word event (CD-DE-08) |
+| `rxLatency(ClkFreq_g, SyncStages_g)` | `SyncStages_g` + `F` + 3`H` + 1 | Clock cycles from the reference crossing at the ports to the word event (CD-DE-08) |
 | `oddParity(Data)` | not xor of the 16 bits | Parity bit of a word |
 | `checkClkFreq(ClkFreq_g)` | assertion text | Elaboration check of CD-CF-01 |
 
@@ -153,11 +153,17 @@ state by `F` cycles but not its time stamp, so intervals are not affected.
 | Accepted change | Event |
 | --- | --- |
 | positive to negative, or negative to positive | Crossing at the middle between the last sample of the old and the first sample of the new state |
-| positive or negative to zero, then the opposite polarity before 0.6 us | Crossing at the middle of the zero interval |
-| positive or negative to zero, then the same polarity before 0.6 us | None (a dip of the amplitude) |
-| zero for 0.6 us | Idle; the next non-zero state is a start of activity, with the time stamp of its first sample |
+| positive or negative to zero, then the opposite polarity before 0.4 us | Crossing at the middle of the zero interval |
+| positive or negative to zero, then the same polarity before 0.4 us | None (a dip of the amplitude) |
+| zero for 0.4 us (ceil(0.8`H`) cycles) | Idle; the next non-zero state is a start of activity, with the time stamp of its first sample |
 
 Every crossing carries its direction: falling (positive to negative) or rising (negative to positive).
+
+The zero window of a crossing (the time the line needs to pass the threshold band of the receiver) is at most
+300 ns for the waveforms of MIL 4.5.2.1.2.1 at the transceiver outputs; the idle threshold of 0.4 us lies above it.
+A zero gap between two words that is shorter than the idle threshold is not legal (words of a message are
+contiguous, messages are at least 4.0 us apart); when the levels on both sides of such a gap have the same polarity,
+the interval to the next crossing can fall outside the sync classes, and the word is then not recognised (CD-DE-11).
 
 ### 7.4 Interval classes
 
@@ -201,14 +207,19 @@ bounds (CD-DE-03). At 48 MHz and above the margin is at least 59 ns.
 The interval context (time and direction of the last crossing) is kept across the states, so that a boundary crossing
 seen in `Check_s` is the start of the first sync half of a contiguous next word in `Hunt_s`. Only a Q3 or Q4 interval
 can start a sync, and data bits produce only Q1 and Q2 intervals: after an error the decoder therefore finds the next
-word at its sync (CD-DE-11). A word reported with an error carries the data bits decoded so far, the others '0'.
+word at its sync (CD-DE-11). The rest of a corrupted word can contain a level of 1.5 us or 2.0 us that looks like a
+sync half; the error lock (set by an error event, cleared by an idle line or a valid word) suppresses the error
+events of such a burst, so that every corrupted word is reported once. A word reported with an error carries the
+data bits decoded so far, the others '0'.
 
 ### 7.6 Event timing, gap and contiguity
 
 - The check timer ends 3`H` + `F` cycles after the reference crossing, later than any crossing that could reveal an
   extra bit (at most 1.3 us plus the filter delay). Counted from the reference crossing at the ports, the event comes
-  `SyncStages_g` + `F` + 3`H` + 2 cycles later (`rxLatency`; the two cycles are the input register of the line state and
-  the event register), within one cycle (CD-DE-08).
+  `rxLatency` = `SyncStages_g` + `F` + 3`H` + 1 cycles later, at most half a cycle earlier and at most one cycle
+  later (CD-DE-08). The input register of the line state and the event register add two cycles; the crossing time
+  estimated to half a cycle and the check timer, which ends on a whole cycle, place the event 0.5 to 2 cycles before
+  the end of these two cycles.
 - A gap counter starts at 0 at the reference crossing of every valid word and counts up to 65535. At a mid-sync
   crossing its value (corrected by the half-cycle of the stamps) is the gap of the new word; contiguous is 2.0 us +/-
   0.4 us, that is 3.2`H` to 4.8`H` cycles (CD-DE-09). Before the first valid word and after the counter saturated,
@@ -237,21 +248,21 @@ word at its sync (CD-DE-11). A word reported with an error carries the data bits
 | --- | --- |
 | Acceptance of the first word to the start of its sync | 2 cycles (`txLatency`) |
 | Start of the sync to the mid-sync crossing | 3`H` cycles (1.5 us) |
-| Reference crossing to the word event | `rxLatency` = `SyncStages_g` + `F` + 3`H` + 2 cycles (1.6 us at 100 MHz, 1.88 us at 16 MHz) |
+| Reference crossing to the word event | `rxLatency` = `SyncStages_g` + `F` + 3`H` + 1 cycles (1.59 us at 100 MHz, 1.81 us at 16 MHz), -0.5 to +1 cycle |
 | Contiguous next word: reference crossing to mid-sync crossing | 4`H` cycles (2.0 us) nominal |
 
 A protocol engine that answers a command with a response time `T` (reference crossing of the last received word to
 the mid-sync crossing of its first word, both at the ports) presents the first word `T` - 3`H` - `txLatency` cycles
-after the reference crossing, that is `T` - 3`H` - 2 - `rxLatency` cycles after the word event. At the shortest
-response time, `T` = 4.0 us at the ports (at the bus the transceiver delays add to it), the engine has this many
-clock cycles between the word event and the first word:
+after the reference crossing, that is at least `T` - 3`H` - 2 - (`rxLatency` + 1) cycles after the word event (the
+event at its latest). At the shortest response time, `T` = 4.0 us at the ports (at the bus the transceiver delays add
+to it), the engine has this many clock cycles between the word event and the first word:
 
 | `ClkFreq_g` | `SyncStages_g` | `H` | `F` | `rxLatency` | Event to first word at `T` = 4.0 us |
 | --- | --- | --- | --- | --- | --- |
-| 16 MHz | 2 | 8 | 2 | 30 cycles (1.875 us) | 8 cycles (0.5 us) |
-| 16 MHz | 4 | 8 | 2 | 32 cycles (2.0 us) | 6 cycles (0.375 us) |
-| 100 MHz | 2 | 50 | 6 | 160 cycles (1.6 us) | 88 cycles (0.88 us) |
-| 400 MHz | 2 | 200 | 21 | 625 cycles (1.5625 us) | 373 cycles (0.9325 us) |
+| 16 MHz | 2 | 8 | 2 | 29 cycles (1.8125 us) | 8 cycles (0.5 us) |
+| 16 MHz | 4 | 8 | 2 | 31 cycles (1.9375 us) | 6 cycles (0.375 us) |
+| 100 MHz | 2 | 50 | 6 | 159 cycles (1.59 us) | 88 cycles (0.88 us) |
+| 400 MHz | 2 | 200 | 21 | 624 cycles (1.56 us) | 373 cycles (0.9325 us) |
 
 The 4.0 us minimum is therefore reachable at the largest latency (16 MHz, four synchroniser stages) when the
 protocol engine decides within 6 clock cycles; the RT specification states the lower bound of its programmable

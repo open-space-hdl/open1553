@@ -13,10 +13,19 @@ selector of the dual-redundant bus (CD-6).
 
 ## Tests
 
+The testbench needs the libraries of the repository (Open Logic, UVVM, VUnit) and GHDL or QuestaSim, see the
+repository README.
+
 ```shell
-python run.py "*o1553_codec*"
+python run.py -p 2 "*o1553_codec*"            # all test cases in all configurations
+python run.py -v "*o1553_codec*c16.test_decode_tolerance"   # one test case in one configuration
+python lint/synth_check.py                    # GHDL synthesis at the ends of the clock range (after run.py --compile)
 ```
 
 | File | Content |
 | --- | --- |
-| `tb/o1553_codec_tb.vhd`, `tb/o1553_codec_th.vhd` | Testbench of the codec against the bus model of `tb/` |
+| `tb/o1553_codec_tb.vhd` | Test sequence: the test cases TC-CD-01 to TC-CD-18 |
+| `tb/o1553_codec_th.vhd` | Harness: clock, the codec, the bus model of both buses and the event log |
+| `tb/o1553_codec_tb_pkg.vhd`, `tb/o1553_codec_tb_var_pkg.vhd` | Signals between sequence and harness, event log |
+| `tb/vunit_config.py` | Configurations `c100`, `c16`, `c400` and `c100_s4` (verification plan, section 2) |
+| `../../tb/o1553_tb_bus*.vhd` | Bus model shared by the testbenches of the repository: words, faults, timing deviations, echo |

@@ -11,7 +11,8 @@ example "MIL 4.3.3.8, 4.3.3.9; ECSS 8.2.1.2a, b") and the test cases of every ve
 requirement IDs), and writes docs/compliance.md: for every clause of the matrix the requirements that trace to it and
 the test cases that verify them.
 
-A clause whose owner module has no testbench yet is planned. With --check the file is not written; the exit code is 1
+A clause whose owner module has no testbench yet is planned, or partly verified when test cases of tested modules
+verify requirements that trace to it. With --check the file is not written; the exit code is 1
 when a clause owned by a tested module has no test case, when a requirement of a tested module has no test case, or
 when a test case of a plan is not run by a testbench.
 """
@@ -204,7 +205,8 @@ def main():
         "",
         "A clause is listed with every requirement whose reference lies in the clause, and with the test cases that",
         "verify these requirements. A clause whose owner module has no testbench yet is planned for the phase of the",
-        "architecture. The interpretations of the standards are listed in section 6 of the architecture.",
+        "architecture; it is partly verified when test cases of other modules already verify requirements that trace",
+        "to it. The interpretations of the standards are listed in section 6 of the architecture.",
     ]
     missing = []
     counts = {}
@@ -228,6 +230,9 @@ def main():
                 status = "User guide"
             elif run_ids and level == "Target":
                 status = "Interface verified; target hardware"
+            elif run_ids and set(modules) - tested:
+                # The requirements of tested modules are verified, the owner module has no testbench yet
+                status = f"Partly verified; planned (phase {phase})" if phase else "Partly verified; planned"
             elif run_ids:
                 status = "Verified"
             elif modules and not set(modules) & tested:
@@ -235,7 +240,8 @@ def main():
             else:
                 status = "Not traced"
                 missing.append(f"{std} {clause}")
-            counts[status.split(" (")[0]] = counts.get(status.split(" (")[0], 0) + 1
+            key = status.split(" (")[0].replace("; planned", "")
+            counts[key] = counts.get(key, 0) + 1
             lines.append(f"| {clause} | {name} | {owner} | {', '.join(req_ids) or '-'} | "
                          f"{', '.join(test_ids) or '-'} | {status} |")
     lines += [
