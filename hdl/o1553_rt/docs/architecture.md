@@ -248,7 +248,8 @@ RT-2, `Tx_Bus`) and releases the mode code to RT-3. RT-2 shows the message error
 lookup double error two cycles after the lookup result; the sequencer sets it in the presented status word itself, so
 that it is present at `rtRespMin`. A valid receive message is published when its status word is
 complete (`Tx_Done` with the result "complete"), a broadcast receive message in the presentation cycle; a message
-that a new command supersedes while its status word is sent is therefore not published (RT-SU-01). A new command reported in the presentation cycle supersedes the message before its status word: no status word, no mode code. The
+that a new command supersedes while its status word is sent is therefore not published (RT-SU-01). A new command
+reported in the presentation cycle supersedes the message before its status word: no status word, no mode code. The
 encoder accepts the first word of a transmission in the cycle it is presented, so the sync starts `txLatency` cycles
 later and the mid-sync crossing 3`H` after that. The data words follow at the acceptance cycles of the encoder; the
 buffer access reads each word while the word before it is sent. A broadcast message has the same presentation cycle
