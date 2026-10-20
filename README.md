@@ -9,13 +9,19 @@ with scrubbing).
 
 ## Status
 
-**In development.** The architecture is being defined; no module is implemented yet. The
-[roadmap](docs/roadmap.md) lists the development phases and the state of every module.
+**In development.** Phase a, the remote terminal of release 0.1.0, is implemented: the bus interface `o1553_codec`,
+the remote terminal `o1553_rt`, the host interface `o1553_host` and the core top level `o1553_core`, each with its
+specification, architecture, verification plan and verification report. The regression passes with GHDL at unit and
+core level, and the [compliance matrix](docs/compliance.md) traces every clause of both standards to its requirements
+and test cases. The QuestaSim regression with code coverage, which the technology readiness level TRL 3 needs, is
+open. The [user guide](docs/user_guide.md) describes the integration, the programming sequences of the host and the
+conformance; the [roadmap](docs/roadmap.md) lists the development phases and the state of every module.
 
 ## Documentation
 
 | Document | Content |
 | --- | --- |
+| [docs/user_guide.md](docs/user_guide.md) | Integration, programming sequences, protection scope, performance, conformance |
 | [docs/architecture.md](docs/architecture.md) | Architecture: building blocks, decisions, interpretations of the standards, traceability matrix |
 | [docs/compliance.md](docs/compliance.md) | Compliance matrix with MIL-STD-1553B and ECSS-E-ST-50-13C (generated) |
 | [docs/roadmap.md](docs/roadmap.md) | Development phases and module status |
@@ -28,6 +34,7 @@ open1553/
 |-- docs/             Top-level documentation
 |-- hdl/<module>/     One folder per module: src/, tb/, docs/
 |-- tb/               Verification components shared by the testbenches
+|-- sw/               C header of the register map (generated)
 |-- lint/             VSG configuration (Open Logic rules)
 |-- tools/            Tools of the repository
 |   `-- docs/         Documentation website (MkDocs)
