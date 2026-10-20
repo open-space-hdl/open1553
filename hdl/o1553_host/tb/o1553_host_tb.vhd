@@ -1207,6 +1207,7 @@ begin
                     T2_v := now - T_v;
                     check_value(T2_v >= 0.95 ms and T2_v <= 1.05 ms, ERROR,
                                 "pass period " & to_string(T2_v / 1 us) & " us, ScrubPeriod_g 1 ms");
+                    seqNote("scrub pass period " & to_string(T2_v / 1 us) & " us (polled every 10 us)");
                     T_v  := now;
                 end loop;
 
