@@ -237,9 +237,9 @@ begin
             RReady  => RReady
         );
 
-    -- Requester model of the memory port: presents each request for one cycle (the protocol engine holds a request
-    -- until it is accepted, and every request must be accepted in its cycle), applies writes to the reference model
-    -- and expects every read response MemLat_c cycles after the acceptance
+    -- Requester model of the memory port: holds each request until it is accepted, as the RT does, and fails on a
+    -- request that waits more than one cycle (HI-MEM-02), applies writes to the reference model and expects every
+    -- read response MemLat_c cycles after the acceptance
     p_req : process is
         constant Plan_c : positive := 160;
         constant Exp_c  : positive := 32;
@@ -281,6 +281,10 @@ begin
         variable Rsp_v       : natural     := 0;
         variable Data_v      : natural     := 0;
         variable Pres_v      : boolean;
+        variable Held_v      : boolean;
+        variable Wait_v      : natural     := 0;
+        variable WaitMax_v   : natural     := 0;
+        variable Waits_v     : natural     := 0;
         variable PAddr_v     : natural;
         variable PWrite_v    : std_logic;
         variable PData_v     : std_logic_vector(15 downto 0);
@@ -416,7 +420,7 @@ begin
                         end if;
                     end loop;
 
-                    -- 16 requests in every window of 64 cycles: the bound of the memory port
+                    -- 16 requests in every window of 64 cycles
                     rnd(48, 60, Gap_v);
                     planFree(Gap_v);
 
@@ -450,11 +454,26 @@ begin
             PlanIdx_v := 0;
             DirReq_v  := false;
             DirPres_v := false;
+            Wait_v    := 0;
+            Held_v    := false;
         else
 
+            -- A request not accepted is held, as the RT does; it may wait one cycle behind a host access
+            Held_v := MemValid = '1' and MemReady = '0';
+            if Held_v then
+                Wait_v  := Wait_v + 1;
+                Waits_v := Waits_v + 1;
+                if Wait_v > WaitMax_v then
+                    WaitMax_v := Wait_v;
+                end if;
+                if Wait_v = 2 then
+                    alert(ERROR, "request of the protocol engine waits more than one cycle");
+                end if;
+            end if;
+
             -- Acceptance of the request presented in the last cycle
-            if MemValid = '1' then
-                check_value(MemReady, '1', ERROR, "request of the protocol engine accepted in its cycle");
+            if MemValid = '1' and MemReady = '1' then
+                Wait_v    := 0;
                 Acc_v     := Acc_v + 1;
                 IsDir_v   := DirPres_v;
                 DirPres_v := false;
@@ -543,7 +562,9 @@ begin
                 PlanIdx_v := 0;
             end if;
             Pres_v := false;
-            if TbDirReq /= DirSeen_v and not DirReq_v then
+            if Held_v then
+                Pres_v := true;
+            elsif TbDirReq /= DirSeen_v and not DirReq_v then
                 DirSeen_v := TbDirReq;
                 DirReq_v  := true;
                 DirPres_v := true;
@@ -565,7 +586,9 @@ begin
                     PlanIdx_v := PlanIdx_v + 1;
                 end if;
             end if;
-            if Pres_v then
+            if Held_v then
+                null;
+            elsif Pres_v then
                 MemValid  <= '1';
                 MemAddr   <= std_logic_vector(to_unsigned(PAddr_v, 13));
                 MemWrite  <= PWrite_v;
@@ -575,10 +598,12 @@ begin
             end if;
         end if;
 
-        TbReqAcc  <= Acc_v;
-        TbReqRsp  <= Rsp_v;
-        TbReqOut  <= ExpCnt_v;
-        TbReqIdle <= not Pres_v and PlanIdx_v >= PlanLen_v and not DirReq_v;
+        TbReqAcc     <= Acc_v;
+        TbReqWaitMax <= WaitMax_v;
+        TbReqWaits   <= Waits_v;
+        TbReqRsp     <= Rsp_v;
+        TbReqOut     <= ExpCnt_v;
+        TbReqIdle    <= not Pres_v and PlanIdx_v >= PlanLen_v and not DirReq_v;
     end process;
 
     -- Host port monitor: cycles from the read address handshake to the read data handshake, per read; a read of the

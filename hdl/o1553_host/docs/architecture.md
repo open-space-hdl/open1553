@@ -125,10 +125,12 @@ open-logic-ft.
 
 ### 5.1 Arbitration and memory port
 
-Three requesters share the single port of `olo_ft_ram_sp_scrub`: the protocol engine, the host access and the
+Three requesters share the single port of `olo_ft_ram_sp_scrub`: the host access, the protocol engine and the
 initialisation, in this priority (`olo_base_arb_prio` with `Latency_g` = 0, combinational grant). The granted request
-drives `Addr`, `WrEna`, `WrData` and `RdEna` in the same cycle; `Mem_Req_Ready` is the grant of the protocol engine,
-so a request of the RT is accepted in the cycle it is presented (`MemWait` = 0; the RT budget allows 1). The scrubber
+drives `Addr`, `WrEna`, `WrData` and `RdEna` in the same cycle; `Mem_Req_Ready` is the grant of the protocol engine.
+The host access requests the memory for one cycle per access of the host, and `olo_axi_lite_slave` presents these
+accesses at least 3 cycles apart, so a request of the protocol engine waits at most one cycle (`MemWait` = 1, the wait
+the response time budget of the RT holds, RT architecture section 6.2) and never two requests in a row. The scrubber
 uses the cycles without a request.
 
 A read returns from the RAM `RamRdLatency_g` + `EccPipeline_g` cycles after it was accepted (`RdValid`); a shift
@@ -145,23 +147,18 @@ Mem_Rsp                                  valid  (L = RamRdLatency_g + EccPipelin
 
 ### 5.2 Host access
 
-The host access queues up to 5 writes of the host and holds one read:
+The host access holds one access of the host and takes the memory in the next cycle:
 
-- A write is taken from `Rb_Wr` into the queue; the slave has already answered it and cannot be held, so the queue
-  takes every write that arrives while the protocol engine occupies the memory. The oldest queued write is written
-  when the host access is granted. Writes need `Rb_ByteEna` bits 1 and 0 set (HI-HP-03); otherwise the access is
-  dropped.
-- A read is taken from `Rb_Rd`, requested after the queued writes (so that it returns what the host wrote before) and
-  answered with `Rb_RdValid` when its data returns. The slave takes no further access until then.
+- A write is taken from `Rb_Wr`. The slave has already answered it and cannot hold it, so a write that waited behind
+  the protocol engine could be overwritten by the next one; with the first priority it is written in the cycle after
+  its arrival, before the slave can present the next access, whatever the protocol engine requests. Writes need
+  `Rb_ByteEna` bits 1 and 0 set (HI-HP-03); otherwise the access is dropped.
+- A read is taken from `Rb_Rd`, requested in the next cycle and answered with `Rb_RdValid` when its data returns,
+  `MemLatency` cycles later. The slave takes no further access until then, so the read always follows the write
+  before it.
 
-`olo_axi_lite_slave` presents two writes at least 4 cycles apart, and a write is requested from the cycle after its
-arrival. A queue of 5 therefore holds the writes of every run of up to 19 consecutive requests of the protocol engine
-(a queue of n: 4n - 1), and no write is lost while the protocol engine requests the memory in at most 16 of any 64
-consecutive cycles, the bound of the memory port. The RT stays well within it: at most 10 consecutive requests (the two
-reads of a lookup followed by the 8 writes of a record) and at most 13 in 64 cycles (the end of a message:
-publication, record and the lookup of the next command); the protocol engines of later releases keep the same bound.
-The host waits a few cycles at most and is answered well within 64 cycles. The queue is a set of registers in the
-two-process record, not a RAM, and relies on the TMR of the synthesis tool like the other registers.
+A host read is answered `MemLatency` + 3 cycles after the read address handshake (6 cycles at `MemLatency` = 3), far
+within 64 cycles and the read time-out of 128 cycles.
 
 ### 5.3 Initialisation
 

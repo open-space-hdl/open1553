@@ -229,7 +229,7 @@ Terms used below:
 
 | Property | Behaviour | Handling |
 | --- | --- | --- |
-| Memory port | Requests of the RT have the first priority; a request is accepted after at most `MemWait` cycles and a read returns its data `MemLatency_g` cycles after its acceptance (architecture sections 6.2 and 8) | Included in `rtRespMin` |
+| Memory port | A request of the RT waits at most for one host access: it is accepted after at most `MemWait` cycles and a read returns its data `MemLatency_g` cycles after its acceptance (architecture sections 6.2 and 8) | Included in `rtRespMin` |
 | Control words and tables | Written only by the host, following the sequences of the user guide (D9) | Read only (RT-BF-04) |
 | Transmit buffers | The host writes only a buffer that is neither selected nor in use (D9) | RT-BF-02 |
 | Receive buffers | The host reads with the sequence lock of D9 | Publication order of RT-BF-01 |

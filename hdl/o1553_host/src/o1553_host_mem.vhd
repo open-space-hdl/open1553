@@ -7,9 +7,10 @@
 -- Description
 ---------------------------------------------------------------------------------------------------
 -- Buffer memory of the Open1553 host interface (HI-3): 8192 words of 16 bits in an olo_ft_ram_sp_scrub,
--- shared by the protocol engine, the host and the initialisation in this priority (olo_base_arb_prio,
--- combinational grant). The host access queues the writes of the host and holds one read; the
--- initialisation writes the default tables and zeros after the reset. Read responses return
+-- shared by the host access, the protocol engine and the initialisation in this priority (olo_base_arb_prio,
+-- combinational grant). The host access holds one access of the host and takes the memory in the cycle
+-- after it arrives, so every host write reaches the memory and a request of the protocol engine waits at
+-- most one cycle; the initialisation writes the default tables and zeros after the reset. Read responses return
 -- memLatency cycles after their acceptance, routed to their requester; the error flags of the reads
 -- go out per requester.
 --
@@ -81,8 +82,8 @@ architecture rtl of o1553_host_mem is
 
     -- Requesters of the arbiter: the highest index has priority
     constant ReqInit_c : natural := 0;
-    constant ReqHost_c : natural := 1;
-    constant ReqProt_c : natural := 2;
+    constant ReqProt_c : natural := 1;
+    constant ReqHost_c : natural := 2;
 
     -- Default words of the illegal command tables (word addresses 0x0100 to 0x01FF)
     type Table_t is array (0 to 255) of std_logic_vector(15 downto 0);
@@ -100,14 +101,11 @@ architecture rtl of o1553_host_mem is
 
     constant Table_c : Table_t := tableInit;
 
-    type QAddr_t is array (0 to HostWrQueue_c - 1) of std_logic_vector(12 downto 0);
-    type QData_t is array (0 to HostWrQueue_c - 1) of std_logic_vector(15 downto 0);
-
     type TwoProcess_r is record
-        -- Host access: queued writes and one read
-        QAddr      : QAddr_t;
-        QData      : QData_t;
-        QCnt       : natural range 0 to HostWrQueue_c;
+        -- Host access: one write or one read
+        WrPend     : std_logic;
+        WrAddr     : std_logic_vector(12 downto 0);
+        WrData     : std_logic_vector(15 downto 0);
         RdPend     : std_logic;
         RdAddr     : std_logic_vector(12 downto 0);
         -- Initialisation
@@ -143,9 +141,11 @@ architecture rtl of o1553_host_mem is
 
 begin
 
-    -- Requests: the protocol engine, the host access (a queued write before the read), the initialisation
+    -- Requests: the host access, the protocol engine, the initialisation. olo_axi_lite_slave presents the
+    -- accesses of the host at least 3 cycles apart, and each takes one cycle of the memory, so a request of
+    -- the protocol engine waits at most one cycle (HI-MEM-02, MemWait of o1553_rt)
+    Req(ReqHost_c) <= r.WrPend or r.RdPend;
     Req(ReqProt_c) <= Mem_Req_Valid;
-    Req(ReqHost_c) <= '1' when r.QCnt > 0 or r.RdPend = '1' else '0';
     Req(ReqInit_c) <= not r.InitDone;
 
     i_arb : entity olo.olo_base_arb_prio
@@ -171,21 +171,21 @@ begin
         RamWrEna  <= '0';
         RamWrData <= (others => '0');
         RamRdEna  <= '0';
-        HstWr_v   := r.QCnt > 0;
-        if Grant(ReqProt_c) = '1' then
-            RamAddr   <= Mem_Req_Addr;
-            RamWrEna  <= Mem_Req_Write;
-            RamWrData <= Mem_Req_WrData;
-            RamRdEna  <= not Mem_Req_Write;
-        elsif Grant(ReqHost_c) = '1' then
+        HstWr_v   := r.WrPend = '1';
+        if Grant(ReqHost_c) = '1' then
             if HstWr_v then
-                RamAddr   <= r.QAddr(0);
+                RamAddr   <= r.WrAddr;
                 RamWrEna  <= '1';
-                RamWrData <= r.QData(0);
+                RamWrData <= r.WrData;
             else
                 RamAddr  <= r.RdAddr;
                 RamRdEna <= '1';
             end if;
+        elsif Grant(ReqProt_c) = '1' then
+            RamAddr   <= Mem_Req_Addr;
+            RamWrEna  <= Mem_Req_Write;
+            RamWrData <= Mem_Req_WrData;
+            RamRdEna  <= not Mem_Req_Write;
         elsif Grant(ReqInit_c) = '1' then
             RamAddr  <= std_logic_vector(r.InitAddr);
             RamWrEna <= '1';
@@ -194,29 +194,22 @@ begin
             end if;
         end if;
 
-        -- Host access served: the oldest queued write, else the read
+        -- Host access served in the cycle after its arrival
         if Grant(ReqHost_c) = '1' then
             if HstWr_v then
-
-                for i in 0 to HostWrQueue_c - 2 loop
-                    v.QAddr(i) := r.QAddr(i + 1);
-                    v.QData(i) := r.QData(i + 1);
-                end loop;
-
-                v.QCnt := r.QCnt - 1;
+                v.WrPend := '0';
             else
                 v.RdPend := '0';
             end if;
         end if;
 
-        -- New access of the host. Writes come at least 4 cycles apart from olo_axi_lite_slave and are requested
-        -- from the cycle after their arrival, so the queue holds the writes of every run of up to
-        -- 4 x HostWrQueue_c - 1 consecutive requests of the protocol engine; a read holds the host port until its
-        -- response, so it waits behind the queued writes (architecture 5.2)
-        if Hst_Wr = '1' and v.QCnt < HostWrQueue_c then
-            v.QAddr(v.QCnt) := Hst_Addr;
-            v.QData(v.QCnt) := Hst_WrData;
-            v.QCnt          := v.QCnt + 1;
+        -- New access of the host (architecture 5.2). olo_axi_lite_slave has answered a write already and
+        -- cannot hold it; the write is taken here and written in the next cycle, before the next access of the
+        -- slave can arrive
+        if Hst_Wr = '1' then
+            v.WrPend := '1';
+            v.WrAddr := Hst_Addr;
+            v.WrData := Hst_WrData;
         end if;
         if Hst_Rd = '1' then
             v.RdPend := '1';
@@ -275,9 +268,9 @@ begin
         if rising_edge(Clk) then
             r <= r_next;
             if Rst = '1' then
-                r.QAddr      <= (others => (others => '0'));
-                r.QData      <= (others => (others => '0'));
-                r.QCnt       <= 0;
+                r.WrPend     <= '0';
+                r.WrAddr     <= (others => '0');
+                r.WrData     <= (others => '0');
                 r.RdPend     <= '0';
                 r.RdAddr     <= (others => '0');
                 r.InitAddr   <= (others => '0');

@@ -766,18 +766,21 @@ begin
 
             elsif run("test_arbitration") then
 
-                -- TC-HI-07: the protocol engine with the RT shapes in 0x0000 to 0x0FFF, the host back to back in
-                -- 0x1000 to 0x1FFF (writes into one half while reading the other); every request of the protocol
-                -- engine accepted in its cycle (requester model)
+                -- TC-HI-07: the protocol engine in 0x0000 to 0x0FFF with the RT shapes, then runs of 16 requests
+                -- in 64 cycles, then a request in every cycle; the host back to back in 0x1000 to 0x1FFF (writes
+                -- into one half while reading the other, every fourth round only writes); every request of the
+                -- protocol engine accepted within one cycle (requester model), every host write in the memory
                 dutReset;
                 reqMode(TbReqRt, 0, 16#0FFF#);
                 TbRdLatClr <= not TbRdLatClr;
 
-                for round in 0 to 15 loop
+                for round in 0 to 23 loop
 
                     if round = 8 then
-                        -- Runs of 16 consecutive requests: the longest run the write queue is built for
                         reqMode(TbReqBurst, 0, 16#0FFF#);
+                    elsif round = 16 then
+                        -- Denser than any protocol engine: the host access still takes its cycle
+                        reqMode(TbReqHog, 0, 16#0FFF#);
                     end if;
 
                     for k in 0 to 63 loop
@@ -800,9 +803,11 @@ begin
 
                 reqMode(TbReqOff);
                 seqNote("host reads: longest " & to_string(TbRdLatMax) & " cycles; protocol requests " &
-                        to_string(TbReqAcc));
+                        to_string(TbReqAcc) & ", " & to_string(TbReqWaits) & " of them waited, longest wait " &
+                        to_string(TbReqWaitMax) & " cycle");
                 check_value(TbRdLatMax <= 64, ERROR, "every host read answered within 64 cycles (" &
                             to_string(TbRdLatMax) & ")");
+                check_value(TbReqWaitMax, 1, ERROR, "a protocol request waits at most one cycle, and some waited");
                 check_value(TbCovProtHost, ERROR, "coverage: protocol request with a host access in progress");
                 sweep(0, TbMemWords_c - 1, "content after the traffic");
 

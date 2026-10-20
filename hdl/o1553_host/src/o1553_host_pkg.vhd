@@ -27,10 +27,6 @@ package o1553_host_pkg is
     -- Read time-out of the host port (HI-HP-05), above the bound of 64 cycles of a regular read (HI-HP-04)
     constant HostReadTimeout_c : positive := 128;
 
-    -- Writes of the host that wait for the memory (architecture section 5.2): runs of up to 19 consecutive
-    -- requests of the protocol engine
-    constant HostWrQueue_c : positive := 5;
-
     -- Words of the buffer memory
     constant MemWords_c : positive := 8192;
 

@@ -10,8 +10,9 @@ independently of the RTL:
   channels independently).
 - The protocol engine: a requester model on the memory port that issues reads and writes with the shapes of
   `o1553_rt` (lookup pairs in consecutive cycles, single data words, publications, 8-write records, continuous bursts),
-  checks that every request is accepted in its cycle once the initialisation is done, and checks every response:
-  `MemLatency` cycles after its acceptance, in request order, with the expected data and double error flag.
+  holds a request until it is accepted, as the RT does, fails on a request that waits more than one cycle, and checks
+  every response: `MemLatency` cycles after its acceptance, in request order, with the expected data and double error
+  flag.
 - A reference model of the buffer memory in the test sequence: every write of the host and of the requester model is
   applied to it, every read is compared with it. Test data depend on every address bit; write targets are filled with
   a different pattern first.
@@ -51,8 +52,8 @@ every wait has a time-out.
 | `test_status` (TC-HI-04) | Every status field shows its input (random values on every state input of the RT and the codec) | HI-RF-05, HI-IF-03 |
 | `test_commands` (TC-HI-05) | `ADDR_CHECK`, `ECC_CLR`: one-cycle pulses; `BIT` W1C: the written ones of bits 7 to 0 on `Cfg_BitClr` for one cycle, `HOST` bits on `Cfg_BitHost`; `HEALTH` W1S: the written ones on `Cfg_HealthSet` for one cycle, reads `Stat_Health` | HI-RF-04, HI-RF-02 |
 | `test_memory_window` (TC-HI-06) | Every word pre-filled through the protocol port, then written and read through the window with address-dependent data; bits 31 to 16 read 0 and are ignored; writes with byte enables 1 or 0 cleared change nothing; back-to-back accesses, a read right after a write of the same word (all) | HI-HP-02, HI-HP-03, HI-IF-01 |
-| `test_arbitration` (TC-HI-07) | The requester model runs the RT access shapes (lookup pairs, data words, publications, records, a lookup followed by a record) and then runs of 16 consecutive requests followed by 48 to 60 free cycles (16 requests in 64 cycles, the bound of HI-HP-04), while the host writes one half of its region and reads the other back to back, with write-only rounds: every request of the protocol engine accepted in its cycle; responses `MemLatency` cycles after acceptance, in order, data of the reference model; every host read answered within 64 cycles; no memory corruption and no lost host write (protocol sweep of every word against the reference model) (all) | HI-MEM-02, HI-MEM-03, HI-HP-04, HI-IF-02 |
-| `test_errors` (TC-HI-08) | Single errors in data and parity bits: corrected data to the host and to the requester model, `ECC_HOST` and `ECC_PROTOCOL` SEC counts, `ECC_SEC`; double errors: host read answered with SLVERR within `ReadTimeoutClks_g` + 8 cycles after it was issued, the next host read answered normally, the requester model running its traffic during the stall with every request accepted in its cycle, `Mem_Rsp_Ded` to the requester model, DED counts, `ECC_DED`, one `Ecc_DedEvent` pulse each; the scrubber writes a single error back (a later read without SEC, `ECC_SCRUB` SEC count) and counts a double error without writing it; `SCRUB_EN` = '0' stops it; counters cleared by their read and by `ECC_CLR`; `SCRUB_PASSES` advances (all) | HI-HP-02, HI-HP-05, HI-MEM-01, HI-ECC-01, HI-ECC-02, HI-IF-07 |
+| `test_arbitration` (TC-HI-07) | The requester model runs the RT access shapes (lookup pairs, data words, publications, records, a lookup followed by a record, the end of a message), then runs of 16 consecutive requests followed by 48 to 60 free cycles, then a request in every cycle, while the host writes one half of its region and reads the other back to back, with write-only rounds: every request of the protocol engine accepted in its cycle or in the next, never later, and requests that waited one cycle observed; responses `MemLatency` cycles after acceptance, in order, data of the reference model; every host read answered within 64 cycles; no memory corruption and no lost host write (protocol sweep of every word against the reference model) (all) | HI-MEM-02, HI-MEM-03, HI-HP-04, HI-IF-02 |
+| `test_errors` (TC-HI-08) | Single errors in data and parity bits: corrected data to the host and to the requester model, `ECC_HOST` and `ECC_PROTOCOL` SEC counts, `ECC_SEC`; double errors: host read answered with SLVERR within `ReadTimeoutClks_g` + 8 cycles after it was issued, the next host read answered normally, the requester model running its traffic during the stall with every request accepted within one cycle, `Mem_Rsp_Ded` to the requester model, DED counts, `ECC_DED`, one `Ecc_DedEvent` pulse each; the scrubber writes a single error back (a later read without SEC, `ECC_SCRUB` SEC count) and counts a double error without writing it; `SCRUB_EN` = '0' stops it; counters cleared by their read and by `ECC_CLR`; `SCRUB_PASSES` advances (all) | HI-HP-02, HI-HP-05, HI-MEM-01, HI-ECC-01, HI-ECC-02, HI-IF-07 |
 | `test_event_log` (TC-HI-09) | `Log_WrIdx` advances at every `Log_Push` and wraps at 256; `LOG_RD_IDX` read and write; `LOG_OVF` set by a push with 255 unread records and not by one with 254; `RECORD` only for a push with `Log_Irq` | HI-EV-01, HI-EV-02, HI-EV-03, HI-IF-04 |
 | `test_interrupts` (TC-HI-10) | Every flag set by its event, kept by a written '0', cleared by a written '1'; an event one cycle before the cycle of the clear is cleared, an event in that cycle or one cycle later sets the flag (`RECORD` with `LOG_OVF`, `TIME_SYNC`, `FRAME_SYNC`, `RESET_REQ`, `SELF_TEST`, `BIT`); `BIT` only for a rising bit 7 to 0 of the BIT word; `Irq` only with the enable, as a level; `SYNC_DATA` takes the data of a frame synchronisation | HI-EV-03, HI-EV-04, HI-EV-05, HI-IF-06 |
 | `test_time_base` (TC-HI-11) | One tick every `ClkFreq_g` / 1 MHz cycles; `Time_Tag` and `TIME_TAG` count microseconds from 0 after the reset (all) | HI-TB-02, HI-IF-05 |
@@ -68,7 +69,8 @@ every wait has a time-out.
 | Double error passed to the protocol engine | TC-HI-08 |
 | Event log overflow | TC-HI-09 |
 | Partial memory writes ignored | TC-HI-06 |
-| Request of the protocol engine never held back by the host | TC-HI-07 (the requester model fails on a cycle without `Mem_Req_Ready`) |
+| Request of the protocol engine waiting more than one cycle | TC-HI-07 (the requester model fails on a second wait cycle) |
+| Host write lost or host read not answered while the protocol engine requests the memory in every cycle | TC-HI-07 (host reads against the reference model, protocol sweep of every word) |
 
 ## 5. Functional coverage
 
@@ -79,6 +81,7 @@ every wait has a time-out.
 | `ECC` | HI-ECC-01, HI-ECC-02 | single and double error of each source: protocol, host, scrubber | 100 % |
 | `FLAG` | HI-EV-03 | every interrupt flag set, cleared, set in the cycle of the clear | 100 % |
 | `LATENCY` | HI-MEM-03 | `MemLatency` 2, 3, 7 | 100 % |
+| `WAIT` | HI-MEM-02 | protocol request accepted at once, after one wait cycle | 100 % |
 
 ## 6. Generic coverage
 

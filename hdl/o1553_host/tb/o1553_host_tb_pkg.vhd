@@ -106,8 +106,7 @@ package o1553_host_tb_pkg is
     -- Requester model of the memory port (harness): generated traffic in the word addresses Lo to Hi
     -- RT: the access shapes of o1553_rt (lookup pairs, single data words, publications, 8-write records, a
     --     lookup followed by a record, the end of a message), each followed by 64 to 100 free cycles
-    -- Burst: runs of 16 consecutive requests, each followed by 48 to 60 free cycles (the bound of the memory
-    --     port: at most 16 requests in any 64 consecutive cycles)
+    -- Burst: runs of 16 consecutive requests, each followed by 48 to 60 free cycles
     -- Sweep: one read per cycle from Lo to Hi, then off
     -- Hog: one read per cycle without end
     type TbReqMode_t is (TbReqOff, TbReqRt, TbReqBurst, TbReqSweep, TbReqHog);
@@ -122,6 +121,9 @@ package o1553_host_tb_pkg is
     signal TbReqRsp     : natural := 0;
     signal TbReqOut     : natural := 0;
     signal TbReqIdle    : boolean := true;
+    -- Longest wait of a request for the memory and the cycles waited in total
+    signal TbReqWaitMax : natural := 0;
+    signal TbReqWaits   : natural := 0;
     -- Directed request of the test sequence (toggle TbDirReq; the model toggles TbDirAck with the response)
     signal TbDirReq     : boolean                       := false;
     signal TbDirAddr    : natural                       := 0;
