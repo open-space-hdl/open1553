@@ -110,6 +110,8 @@ begin
                                                       RxErrBitCount_c, RxErrManchester_c, RxErrBitCount_c,
                                                       RxErrBitCount_c, RxErrBitCount_c, RxErrBitCount_c,
                                                       RxErrBitCount_c, RxErrParity_c, RxErrBitCount_c);
+        -- Pauses between two transmissions of 33 words (TC-CD-16); 0 ns: back to back, one idle cycle
+        constant Pause_c    : TimeArr_t(0 to 2) := (0 ns, 1.5 us, 4.0 us);
         -- First sync halves merged with the parity bit before: 1.4 us and 1.65 us after the reference crossing
         constant Merge_c    : TimeArr_t(0 to 1) := (0.9 us, 1.15 us);
         -- First sync halves after an idle line (TC-CD-19): accepted from 0.75 us
@@ -1126,29 +1128,47 @@ begin
                 check_value(TbEv_v.txGet(X_v).Supp, '0', ERROR, "33 words not cut");
                 check_value(TbBus_v.txnGet(0, K_v).Words, 33, ERROR, "33 words sent");
                 check_value(TbStatFs, "00", ERROR, "no fail-safe state after 660 us");
-                -- Two transmissions of 33 words back to back (one idle cycle between them) count as one: cut 700 us
-                -- after the start of the first. Before them a pause of 10 us restarts the timer (at least 2 us)
-                wait for 10 us;
-                makeWords(33, 4);
-                X_v   := TbEv_v.txCount;
-                K_v   := TbBus_v.txnCount(0);
-                txSend(Words_v(0 to 32), 0, TV_v, E1_v);
-                TS_v  := TV_v + TxLat_c * Period_c;
-                txSend(Words_v(0 to 32), 0, TV_v, E1_v);
-                waitTxDone(X_v + 2, 700 us);
-                wait for 1 us;
-                check_value(TbBus_v.txnCount(0) - K_v, 2, ERROR, "two transmissions back to back");
-                check_value(TbBus_v.txnGet(0, K_v + 1).TStart - TbBus_v.txnGet(0, K_v).TEnd <= 2 * Period_c, ERROR,
-                            "second transmission at once after the first");
-                Txn_v := TbBus_v.txnGet(0, K_v + 1);
-                check_value(Txn_v.TEnd - TS_v >= 700 us and Txn_v.TEnd - TS_v <= 700 us + 3 * Period_c, ERROR,
-                            "cut 700 us after the start of the first: " & to_string(Txn_v.TEnd - TS_v));
-                check_value(TbStatFs, "01", ERROR, "fail-safe state of bus A after back-to-back transmissions");
-                check_value(TbEv_v.txGet(X_v).Supp, '0', ERROR, "first transmission not cut");
-                check_value(TbEv_v.txGet(X_v + 1).Supp, '1', ERROR, "second transmission cut");
-                pulse(TbFsClr, "01");
-                clk(2);
-                check_value(TbStatFs, "00", ERROR, "bus A released");
+
+                -- Two transmissions of 33 words with a pause between them: one idle cycle (back to back) and 1.5 us
+                -- count as one transmission, cut after 700 us of transmission; after 4.0 us (the transmissions of a
+                -- terminal are at least 4 us apart) the timer restarts. Before each pair a pause of 10 us
+                for p in Pause_c'range loop
+                    wait for 10 us;
+                    makeWords(33, 4 + p);
+                    X_v  := TbEv_v.txCount;
+                    K_v  := TbBus_v.txnCount(0);
+                    txSend(Words_v(0 to 32), 0, TV_v, E1_v);
+                    TS_v := TV_v + TxLat_c * Period_c;
+                    if Pause_c(p) > 0 ns then
+                        -- The next txSend presents the word at the edge at which its sync starts Pause_c(p) after the
+                        -- end of the first transmission
+                        wait for TS_v + 33 * Word_c + Pause_c(p) - TxLat_c * Period_c - Period_c / 2 - now;
+                    end if;
+                    txSend(Words_v(0 to 32), 0, TV_v, E1_v);
+                    waitTxDone(X_v + 2, 700 us);
+                    wait for 1 us;
+                    check_value(TbBus_v.txnCount(0) - K_v, 2, ERROR, "two transmissions, pause " & to_string(p));
+                    Dt_v  := TbBus_v.txnGet(0, K_v + 1).TStart - TbBus_v.txnGet(0, K_v).TEnd;
+                    check_value(Dt_v = Pause_c(p) or (Pause_c(p) = 0 ns and Dt_v <= 2 * Period_c), ERROR,
+                                "stimulus: pause " & to_string(Dt_v));
+                    Txn_v := TbBus_v.txnGet(0, K_v + 1);
+                    check_value(TbEv_v.txGet(X_v).Supp, '0', ERROR, "first transmission not cut");
+                    if Pause_c(p) < 2 us then
+                        check_value(Txn_v.TEnd - TS_v - Dt_v >= 700 us and
+                                    Txn_v.TEnd - TS_v - Dt_v <= 700 us + 2 * Period_c, ERROR,
+                                    "cut after 700 us of transmission: " & to_string(Txn_v.TEnd - TS_v - Dt_v));
+                        check_value(TbStatFs, "01", ERROR, "fail-safe state of bus A, pause " & to_string(Dt_v));
+                        check_value(TbEv_v.txGet(X_v + 1).Supp, '1', ERROR, "second transmission cut");
+                        pulse(TbFsClr, "01");
+                        clk(2);
+                        check_value(TbStatFs, "00", ERROR, "bus A released");
+                    else
+                        check_value(TbStatFs, "00", ERROR, "no fail-safe state, pause " & to_string(Dt_v));
+                        check_value(TbEv_v.txGet(X_v + 1).Supp, '0', ERROR, "second transmission not cut");
+                        check_value(Txn_v.Words, 33, ERROR, "second transmission complete");
+                    end if;
+                end loop;
+
                 -- 40 words on bus B: cut 700 us after the start
                 makeWords(40, 2);
                 X_v   := TbEv_v.txCount;
