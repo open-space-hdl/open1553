@@ -2,9 +2,10 @@
 
 ## 1. Test results
 
-Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit d1239fb (the RTL of develop 6bec348 and
+Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 98b93c2 (the RTL of develop 6bec348 and
 the testbench of this report): `python run.py -p 2 --xunit-xml results.xml`, 121 tests of the repository, 121 passed,
-0 skipped; the tests of `o1553_rt_tb` below.
+0 skipped; the tests of `o1553_rt_tb` below. The checks of the testbench in section 7 ran with the testbench of
+d1239fb; 98b93c2 adds only the measurement of the request pattern (section 3).
 
 The QuestaSim regression, with code coverage and in the optimised run without it, runs for the release of the core;
 its results and the code coverage go to `docs/coverage.md` (section 6).
@@ -60,6 +61,20 @@ the response time is that of the event. At 100 MHz and 400 MHz the words of the 
 
 `rtRespMin` of the configurations: 68 cycles (4.25 us) in `c16`, 70 cycles (4.375 us) in `c16_s4`, 400 cycles
 (4.0 us) in `c100`, `c100_l1` and `c100_l8`, 1600 cycles (4.0 us) in `c400`.
+
+Request pattern on the memory port, a measured property: while the memory model inserts no wait cycle, every
+request is accepted in its cycle, and the model records the requests of the RT in every test case of every
+configuration (61 runs, every message format, superseding commands, records, publications and the ECSS
+services):
+
+| Quantity | Measured |
+| --- | --- |
+| Longest run of requests in consecutive cycles | 10: the two reads of a lookup followed by the 8 writes of an event record (`test_broadcast`, `test_rt_to_rt`, `test_superseding`, `test_short_message`) |
+| Most requests in any 64 consecutive cycles | 11 (`c100`: `test_broadcast`, `test_rt_to_rt`, `test_superseding`, `test_ecss_services`, `test_event_log`); 10 in the other configurations |
+
+The host interface takes the memory for one cycle per host access, so a request of the RT waits at most one cycle
+whatever this pattern (`o1553_host`, HI-MEM-02); the figures describe the load of the RT, not a condition of the host
+interface.
 
 ## 4. Functional coverage
 
