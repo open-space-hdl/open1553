@@ -2,20 +2,20 @@
 
 ## 1. Test results
 
-Run in the GHDL CI of the repository, GitHub Actions run 39406585298 on commit bed2d2b (the tree merged as d76f8c8),
-with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20: `python run.py -p 4 --xunit-xml results.xml`, the
-tests of `o1553_codec_tb`. The same 55 tests pass in a local run of the same tree, 0 skipped.
+Run in the GHDL CI of the repository, GitHub Actions run 39412168159 on commit 9a9b6bf, with GHDL 6.0.0 (mcode),
+VUnit 5.0.0.dev7 and UVVM 2026.03.20: `python run.py -p 4 --xunit-xml results.xml`, the tests of `o1553_codec_tb`.
+The same 60 tests pass in a local run of the same tree, 0 skipped.
 
 The QuestaSim regression, with code coverage and in the optimised run without it, runs for the release of the core;
 its results and the code coverage go to `docs/coverage.md` (section 6).
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
-| `o1553_codec_tb` | 55 (19 test cases: 9 in all five configurations `c100`, `c16`, `c400`, `c100_s3` and `c100_s4`, 10 in `c100`) | 55 |
+| `o1553_codec_tb` | 60 (20 test cases: 10 in all five configurations `c100`, `c16`, `c400`, `c100_s3` and `c100_s4`, 10 in `c100`) | 60 |
 
 ## 2. Summary
 
-All test cases pass; every one of the 38 requirements of the specification is covered by a test case
+All test cases pass; every one of the 39 requirements of the specification is covered by a test case
 ([compliance matrix](../../../docs/compliance.md)). VSG reports no errors and no warnings. The codec synthesises with
 `ghdl --synth` without latches in the configurations of section 5.
 
@@ -152,6 +152,8 @@ among those run for the fault.
 | Decoder | Early end of a word not reported | TC-CD-10 |
 | Decoder | Wrong second sync half reported as a Manchester error | TC-CD-10 |
 | Decoder | Falling mid-bit crossing decoded as zero | TC-CD-06 |
+| Decoder | Line activity only while a word is decoded | TC-CD-20 (all configurations) |
+| Decoder | Line activity ends at the first zero sample | TC-CD-20 |
 | Top level | `RxP` and `RxN` of bus B swapped | TC-CD-13 |
 | Top level | `Bus_RxEn` always '1' | TC-CD-14 |
 | Top level | Decoder enabled while its bus is disabled | TC-CD-14 |
