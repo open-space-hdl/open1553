@@ -10,6 +10,7 @@ selector of the dual-redundant bus (CD-6).
 | [specification.md](docs/specification.md) | Requirements |
 | [architecture.md](docs/architecture.md) | Blocks, ports, state machines, timing |
 | [verification_plan.md](docs/verification_plan.md) | Test cases |
+| [verification_report.md](docs/verification_report.md) | Results, measured timing, generic ranges, checks of the testbench |
 
 ## Tests
 
