@@ -2439,6 +2439,8 @@ begin
 
             end if;
 
+            seqNote("memory requests of the RT without wait cycles: longest run " & to_string(TbMemRunMax) &
+                    ", most in 64 cycles " & to_string(TbMemWinMax));
             seqNote("end of the test sequence");
             o1553TestEnd(runner);
         end loop;
