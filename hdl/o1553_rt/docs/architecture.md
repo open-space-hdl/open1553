@@ -157,7 +157,7 @@ The word count field w = 0 stands for 32 data words. The fixed rules of RT-IL-02
 | Word | Content |
 | --- | --- |
 | 0 | Command word |
-| 1 | Status word (as sent, or as it would have been sent) |
+| 1 | Status word (as sent, or as it would have been sent; after a message error with the message error bit) |
 | 2 | 3 to 0: error code (section 4.5); 4: bus ('1' = B); 5: broadcast; 6: status word sent; 7: RT to RT transfer; 8: buffer; 14 to 9: data words transferred (0 to 32); 15: interrupt requested |
 | 3 | Data word of a mode command, otherwise 0 |
 | 4 | Transmit command of an RT to RT transfer, otherwise 0 |
@@ -211,8 +211,13 @@ taken by the state:
 
 Words of the other bus are only checked for valid commands (supersede). After a message error the sequencer marks
 the bus of the message: while the mark is set, command candidates contiguous to the word before them on that bus are
-not evaluated (the rest of the corrupted word sequence, RT-DV-06); a word with `Rx_Contig` = '0' or the line going
-idle (`Rx_Active` = '0') clears the mark.
+not evaluated (the rest of the corrupted word sequence, RT-DV-06). For the mark the sequencer judges contiguity
+itself, from the distance of the word events of the bus: two words are contiguous when the event of the second comes
+40`H` +/- (ceil(0.8`H`) + 2) cycles after the event of the first (20.0 us with the tolerance of CD-DE-09 and the jitter
+of both events), whether the first word was valid or not. `Rx_Contig` cannot serve here: it refers to the previous
+valid word, so a word after an invalid one never appears contiguous. Nor can the line activity: `Rx_Active` falls
+0.4 us after the end of the last word, before the event of that word (it comes `rxLatency` after the reference
+crossing). A word that is not contiguous clears the mark, and so does the end of the window without a word.
 
 ### 5.3 Timers
 
@@ -231,11 +236,14 @@ event of the receive command) + `Rx_Gap` of the data word, in cycles, against 11
 
 In the presentation cycle the sequencer checks `Rx_Active` of the bus of a receive message (RT-DV-03). If the line is
 idle, or for transmit and mode commands, it presents the status word (`Tx_Valid`, `Tx_Sync` = '1', the status word of
-RT-2, `Tx_Bus`) and, for a valid receive message, starts the publication job; it releases the mode code to RT-3. The
+RT-2, `Tx_Bus`) and releases the mode code to RT-3. A valid receive message is published when its status word is
+complete (`Tx_Done` with the result "complete"), a broadcast receive message in the presentation cycle; a message
+that a new command supersedes while its status word is sent is therefore not published (RT-SU-01). The
 encoder accepts the first word of a transmission in the cycle it is presented, so the sync starts `txLatency` cycles
 later and the mid-sync crossing 3`H` after that. The data words follow at the acceptance cycles of the encoder; the
 buffer access reads each word while the word before it is sent. A broadcast message has the same presentation cycle
-without transmission. The indications of mode codes 1, 3 and 17 come in the presentation cycle; since a word event
+without transmission. The indications of mode codes 1, 3 and 17 come in the presentation cycle (the cycle in which
+`Tx_Valid` is '1'); RT-3 decodes them from the registered release of the sequencer. Since a word event
 comes 0.5 cycle before to one cycle after `rxLatency`, they come `Cfg_RespTime` - 3`H` - `txLatency` cycles (+/- 1)
 after the reference crossing of the command or of its data word.
 
@@ -248,20 +256,27 @@ write, publication, event record. Only one lookup and one data word access can b
 
 | Job | Accesses | Result |
 | --- | --- | --- |
-| Lookup | Read the table word of the word count, the control word, the status word of the subaddress (receive: to find the buffer that is not published) and, for subaddress 29 and 30 transmit, the status word of the receive side | Legal, control bits, buffer, the receive word count of subaddress 29 or 30, double error flag |
-| Data write | Write word k of the receive buffer | |
-| Data read | Read word k of the transmit buffer, or the substituted word (section 6.3) | Data word, double error flag |
+| Lookup | Read the table word of the word count and the control word | Legal, control bits, double error flag |
+| Data write | Word 0 first reads the receive status word of the subaddress (the buffer that is not published); write word k of that buffer | |
+| Data read | Read word k of the transmit buffer, or the substituted word (section 6.3); word 0 of subaddresses 29 and 30 with their service enabled first reads the receive status word (the published buffer and its word count) | Data word, double error flag |
 | Publication | Write the status word, read and write the message count | |
 | Record | Write the 8 words of the event record at `Log_WrIdx`, then `Log_Push` | |
 
 The event record job takes the record from a register set that the sequencer fills when the message ends, so that the
 next message can start while the record is written.
 
+The receive status word is read at data word 0, not in the lookup: the publication of the message before (at the end
+of its status word) may still be pending when the next command arrives, and a read in the lookup could find the old
+status word. Data word 0 comes at least 20 us after the command, long after every publication.
+
 ### 6.2 Lookup timing
 
-The three to four reads of a lookup are requested in consecutive cycles. The result is complete `rtDecision` cycles
-after the command event: `rtDecision` = `MemLatency_g` + `MemWait` + 6, with `MemWait` = 1, the longest time the RT
-waits for the memory port behind a host access (D8).
+The two reads of a lookup are requested in consecutive cycles, before every other job; in the cycle in which a new
+lookup starts no other job issues a request, so that the request register is free for the first read. The result is
+complete `rtDecision` cycles after the command event: `rtDecision` = `MemLatency_g` + 2 `MemWait` + 7, with
+`MemWait` = 1, the longest time a request waits for the memory port behind a host access (D8), once for each read.
+TC-RT-05 measures it at `rtRespMin` with a wait cycle on every request, also while the publication and the record of
+the message before are written.
 
 ### 6.3 Substitutions
 
@@ -285,6 +300,11 @@ All other words come from the transmit buffer selected in the control word.
   and RT-3 return to their reset values except the address and the BIT word, `Sd_Clr` clears both shutdowns, and
   `Rt_ResetReq` is pulsed.
 - The data words of mode codes 16, 18 and 19 (vector, last command, BIT) come from RT-2 and the configuration.
+- Mode codes 17, 20 and 21 are released only with T/R = '0', the T/R bit MIL 4.3.3.5.1.7 gives them; with T/R = '1'
+  they are reserved mode codes (RT-MC-14): the data word 0x0000, no action. Mode codes 16, 18 and 19 with T/R = '0'
+  receive their data word and do nothing else.
+- The indications (`Rt_TimeSync`, `Rt_FrameSync` with `Rt_SyncData`, `Rt_ResetReq`, `Rt_SelfTestReq`) are decoded
+  from the registered release of the sequencer and come in its cycle; the other outputs of RT-3 are registered.
 
 ## 8. Timing budget
 
@@ -295,10 +315,10 @@ last word, and the decision of the lookup must be complete then:
 
 | `ClkFreq_g` | `SyncStages_g` | `rxLatency` | `rtDecision` (`MemLatency_g` = 3) | `rtRespMin` |
 | --- | --- | --- | --- | --- |
-| 16 MHz | 2 | 29 | 10 | 66 cycles (4.125 us) |
-| 16 MHz | 4 | 31 | 10 | 68 cycles (4.25 us) |
-| 100 MHz | 2 | 159 | 10 | 400 cycles (4.0 us) |
-| 400 MHz | 2 | 624 | 10 | 1600 cycles (4.0 us) |
+| 16 MHz | 2 | 29 | 12 | 68 cycles (4.25 us) |
+| 16 MHz | 4 | 31 | 12 | 70 cycles (4.375 us) |
+| 100 MHz | 2 | 159 | 12 | 400 cycles (4.0 us) |
+| 400 MHz | 2 | 624 | 12 | 1600 cycles (4.0 us) |
 
 The response time at the bus is the time at the ports plus the receiver and transmitter delays of the transceiver
 (I11). The largest effective value of `Cfg_RespTime` is 24`H` (12.0 us).
