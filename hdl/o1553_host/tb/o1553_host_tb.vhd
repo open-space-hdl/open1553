@@ -670,6 +670,8 @@ begin
                 Cnt_v := TbAddrCheckPls;
                 N_v   := TbAddrCheckCyc;
                 regWrite(RegCommand_c, x"00000001");
+                -- A pulse held beyond one cycle shows in the count of the cycles
+                clk(5);
                 check_value(TbAddrCheckPls - Cnt_v, 1, ERROR, "ADDR_CHECK: one pulse");
                 check_value(TbAddrCheckCyc - N_v, 1, ERROR, "ADDR_CHECK: of one cycle");
                 regWrite(RegCommand_c, x"00000000");
@@ -683,6 +685,8 @@ begin
                 Cnt_v     := TbBitClrPls;
                 N_v       := TbBitClrCyc;
                 regWrite(RegBit_c, x"0000A5A5");
+                -- A pulse held beyond one cycle shows in the count of the cycles
+                clk(5);
                 check_value(TbBitClrPls - Cnt_v, 1, ERROR, "BIT: one Cfg_BitClr pulse");
                 check_value(TbBitClrCyc - N_v, 1, ERROR, "BIT: of one cycle");
                 check_value(TbBitClrOr, x"A5", ERROR, "BIT: the written ones on Cfg_BitClr");
@@ -698,6 +702,8 @@ begin
                 Cnt_v        := TbHealthSetPls;
                 N_v          := TbHealthSetCyc;
                 regWrite(RegHealth_c, x"FFFF1234");
+                -- A pulse held beyond one cycle shows in the count of the cycles
+                clk(5);
                 check_value(TbHealthSetPls - Cnt_v, 1, ERROR, "HEALTH: one Cfg_HealthSet pulse");
                 check_value(TbHealthSetCyc - N_v, 1, ERROR, "HEALTH: of one cycle");
                 check_value(TbHealthSetOr, x"1234", ERROR, "HEALTH: the written ones");
