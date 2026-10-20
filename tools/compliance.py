@@ -11,13 +11,16 @@ example "MIL 4.3.3.8, 4.3.3.9; ECSS 8.2.1.2a, b") and the test cases of every ve
 requirement IDs), and writes docs/compliance.md: for every clause of the matrix the requirements that trace to it and
 the test cases that verify them.
 
-A clause whose owner module has no testbench yet is planned. With --check the file is not written; the exit code is 1
+A clause whose owner module has no testbench yet is planned. A clause with test cases of tested modules is verified
+when its owner and every module also involved (column "Also involved") have a testbench, and partly verified
+otherwise. With --check the file is not written; the exit code is 1
 when a clause owned by a tested module has no test case, when a requirement of a tested module has no test case, or
 when a test case of a plan is not run by a testbench.
 """
 
 import re
 import sys
+import textwrap
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -131,21 +134,32 @@ def load_requirements():
 
 
 def load_tests():
-    """Test cases of the verification plans: test ID -> requirement IDs, and the test names of the plans that no
-    testbench of the repository runs."""
+    """Test cases of the verification plans: test ID -> requirement IDs, and the test names of the plans of tested
+    modules that no testbench of the repository runs (a module without a testbench is in specification)."""
     tests = {}
+    owners = {}
     names = set()
+    tested = tested_modules()
     for plan in sorted(ROOT.glob("hdl/*/docs/verification_plan.md")):
+        module = plan.parent.parent.name
         for row in table_rows(plan.read_text(encoding="utf-8")):
             if len(row) >= 3 and row[0].startswith("`test_"):
                 m = re.search(r"\((TC-[A-Z0-9]+-\d+)\)", row[0])
                 tid = m.group(1) if m else row[0]
                 tests.setdefault(tid, set()).update(expand_ids(row[-1]))
-                names.add(row[0].split("`")[1])
+                owners[tid] = module
+                if module in tested:
+                    names.add(row[0].split("`")[1])
+            elif len(row) >= 3 and row[0].startswith("`lint/synth_check.py`"):
+                # Elaboration and synthesis checks run by the CI with lint/synth_check.py
+                tests.setdefault("synth_check", set()).update(expand_ids(row[-1]))
+                owners.setdefault("synth_check", module)
+                if module in tested and not (ROOT / "lint" / "synth_check.py").exists():
+                    names.add("lint/synth_check.py")
     run_names = set()
     for tb in ROOT.glob("hdl/*/tb/*.vhd"):
         run_names.update(re.findall(r'run\("(test_\w+)"\)', tb.read_text(encoding="utf-8")))
-    return tests, sorted(names - run_names)
+    return tests, owners, sorted(names - run_names)
 
 
 def tested_modules():
@@ -153,7 +167,7 @@ def tested_modules():
 
 
 def load_matrix():
-    """Rows of the tables 10.1 and 10.2: (standard, clause cell, title, owner, phase, level)."""
+    """Rows of the tables 10.1 and 10.2: (standard, clause cell, title, owner, also involved, phase, level)."""
     text = (ROOT / "docs" / "architecture.md").read_text(encoding="utf-8")
     section = text[text.index("## 10 Requirement traceability matrix"):text.index("## 11 ")]
     rows = []
@@ -163,7 +177,7 @@ def load_matrix():
         part = section[start:min(nxt) if nxt else len(section)]
         for row in table_rows(part):
             if len(row) >= 6 and re.match(rf"^{CLAUSE}", row[0]):
-                rows.append((std, row[0], row[1], row[2], row[4], row[5]))
+                rows.append((std, row[0], row[1], row[2], row[3], row[4], row[5]))
     return rows
 
 
@@ -173,12 +187,14 @@ def owner_modules(owner):
 
 def test_key(tid):
     parts = tid.split("-")
+    if len(parts) < 2:
+        return ("~", 0)
     return (parts[1], int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0)
 
 
 def main():
     reqs = load_requirements()
-    tests, not_run = load_tests()
+    tests, owners, not_run = load_tests()
     tested = tested_modules()
     matrix = load_matrix()
     lines = [
@@ -191,7 +207,9 @@ def main():
         "",
         "A clause is listed with every requirement whose reference lies in the clause, and with the test cases that",
         "verify these requirements. A clause whose owner module has no testbench yet is planned for the phase of the",
-        "architecture. The interpretations of the standards are listed in section 6 of the architecture.",
+        "architecture. A clause with test cases is verified when its owner and every module also involved have a",
+        "testbench, and partly verified while one of them has none. The interpretations of the standards are listed in",
+        "section 6 of the architecture.",
     ]
     missing = []
     counts = {}
@@ -203,30 +221,36 @@ def main():
             "| Clause | Title | Owner | Requirements | Test cases | Status |",
             "| --- | --- | --- | --- | --- | --- |",
         ]
-        for rstd, clause, name, owner, phase, level in (r for r in matrix if r[0] == std):
+        for rstd, clause, name, owner, contrib, phase, level in (r for r in matrix if r[0] == std):
             refs = parse_clauses(clause, rstd)
             req_ids = sorted(r for r, (_, rr) in reqs.items() if any(covers(a, b) for a in refs for b in rr))
             test_ids = sorted({t for t, ids in tests.items() if ids & set(req_ids)}, key=test_key)
+            run_ids = [t for t in test_ids if owners.get(t) in tested]
             modules = owner_modules(owner)
+            involved = owner_modules(f"{owner} {contrib}")
             if owner.startswith(("Out of scope", "Not a requirement")):
                 status = "Out of scope"
             elif owner.startswith("User guide"):
                 status = "User guide"
-            elif test_ids and level == "Target":
+            elif run_ids and level == "Target":
                 status = "Interface verified; target hardware"
-            elif test_ids:
+            elif run_ids and set(involved) - tested:
+                # The requirements of tested modules are verified, the owner or a module also involved has no
+                # testbench yet
+                status = f"Partly verified; planned (phase {phase})" if phase else "Partly verified; planned"
+            elif run_ids:
                 status = "Verified"
             elif modules and not set(modules) & tested:
                 status = f"Planned (phase {phase})" if phase else "Planned"
             else:
                 status = "Not traced"
                 missing.append(f"{std} {clause}")
-            counts[status.split(" (")[0]] = counts.get(status.split(" (")[0], 0) + 1
+            key = status.split(" (")[0].replace("; planned", "")
+            counts[key] = counts.get(key, 0) + 1
             lines.append(f"| {clause} | {name} | {owner} | {', '.join(req_ids) or '-'} | "
                          f"{', '.join(test_ids) or '-'} | {status} |")
-    lines += [
-        "",
-        "Clauses: " + "; ".join(f"{k.lower()} {v}" for k, v in sorted(counts.items())) + ".",
+    summary = "Clauses: " + "; ".join(f"{k.lower()} {v}" for k, v in sorted(counts.items())) + "."
+    lines += [""] + textwrap.wrap(summary, width=120, break_on_hyphens=False) + [
         "",
         f"## {len(STANDARDS) + 1}. Requirements",
         "",

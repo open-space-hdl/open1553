@@ -7,35 +7,37 @@ of a tested module has no test case, or when a test case of a plan is not run by
 
 A clause is listed with every requirement whose reference lies in the clause, and with the test cases that
 verify these requirements. A clause whose owner module has no testbench yet is planned for the phase of the
-architecture. The interpretations of the standards are listed in section 6 of the architecture.
+architecture. A clause with test cases is verified when its owner and every module also involved have a
+testbench, and partly verified while one of them has none. The interpretations of the standards are listed in
+section 6 of the architecture.
 
 ## 1. MIL-STD-1553B
 
 | Clause | Title | Owner | Requirements | Test cases | Status |
 | --- | --- | --- | --- | --- | --- |
 | 4.1 | Test and operating requirements | Out of scope (target qualification) | - | - | Out of scope |
-| 4.2 | Data bus operation | RT-1 | - | - | Planned (phase a) |
+| 4.2 | Data bus operation | RT-1 | CD-BS-01, CD-EN-10 | TC-CD-01, TC-CD-02, TC-CD-15 | Partly verified; planned (phase a) |
 | 4.3.1 | Data form | RT-2 | - | - | Planned (phase a) |
-| 4.3.2 | Bit priority | CD-2 | - | - | Planned (phase a) |
-| 4.3.3.1 | Modulation | CD-2 | - | - | Planned (phase a) |
-| 4.3.3.2 | Data code | CD-2 | - | - | Planned (phase a) |
-| 4.3.3.3 | Transmission bit rate | CD-2 | - | - | Planned (phase a) |
-| 4.3.3.4 | Word size | CD-2 | - | - | Planned (phase a) |
-| 4.3.3.5 | Word formats | CD-2 | - | - | Planned (phase a) |
-| 4.3.3.5.1 | Command word | RT-1 | - | - | Planned (phase a) |
-| 4.3.3.5.1.1 | Sync | CD-2 | - | - | Planned (phase a) |
+| 4.3.2 | Bit priority | CD-2 | CD-DE-05, CD-EN-03 | TC-CD-02, TC-CD-06 | Verified |
+| 4.3.3.1 | Modulation | CD-2 | CD-EN-01, CD-IF-01 | TC-CD-01, TC-CD-02 | Verified |
+| 4.3.3.2 | Data code | CD-2 | CD-DE-05, CD-EN-01 | TC-CD-02, TC-CD-06 | Verified |
+| 4.3.3.3 | Transmission bit rate | CD-2 | CD-CF-01, CD-DE-03, CD-EN-02 | TC-CD-02, TC-CD-08, synth_check | Verified |
+| 4.3.3.4 | Word size | CD-2 | CD-EN-03 | TC-CD-02 | Verified |
+| 4.3.3.5 | Word formats | CD-2 | CD-BS-02, CD-BS-03, CD-DE-04, CD-DE-05, CD-EN-03, CD-EN-04, CD-IF-02 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-14, TC-CD-15, TC-CD-16, TC-CD-19 | Partly verified; planned (phase a) |
+| 4.3.3.5.1 | Command word | RT-1 | CD-BS-02, CD-BS-03, CD-DE-04, CD-EN-03, CD-EN-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-14, TC-CD-15, TC-CD-16, TC-CD-19 | Partly verified; planned (phase a) |
+| 4.3.3.5.1.1 | Sync | CD-2 | CD-DE-04, CD-EN-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-19 | Verified |
 | 4.3.3.5.1.2 | Remote terminal address | RT-1 | - | - | Planned (phase a) |
 | 4.3.3.5.1.3 | Transmit/receive | RT-1 | - | - | Planned (phase a) |
 | 4.3.3.5.1.4 | Subaddress/mode | RT-1 | - | - | Planned (phase a) |
 | 4.3.3.5.1.5 | Data word count/mode code | RT-1 | - | - | Planned (phase a) |
-| 4.3.3.5.1.6 | Parity | CD-2 | - | - | Planned (phase a) |
-| 4.3.3.5.1.7 | Optional mode control | RT-3 | - | - | Planned (phase a) |
+| 4.3.3.5.1.6 | Parity | CD-2 | CD-EN-03 | TC-CD-02 | Verified |
+| 4.3.3.5.1.7 | Optional mode control | RT-3 | CD-BS-02, CD-BS-03 | TC-CD-14, TC-CD-15, TC-CD-16 | Partly verified; planned (phase a) |
 | 4.3.3.5.1.7.1 | Dynamic bus control | RT-3 (I7) | - | - | Planned (phase a) |
 | 4.3.3.5.1.7.2 | Synchronize (without data word) | RT-3 | - | - | Planned (phase a) |
 | 4.3.3.5.1.7.3 | Transmit status word | RT-3 | - | - | Planned (phase a) |
 | 4.3.3.5.1.7.4 | Initiate self test | RT-3 (I6) | - | - | Planned (phase a) |
-| 4.3.3.5.1.7.5 | Transmitter shutdown | RT-3 | - | - | Planned (phase a) |
-| 4.3.3.5.1.7.6 | Override transmitter shutdown | RT-3 | - | - | Planned (phase a) |
+| 4.3.3.5.1.7.5 | Transmitter shutdown | RT-3 | CD-BS-02, CD-BS-03 | TC-CD-14, TC-CD-15, TC-CD-16 | Partly verified; planned (phase a) |
+| 4.3.3.5.1.7.6 | Override transmitter shutdown | RT-3 | CD-BS-02, CD-BS-03 | TC-CD-14, TC-CD-15, TC-CD-16 | Partly verified; planned (phase a) |
 | 4.3.3.5.1.7.7 | Inhibit terminal flag bit | RT-3 | - | - | Planned (phase a) |
 | 4.3.3.5.1.7.8 | Override inhibit terminal flag bit | RT-3 | - | - | Planned (phase a) |
 | 4.3.3.5.1.7.9 | Reset remote terminal | RT-3 (I4) | - | - | Planned (phase a) |
@@ -44,15 +46,15 @@ architecture. The interpretations of the standards are listed in section 6 of th
 | 4.3.3.5.1.7.12 | Synchronize (with data word) | RT-3 | - | - | Planned (phase a) |
 | 4.3.3.5.1.7.13 | Transmit last command word | RT-3 | - | - | Planned (phase a) |
 | 4.3.3.5.1.7.14 | Transmit built-in-test word | RT-3 | - | - | Planned (phase a) |
-| 4.3.3.5.1.7.15 | Selected transmitter shutdown | RT-3 (I5) | - | - | Planned (phase a) |
-| 4.3.3.5.1.7.16 | Override selected transmitter shutdown | RT-3 (I5) | - | - | Planned (phase a) |
+| 4.3.3.5.1.7.15 | Selected transmitter shutdown | RT-3 (I5) | CD-BS-02 | TC-CD-14, TC-CD-15, TC-CD-16 | Partly verified; planned (phase a) |
+| 4.3.3.5.1.7.16 | Override selected transmitter shutdown | RT-3 (I5) | CD-BS-02 | TC-CD-14, TC-CD-15, TC-CD-16 | Partly verified; planned (phase a) |
 | 4.3.3.5.1.7.17 | Reserved mode codes (10110 to 11111) | RT-3 (I8) | - | - | Planned (phase a) |
-| 4.3.3.5.2 | Data word | CD-2 | - | - | Planned (phase a) |
-| 4.3.3.5.2.1 | Sync | CD-2 | - | - | Planned (phase a) |
-| 4.3.3.5.2.2 | Data | CD-2 | - | - | Planned (phase a) |
-| 4.3.3.5.2.3 | Parity | CD-2 | - | - | Planned (phase a) |
-| 4.3.3.5.3 | Status word | RT-2 | - | - | Planned (phase a) |
-| 4.3.3.5.3.1 | Sync | RT-2 | - | - | Planned (phase a) |
+| 4.3.3.5.2 | Data word | CD-2 | CD-DE-04, CD-DE-05, CD-EN-03, CD-EN-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-19 | Verified |
+| 4.3.3.5.2.1 | Sync | CD-2 | CD-DE-04, CD-EN-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-19 | Verified |
+| 4.3.3.5.2.2 | Data | CD-2 | CD-DE-05, CD-EN-03 | TC-CD-02, TC-CD-06 | Verified |
+| 4.3.3.5.2.3 | Parity | CD-2 | CD-EN-03 | TC-CD-02 | Verified |
+| 4.3.3.5.3 | Status word | RT-2 | CD-EN-03, CD-EN-04 | TC-CD-02 | Partly verified; planned (phase a) |
+| 4.3.3.5.3.1 | Sync | RT-2 | CD-EN-04 | TC-CD-02 | Partly verified; planned (phase a) |
 | 4.3.3.5.3.2 | RT address | RT-2 | - | - | Planned (phase a) |
 | 4.3.3.5.3.3 | Message error bit | RT-2 | - | - | Planned (phase a) |
 | 4.3.3.5.3.4 | Instrumentation bit | RT-2 | - | - | Planned (phase a) |
@@ -63,9 +65,9 @@ architecture. The interpretations of the standards are listed in section 6 of th
 | 4.3.3.5.3.9 | Subsystem flag bit | RT-2 | - | - | Planned (phase a) |
 | 4.3.3.5.3.10 | Dynamic bus control acceptance bit | RT-2 (I7) | - | - | Planned (phase a) |
 | 4.3.3.5.3.11 | Terminal flag bit | RT-2 | - | - | Planned (phase a) |
-| 4.3.3.5.3.12 | Parity bit | RT-2 | - | - | Planned (phase a) |
+| 4.3.3.5.3.12 | Parity bit | RT-2 | CD-EN-03 | TC-CD-02 | Partly verified; planned (phase a) |
 | 4.3.3.5.4 | Status word reset | RT-2 (I10) | - | - | Planned (phase a) |
-| 4.3.3.6 | Message formats | RT-1 | - | - | Planned (phase a) |
+| 4.3.3.6 | Message formats | RT-1 | CD-DE-09, CD-EN-05 | TC-CD-03, TC-CD-12 | Partly verified; planned (phase a) |
 | 4.3.3.6.1 | Bus controller to remote terminal transfers | RT-1 | - | - | Planned (phase a) |
 | 4.3.3.6.2 | Remote terminal to bus controller transfers | RT-1 | - | - | Planned (phase a) |
 | 4.3.3.6.3 | Remote terminal to remote terminal transfers | RT-1 (I1) | - | - | Planned (phase a) |
@@ -77,12 +79,12 @@ architecture. The interpretations of the standards are listed in section 6 of th
 | 4.3.3.6.7.2 | Remote terminal to remote terminal(s) transfers (broadcast) | RT-1 | - | - | Planned (phase a) |
 | 4.3.3.6.7.3 | Mode command without data word (broadcast) | RT-1 | - | - | Planned (phase a) |
 | 4.3.3.6.7.4 | Mode command with data word (broadcast) | RT-1 | - | - | Planned (phase a) |
-| 4.3.3.7 | Intermessage gap | BC-2 | - | - | Planned (phase b) |
-| 4.3.3.8 | Response time | RT-1 | - | - | Planned (phase a) |
-| 4.3.3.9 | Minimum no-response time-out | RT-1 | - | - | Planned (phase a) |
-| 4.4.1.1 | Word validation | CD-3 | - | - | Planned (phase a) |
-| 4.4.1.2 | Transmission continuity | CD-3 | - | - | Planned (phase a) |
-| 4.4.1.3 | Terminal fail-safe | CD-4 | - | - | Planned (phase a) |
+| 4.3.3.7 | Intermessage gap | BC-2 | CD-DE-09, CD-DE-10 | TC-CD-12, TC-CD-15, TC-CD-17 | Partly verified; planned (phase b) |
+| 4.3.3.8 | Response time | RT-1 | CD-DE-08, CD-DE-10, CD-EN-06 | TC-CD-03, TC-CD-04, TC-CD-07, TC-CD-15, TC-CD-17 | Partly verified; planned (phase a) |
+| 4.3.3.9 | Minimum no-response time-out | RT-1 | CD-DE-08 | TC-CD-07 | Partly verified; planned (phase a) |
+| 4.4.1.1 | Word validation | CD-3 | CD-DE-06, CD-DE-07, CD-DE-11, CD-IF-04 | TC-CD-06, TC-CD-10, TC-CD-11, TC-CD-12, TC-CD-13, TC-CD-19 | Verified |
+| 4.4.1.2 | Transmission continuity | CD-3 | CD-DE-07, CD-DE-09 | TC-CD-10, TC-CD-12, TC-CD-19 | Partly verified; planned (phase a) |
+| 4.4.1.3 | Terminal fail-safe | CD-4 | CD-BS-02, CD-FS-01, CD-FS-02, CD-FS-03 | TC-CD-14, TC-CD-15, TC-CD-16 | Verified |
 | 4.4.2 | Bus controller operation | BC-2 | - | - | Planned (phase b) |
 | 4.4.3.1 | Operation | RT-1 | - | - | Planned (phase a) |
 | 4.4.3.2 | Superseding valid commands | RT-1 | - | - | Planned (phase a) |
@@ -92,15 +94,15 @@ architecture. The interpretations of the standards are listed in section 6 of th
 | 4.4.3.6 | Invalid data reception | RT-1 | - | - | Planned (phase a) |
 | 4.4.4 | Bus monitor operation | BM-1 | - | - | Planned (phase c) |
 | 4.5.1 | Data bus characteristics | Out of scope (harness) | - | - | Out of scope |
-| 4.5.2 | Terminal characteristics | Out of scope (transceiver), except the clauses below | - | - | Out of scope |
-| 4.5.2.1.1.2, 4.5.2.2.1.2 | Output waveform | CD-2 (timing of the transitions) | - | - | Planned (phase a) |
-| 4.5.2.1.2.1, 4.5.2.2.2.1 | Input waveform compatibility | CD-3 (zero-crossing deviation) | - | - | Planned (phase a) |
-| 4.5.2.1.2.4, 4.5.2.2.2.4 | Noise rejection | CD-3 (word validation) | - | - | Planned (phase a) |
+| 4.5.2 | Terminal characteristics | Out of scope (transceiver), except the clauses below | CD-DE-02, CD-DE-03, CD-EN-09 | TC-CD-02, TC-CD-08, TC-CD-09 | Out of scope |
+| 4.5.2.1.1.2, 4.5.2.2.1.2 | Output waveform | CD-2 (timing of the transitions) | CD-EN-09 | TC-CD-02 | Verified |
+| 4.5.2.1.2.1, 4.5.2.2.2.1 | Input waveform compatibility | CD-3 (zero-crossing deviation) | CD-DE-03 | TC-CD-08 | Verified |
+| 4.5.2.1.2.4, 4.5.2.2.2.4 | Noise rejection | CD-3 (word validation) | CD-DE-02 | TC-CD-09 | Interface verified; target hardware |
 | 4.6.1 | Electrical isolation | Out of scope (transceiver and board) | - | - | Out of scope |
 | 4.6.2 | Single event failures | Out of scope (bus routing) | - | - | Out of scope |
-| 4.6.3 | Dual standby redundant data bus | CD-6 | - | - | Planned (phase a) |
-| 4.6.3.1 | Data bus activity | CD-6 | - | - | Planned (phase a) |
-| 4.6.3.2 | Superseding valid commands | RT-1 | - | - | Planned (phase a) |
+| 4.6.3 | Dual standby redundant data bus | CD-6 | CD-BS-01, CD-DE-12, CD-EN-08, CD-EN-10, CD-IF-01 | TC-CD-01, TC-CD-02, TC-CD-05, TC-CD-13, TC-CD-14, TC-CD-15 | Partly verified; planned (phase a) |
+| 4.6.3.1 | Data bus activity | CD-6 | CD-BS-01, CD-EN-10 | TC-CD-01, TC-CD-02, TC-CD-15 | Verified |
+| 4.6.3.2 | Superseding valid commands | RT-1 | CD-DE-12, CD-EN-08 | TC-CD-05, TC-CD-13, TC-CD-14 | Partly verified; planned (phase a) |
 | 30.1, 30.2 | Option selection, application | Not a requirement on a terminal (they select the options of 30.3 to 30.10) | - | - | Out of scope |
 | 30.3 | Unique address | RT-5 (I12) | - | - | Planned (phase a) |
 | 30.4.1 | Subaddress/mode | RT-1 | - | - | Planned (phase a) |
@@ -123,11 +125,11 @@ architecture. The interpretations of the standards are listed in section 6 of th
 | --- | --- | --- | --- | --- | --- |
 | 5.2a | Applicability matrix of the physical layer | User guide (conformance) | - | - | User guide |
 | 5.3a to d | Data bus characteristics | Out of scope (harness) | - | - | Out of scope |
-| 5.3e, f | Redundant or non-redundant data bus | CD-6 | - | - | Planned (phase a) |
+| 5.3e, f | Redundant or non-redundant data bus | CD-6 | CD-BS-04 | TC-CD-01, TC-CD-14 | Verified |
 | 5.4 | Terminal characteristics | Out of scope (transceiver and board) | - | - | Out of scope |
 | 5.5.1, 5.5.3 | Connectors, pin allocation | Out of scope (board) | - | - | Out of scope |
 | 5.5.2 | Pin allocation for 15-pin connectors: address straps and parity | RT-5 | - | - | Planned (phase a) |
-| 5.6a | Transmission method | CD-2 | - | - | Planned (phase a) |
+| 5.6a | Transmission method | CD-2 | CD-EN-02, CD-IF-01 | TC-CD-01, TC-CD-02 | Verified |
 | 6.1a | Applicability matrix of the data link layer | User guide (conformance) | - | - | User guide |
 | 6.2.1.1a | Data word formats | RT-2 | - | - | Planned (phase a) |
 | 6.2.1.2.1a | Mode commands on subaddress 31 | BC-2 | - | - | Planned (phase b) |
@@ -173,7 +175,8 @@ architecture. The interpretations of the standards are listed in section 6 of th
 | 8.7.4c | Data wrap-around, BC | BC-2 | - | - | Planned (phase b) |
 | 9.1a, 9.2a, 9.3a, b | Test and verification of the data bus system | Out of scope (project); the verification of the core follows section 9 | - | - | Out of scope |
 
-Clauses: out of scope 12; planned 140; user guide 2.
+Clauses: interface verified; target hardware 1; out of scope 12; partly verified 18; planned 103; user guide 2; verified
+18.
 
 ## 3. Requirements
 
@@ -181,5 +184,6 @@ Requirements of the module specifications and the test cases that verify them.
 
 | Module | Requirements | Verified by a test case | Without a test case |
 | --- | --- | --- | --- |
+| `o1553_codec` | 38 | 38 | - |
 
-Requirements: 0; of tested modules without a test case: 0; test cases of the plans not run by a testbench: 0.
+Requirements: 38; of tested modules without a test case: 0; test cases of the plans not run by a testbench: 0.

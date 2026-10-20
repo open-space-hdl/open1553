@@ -359,6 +359,10 @@ The transceiver connects to the core with logic levels:
 | --- | --- | --- | --- | --- | --- |
 | BM-1 | Word monitor | Records every word of both buses (bus, sync type, data, validation result, gap or response time, time tag) into a ring in the buffer memory, filters by RT address and subaddress, reconstructs messages from their context; runs alone or beside the RT, which then answers only its own address | none | \[MIL\] 4.4.4; \[ECSS\] 6.3 (BM) | c |
 
+The decoders of phase a report no line activity in which they recognise no sync half (`o1553_codec` interpretation
+of MIL 4.4.1.1a). The bus monitor may need a raw activity indication from them (activity without a word, its
+duration) to record such disturbances; phase c adds it to the codec if so.
+
 ### 7.6 Data block transfer (phase d)
 
 | ID | Block | Responsibility | Open Logic | Clauses | Phase |
