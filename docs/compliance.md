@@ -185,7 +185,7 @@ Requirements of the module specifications and the test cases that verify them.
 
 | Module | Requirements | Verified by a test case | Without a test case |
 | --- | --- | --- | --- |
-| `o1553_codec` | 38 | 38 | - |
+| `o1553_codec` | 39 | 39 | - |
 | `o1553_rt` | 86 | 86 | in specification |
 
-Requirements: 124; of tested modules without a test case: 0; test cases of the plans not run by a testbench: 0.
+Requirements: 125; of tested modules without a test case: 0; test cases of the plans not run by a testbench: 0.

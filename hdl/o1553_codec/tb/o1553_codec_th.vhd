@@ -92,6 +92,7 @@ begin
             Rx_Contig     => TbRxContig,
             Rx_Gap        => TbRxGap,
             Rx_Own        => TbRxOwn,
+            Rx_Active     => TbRxActive,
             Sd_Set        => TbSdSet,
             Sd_Clr        => TbSdClr,
             Fs_Clr        => TbFsClr,
@@ -114,7 +115,8 @@ begin
     -- Event log: an output seen at a rising edge was set at the edge before
     p_log : process (TbClk) is
         variable Ev_v       : RxEv_t;
-        variable PrevBusy_v : std_logic := '0';
+        variable PrevBusy_v : std_logic                    := '0';
+        variable PrevAct_v  : std_logic_vector(1 downto 0) := "00";
     begin
         if rising_edge(TbClk) and TbRst = '0' then
             if TbTxBusy /= PrevBusy_v then
@@ -122,6 +124,9 @@ begin
             end if;
 
             for b in 0 to 1 loop
+                if TbRxActive(b) /= PrevAct_v(b) then
+                    TbEv_v.actPush(b, now - Period_c);
+                end if;
                 if TbRxValid(b) = '1' then
                     Ev_v.T      := now - Period_c;
                     Ev_v.Sync   := TbRxSync(b);
@@ -146,6 +151,7 @@ begin
         end if;
         if rising_edge(TbClk) then
             PrevBusy_v := TbTxBusy;
+            PrevAct_v  := TbRxActive;
         end if;
     end process;
 
