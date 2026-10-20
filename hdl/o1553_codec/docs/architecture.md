@@ -216,7 +216,6 @@ of activity (at most 0.72 us), so they still do not start a sync.
 | `Bits_s` | Idle | Bit count error (too few bits) | `Hunt_s` |
 | `Check_s` | Crossing after Q2 from the reference, or a second Q1 after a Q1 | Bit count error (a bit follows the parity bit) | `Hunt_s` |
 | `Check_s` | Crossing after a sync half (the classes of `Hunt_s`) before the check timer ends | Word event: valid, or parity error; the crossing is the mid-sync crossing of the next word | `SyncEnd_s` |
-| `Check_s` | First crossing after an idle line, not after a sync half | None: it is no bit of this word | `Check_s` |
 | `Check_s` | Check timer at 3`H` + `F` cycles after the reference crossing | Word event: valid, or parity error when the parity is even | `Hunt_s` |
 | others | in every cycle, also without a crossing | Recovery (section 10) | `Hunt_s` |
 

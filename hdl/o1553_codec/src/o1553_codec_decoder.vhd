@@ -362,10 +362,7 @@ begin
                     end if;
 
                 when Check_s =>
-                    if r.FirstX = '1' then
-                        -- First crossing after an idle line: no bit of this word
-                        null;
-                    elsif r.CheckB1 = '0' then
+                    if r.CheckB1 = '0' then
                         if Cls_v = Q1 then
                             v.CheckB1 := '1';
                         elsif Cls_v = Q2 then
