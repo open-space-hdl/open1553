@@ -35,91 +35,95 @@ entity o1553_rt_seq is
         MemLatency_g : positive range 1 to 8 := 3
     );
     port (
-        Clk             : in    std_logic;
-        Rst             : in    std_logic;
+        Clk              : in    std_logic;
+        Rst              : in    std_logic;
         -- Word events and line activity of both buses
-        Rx_Valid        : in    std_logic_vector(1 downto 0);
-        Rx_Sync         : in    std_logic_vector(1 downto 0);
-        Rx_Data         : in    std_logic_vector(31 downto 0);
-        Rx_Error        : in    std_logic_vector(5 downto 0);
-        Rx_Contig       : in    std_logic_vector(1 downto 0);
-        Rx_Gap          : in    std_logic_vector(31 downto 0);
-        Rx_Own          : in    std_logic_vector(1 downto 0);
-        Rx_Active       : in    std_logic_vector(1 downto 0);
+        Rx_Valid         : in    std_logic_vector(1 downto 0);
+        Rx_Sync          : in    std_logic_vector(1 downto 0);
+        Rx_Data          : in    std_logic_vector(31 downto 0);
+        Rx_Error         : in    std_logic_vector(5 downto 0);
+        Rx_Contig        : in    std_logic_vector(1 downto 0);
+        Rx_Gap           : in    std_logic_vector(31 downto 0);
+        Rx_Own           : in    std_logic_vector(1 downto 0);
+        Rx_Active        : in    std_logic_vector(1 downto 0);
         -- Transmit stream
-        Tx_Valid        : out   std_logic;
-        Tx_Ready        : in    std_logic;
-        Tx_Sync         : out   std_logic;
-        Tx_Data         : out   std_logic_vector(15 downto 0);
-        Tx_Last         : out   std_logic;
-        Tx_Bus          : out   std_logic;
-        Tx_Abort        : out   std_logic;
-        Tx_Done         : in    std_logic;
-        Tx_Result       : in    std_logic_vector(1 downto 0);
-        Fs_Clr          : out   std_logic_vector(1 downto 0);
+        Tx_Valid         : out   std_logic;
+        Tx_Ready         : in    std_logic;
+        Tx_Sync          : out   std_logic;
+        Tx_Data          : out   std_logic_vector(15 downto 0);
+        Tx_Last          : out   std_logic;
+        Tx_Bus           : out   std_logic;
+        Tx_Abort         : out   std_logic;
+        Tx_Done          : in    std_logic;
+        Tx_Result        : in    std_logic_vector(1 downto 0);
+        Tx_Suppressed    : in    std_logic;
+        Fs_Clr           : out   std_logic_vector(1 downto 0);
         -- Address, configuration, time
-        Addr            : in    std_logic_vector(4 downto 0);
-        AddrValid       : in    std_logic;
-        Cfg_RtEn        : in    std_logic;
-        Cfg_BcstEn      : in    std_logic;
-        Cfg_LogErrors   : in    std_logic;
-        Cfg_RespTime    : in    std_logic_vector(15 downto 0);
-        Cfg_Busy        : in    std_logic;
-        Cfg_Vector      : in    std_logic_vector(15 downto 0);
-        Cfg_HealthEn    : in    std_logic;
-        Mem_InitDone    : in    std_logic;
-        Time_Tag        : in    std_logic_vector(31 downto 0);
+        Addr             : in    std_logic_vector(4 downto 0);
+        AddrValid        : in    std_logic;
+        Cfg_RtEn         : in    std_logic;
+        Cfg_BcstEn       : in    std_logic;
+        Cfg_LogErrors    : in    std_logic;
+        Cfg_RespTime     : in    std_logic_vector(15 downto 0);
+        Cfg_Busy         : in    std_logic;
+        Cfg_Vector       : in    std_logic_vector(15 downto 0);
+        Cfg_HealthEn     : in    std_logic;
+        Mem_InitDone     : in    std_logic;
+        Time_Tag         : in    std_logic_vector(31 downto 0);
         -- Status registers
-        StatusWord      : in    std_logic_vector(15 downto 0);
-        LastCmd         : in    std_logic_vector(15 downto 0);
-        BitWord         : in    std_logic_vector(15 downto 0);
-        Cmd_Valid       : out   std_logic;
-        Cmd_Word        : out   std_logic_vector(15 downto 0);
-        Cmd_KeepStatus  : out   std_logic;
-        Cmd_KeepLast    : out   std_logic;
-        Msg_SetMe       : out   std_logic;
-        Msg_SetBcr      : out   std_logic;
-        BitMem          : out   std_logic;
-        BitTx           : out   std_logic;
+        StatusWord       : in    std_logic_vector(15 downto 0);
+        LastCmd          : in    std_logic_vector(15 downto 0);
+        BitWord          : in    std_logic_vector(15 downto 0);
+        Cmd_Valid        : out   std_logic;
+        Cmd_Word         : out   std_logic_vector(15 downto 0);
+        Cmd_KeepStatus   : out   std_logic;
+        Cmd_KeepLast     : out   std_logic;
+        Msg_SetMe        : out   std_logic;
+        Msg_SetBcr       : out   std_logic;
+        BitMem           : out   std_logic;
+        BitTx            : out   std_logic;
         -- Mode code handler and ECSS services
-        Exec            : out   std_logic;
-        Exec_Mc         : out   std_logic_vector(4 downto 0);
-        Exec_Data       : out   std_logic_vector(15 downto 0);
-        Exec_Bus        : out   std_logic;
-        HealthClr       : out   std_logic;
-        HealthMask      : out   std_logic_vector(15 downto 0);
+        Exec             : out   std_logic;
+        Exec_Mc          : out   std_logic_vector(4 downto 0);
+        Exec_Data        : out   std_logic_vector(15 downto 0);
+        Exec_Bus         : out   std_logic;
+        HealthClr        : out   std_logic;
+        HealthMask       : out   std_logic_vector(15 downto 0);
         -- Jobs of the buffer access
-        Lk_Start        : out   std_logic;
-        Lk_Tr           : out   std_logic;
-        Lk_Sa           : out   std_logic_vector(4 downto 0);
-        Lk_Wc           : out   std_logic_vector(4 downto 0);
-        Lk_Bcst         : out   std_logic;
-        Lk_Done         : in    std_logic;
-        Lk_Legal        : in    std_logic;
-        Lk_Ded          : in    std_logic;
-        Lk_Ctrl         : in    std_logic_vector(15 downto 0);
-        Dw_Start        : out   std_logic;
-        Dw_Write        : out   std_logic;
-        Dw_K            : out   std_logic_vector(4 downto 0);
-        Dw_Data         : out   std_logic_vector(15 downto 0);
-        Dw_Done         : in    std_logic;
-        Dw_RdData       : in    std_logic_vector(15 downto 0);
-        Dw_Ded          : in    std_logic;
-        Dw_Buf          : in    std_logic;
-        Pb_Start        : out   std_logic;
-        Pb_Tr           : out   std_logic;
-        Pb_Sa           : out   std_logic_vector(4 downto 0);
-        Pb_Buf          : out   std_logic;
-        Pb_Words        : out   std_logic_vector(5 downto 0);
-        Pb_Bcst         : out   std_logic;
-        Rc_Start        : out   std_logic;
-        Rc_Data         : out   std_logic_vector(16 * RecordWords_c - 1 downto 0);
-        Rc_Irq          : out   std_logic;
+        Lk_Start         : out   std_logic;
+        Lk_Tr            : out   std_logic;
+        Lk_Sa            : out   std_logic_vector(4 downto 0);
+        Lk_Wc            : out   std_logic_vector(4 downto 0);
+        Lk_Bcst          : out   std_logic;
+        Lk_Done          : in    std_logic;
+        Lk_Legal         : in    std_logic;
+        Lk_Ded           : in    std_logic;
+        Lk_Ctrl          : in    std_logic_vector(15 downto 0);
+        Dw_Start         : out   std_logic;
+        Dw_Write         : out   std_logic;
+        Dw_K             : out   std_logic_vector(4 downto 0);
+        Dw_Data          : out   std_logic_vector(15 downto 0);
+        Dw_Done          : in    std_logic;
+        Dw_RdData        : in    std_logic_vector(15 downto 0);
+        Dw_Ded           : in    std_logic;
+        Dw_Buf           : in    std_logic;
+        Pb_Start         : out   std_logic;
+        Pb_Tr            : out   std_logic;
+        Pb_Sa            : out   std_logic_vector(4 downto 0);
+        Pb_Buf           : out   std_logic;
+        Pb_Words         : out   std_logic_vector(5 downto 0);
+        Pb_Bcst          : out   std_logic;
+        Pb_Fail          : in    std_logic;
+        Rc_Start         : out   std_logic;
+        Rc_Cond          : out   std_logic;
+        Rc_Data          : out   std_logic_vector(16 * RecordWords_c - 1 downto 0);
+        Rc_Irq           : out   std_logic;
         -- State
-        Stat_TxInUse    : out   std_logic;
-        Stat_TxInUseSa  : out   std_logic_vector(4 downto 0);
-        Stat_TxInUseBuf : out   std_logic;
-        Stat_MsgActive  : out   std_logic
+        Stat_TxInUse     : out   std_logic;
+        Stat_TxInUseSa   : out   std_logic_vector(4 downto 0);
+        Stat_TxInUseBuf  : out   std_logic;
+        Stat_TxInUsePend : out   std_logic;
+        Stat_MsgActive   : out   std_logic
     );
 end entity;
 
@@ -144,12 +148,11 @@ architecture rtl of o1553_rt_seq is
     constant RtRtTo_c    : positive := 152 * H_c;
     -- Silent cycles after mode code 8
     constant ResetLen_c  : positive := 8;
-    -- Distance of the events of two contiguous words: 40H, +/- 0.8H (the tolerance of CD-DE-09) and the jitter of
-    -- the two events
-    constant SeqMin_c    : natural := 40 * H_c - (8 * H_c + 9) / 10 - 2;
-    constant SeqMax_c    : natural := 40 * H_c + (8 * H_c + 9) / 10 + 2;
+    -- Idle line that ends the skip mark: 1.0 us, longer than the 1.2H + F - 1 cycles from the fall of Rx_Active to the
+    -- event of the last word before the idle line (architecture section 5.2)
+    constant IdleClr_c   : positive := 2 * H_c;
 
-    type NowArr_t is array (0 to 1) of unsigned(15 downto 0);
+    type IdleArr_t is array (0 to 1) of natural range 0 to IdleClr_c;
 
     type State_t is (Idle_s, Lookup_s, RxCmd_s, RxStatus_s, RxData_s, Respond_s, TxWords_s, Reset_s);
 
@@ -191,9 +194,11 @@ architecture rtl of o1553_rt_seq is
         TxBuffered : boolean;
         TxBufData  : std_logic_vector(15 downto 0);
         TxDed      : boolean;
-        -- Skip contiguous command candidates after a message error, per bus (RT-DV-06); cycle of the last word event
+        -- Skip command candidates after a message error until the line has been idle, per bus (RT-DV-06)
         Skip       : std_logic_vector(1 downto 0);
-        LastEv     : NowArr_t;
+        IdleCnt    : IdleArr_t;
+        -- The line has been idle for 1.0 us since the last word event of the bus
+        IdleSeen   : std_logic_vector(1 downto 0);
         -- Outputs
         TxVal      : std_logic;
         TxSync     : std_logic;
@@ -211,6 +216,7 @@ architecture rtl of o1553_rt_seq is
         Exec       : std_logic;
         ExecMc     : std_logic_vector(4 downto 0);
         ExecData   : std_logic_vector(15 downto 0);
+        ExecBus    : std_logic;
         HealthClr  : std_logic;
         LkStart    : std_logic;
         DwStart    : std_logic;
@@ -221,12 +227,17 @@ architecture rtl of o1553_rt_seq is
         PbTr       : std_logic;
         PbBuf      : std_logic;
         PbWords    : natural range 1 to 32;
+        PbSa       : std_logic_vector(4 downto 0);
+        PbBcst     : std_logic;
+        PbMine     : std_logic;
         RcStart    : std_logic;
+        RcCond     : std_logic;
         RcData     : std_logic_vector(16 * RecordWords_c - 1 downto 0);
         RcIrq      : std_logic;
         InUse      : std_logic;
         InUseSa    : std_logic_vector(4 downto 0);
         InUseBuf   : std_logic;
+        InUsePend  : std_logic;
     end record;
 
     signal r, r_next : TwoProcess_r;
@@ -255,8 +266,6 @@ begin
         variable Info_v     : std_logic_vector(15 downto 0);
         variable Log_v      : boolean;
         variable Words_v    : natural range 0 to 32;
-        variable Dist_v     : unsigned(15 downto 0);
-        variable Seq_v      : boolean;
 
         -- End of the message: record, message error, skip mark, transmission aborted when still running
         procedure endMessage (
@@ -264,10 +273,17 @@ begin
             msgEr : boolean) is
         begin
             Sw_v := StatusWord;
+            -- The message error bit of an illegal command or a lookup double error may not have reached RT-2 yet
+            if msgEr or r.Illegal or r.Ded then
+                Sw_v(10) := '1';
+            end if;
+            -- The skip mark only while the word sequence of the message goes on: not after an idle line since its last
+            -- word (an error found by a timer)
             if msgEr then
-                v.SetMe     := '1';
-                Sw_v(10)    := '1';
-                v.Skip(B_v) := '1';
+                v.SetMe := '1';
+                if v.IdleSeen(B_v) = '0' then
+                    v.Skip(B_v) := '1';
+                end if;
             end if;
             if r.State = TxWords_s and err /= RtErrNone_c and err /= RtErrMemory_c and err /= RtErrTransmit_c then
                 v.TxAbort := '1';
@@ -283,7 +299,7 @@ begin
             Info_v(3 downto 0)  := err;
             Info_v(4)           := r.MsgBus;
             Info_v(5)           := r.Bcst;
-            Info_v(6)           := r.StatusSent;
+            Info_v(6)           := r.StatusSent and not (Tx_Done and Tx_Suppressed);
             Info_v(8)           := Dw_Buf;
             Info_v(14 downto 9) := std_logic_vector(to_unsigned(Words_v, 6));
             if r.RtRt then
@@ -292,15 +308,22 @@ begin
             if (r.DecDone and r.IrqEn = '1') or err /= RtErrNone_c then
                 Info_v(15) := '1';
             end if;
-            if Log_v then
+            -- A message that is published gets a record also when its publication fails and Cfg_LogErrors is set;
+            -- the buffer access writes that record only then (RT-EV-01)
+            v.RcCond := '0';
+            if not Log_v and v.PbStart = '1' and Cfg_LogErrors = '1' then
+                v.RcCond := '1';
+            end if;
+            if Log_v or v.RcCond = '1' then
                 v.RcStart := '1';
                 v.RcIrq   := Info_v(15);
                 v.RcData  := x"0000" & r.TimeTag(31 downto 16) & r.TimeTag(15 downto 0) & r.Cmd2 & r.MdData & Info_v &
                              Sw_v & r.Cmd;
             end if;
-            v.InUse := '0';
-            v.State := Idle_s;
-            Ended_v := true;
+            v.InUse     := '0';
+            v.InUsePend := '0';
+            v.State     := Idle_s;
+            Ended_v     := true;
         end procedure;
 
         variable New_v  : boolean;
@@ -362,25 +385,23 @@ begin
                 end if;
             end if;
             Word_v := Rx_Data(16 * b + 15 downto 16 * b);
-            -- Contiguous to the word before it on the bus, valid or not: event 20.0 us +/- 0.4 us after its event
-            -- (architecture section 5.2)
-            Dist_v := r.Now - r.LastEv(b);
-            Seq_v  := Dist_v >= SeqMin_c and Dist_v <= SeqMax_c;
             -- Valid command (RT-CV-01): own address or broadcast, RT enabled, address valid, memory ready; not a
-            -- word contiguous to a corrupted message (RT-DV-06)
+            -- word of the corrupted word sequence on its bus (RT-DV-06)
             if Cand_v(b) = '1' and (cmdAddr(Word_v) = Addr or (cmdAddr(Word_v) = "11111" and Cfg_BcstEn = '1')) and
-               Cfg_RtEn = '1' and AddrValid = '1' and Mem_InitDone = '1' and not (r.Skip(b) = '1' and Seq_v) then
+               Cfg_RtEn = '1' and AddrValid = '1' and Mem_InitDone = '1' and r.Skip(b) = '0' then
                 ValidC_v(b) := '1';
             end if;
-            -- The skip mark lasts while the words follow contiguously; it ends at a word that does not, or when no
-            -- word comes in time
+            -- The skip mark lasts until the line has been idle for 1.0 us (architecture section 5.2)
+            if Rx_Active(b) = '1' then
+                v.IdleCnt(b) := 0;
+            elsif r.IdleCnt(b) < IdleClr_c then
+                v.IdleCnt(b) := r.IdleCnt(b) + 1;
+            else
+                v.Skip(b)     := '0';
+                v.IdleSeen(b) := '1';
+            end if;
             if Rx_Valid(b) = '1' then
-                v.LastEv(b) := r.Now;
-                if not Seq_v then
-                    v.Skip(b) := '0';
-                end if;
-            elsif Dist_v > SeqMax_c then
-                v.Skip(b) := '0';
+                v.IdleSeen(b) := '0';
             end if;
         end loop;
 
@@ -410,15 +431,34 @@ begin
             if v.Ded then
                 v.BitMem := '1';
             end if;
-            -- Transmit from a subaddress: first data word fetched, buffer in use (D9)
+            -- Transmit from a subaddress: first data word fetched, the buffer in use known (D9); no transmission:
+            -- no buffer in use
+            v.InUsePend := '0';
+            v.InUse     := '0';
             if r.Tr = '1' and not r.IsMode and not v.Illegal and not v.Ded and not r.Busy and r.Bcst = '0' then
                 v.InUse    := '1';
-                v.InUseSa  := std_logic_vector(to_unsigned(r.Sa, 5));
                 v.InUseBuf := Lk_Ctrl(CtrlTxBuf_c);
                 v.DwStart  := '1';
                 v.DwWrite  := '0';
                 v.DwK      := 0;
                 v.TxReq    := true;
+            end if;
+        end if;
+
+        -- Receive data word after a double error in the receive status word of the subaddress (its buffers unknown):
+        -- nothing is written, the message is not published (RT-FT-01)
+        if Dw_Done = '1' and Dw_Ded = '1' and r.Tr = '0' and not r.Ded and r.State /= Idle_s then
+            v.Ded    := true;
+            v.SetMe  := '1';
+            v.BitMem := '1';
+        end if;
+
+        -- Publication failed on a double error in the message count: the message is dropped (RT-FT-01); the message
+        -- error bit only while no new command has come
+        if Pb_Fail = '1' then
+            v.BitMem := '1';
+            if r.PbMine = '1' then
+                v.SetMe := '1';
             end if;
         end if;
 
@@ -518,7 +558,8 @@ begin
                             endMessage(RtErrCountLow_c, true);
                             v.Skip(B_v) := '0';
                         end if;
-                    elsif r.RtRt and r.K = 0 and r.Now - r.TCmd >= RtRtTo_c then
+                    elsif r.RtRt and r.K = 0 and (r.WordTimer = 0 or r.Now - r.TCmd >= RtRtTo_c) then
+                        -- The first data word of an RT to RT transfer did not come (RT-DV-04)
                         endMessage(RtErrRtRtTime_c, true);
                     elsif r.WordTimer = 0 then
                         endMessage(RtErrCountLow_c, true);
@@ -614,6 +655,9 @@ begin
             -- message with a status word is published when its status word is complete
             if r.Tr = '0' and not r.IsMode and Err_v = RtErrNone_c and r.Bcst = '1' then
                 v.PbStart := '1';
+                v.PbSa    := std_logic_vector(to_unsigned(r.Sa, 5));
+                v.PbBcst  := r.Bcst;
+                v.PbMine  := '1';
                 v.PbTr    := '0';
                 v.PbBuf   := Dw_Buf;
                 v.PbWords := r.Words;
@@ -628,6 +672,7 @@ begin
                 v.Exec     := '1';
                 v.ExecMc   := std_logic_vector(to_unsigned(r.Mc, 5));
                 v.ExecData := r.MdData;
+                v.ExecBus  := r.MsgBus;
             end if;
             if r.Bcst = '1' then
                 -- Broadcast: no transmission (RT-MF-08 to RT-MF-10)
@@ -660,9 +705,13 @@ begin
                         v.MdData     := v.TxBufData;
                     end if;
                 end if;
-                v.TxVal      := '1';
-                v.TxSync     := '1';
-                v.TxData     := StatusWord;
+                v.TxVal  := '1';
+                v.TxSync := '1';
+                v.TxData := StatusWord;
+                -- (the message error bit set at the lookup result may not have reached RT-2 yet)
+                if r.Illegal or r.Ded then
+                    v.TxData(10) := '1';
+                end if;
                 v.TxLast     := '1' when v.TxLeft = 0 else '0';
                 v.StatusSent := '1';
                 v.TxSent     := 0;
@@ -699,6 +748,9 @@ begin
                         -- Status word and message count of a receive message (RT-BF-01) or of a transmit message
                         -- (RT-BF-02), health reset command (RT-SV-05)
                         v.PbStart := '1';
+                        v.PbSa    := std_logic_vector(to_unsigned(r.Sa, 5));
+                        v.PbBcst  := r.Bcst;
+                        v.PbMine  := '1';
                         v.PbTr    := r.Tr;
                         v.PbBuf   := r.InUseBuf;
                         v.PbWords := r.Words;
@@ -722,6 +774,7 @@ begin
                         -- Reset remote terminal after its status word (RT-MC-08)
                         v.Exec     := '1';
                         v.ExecMc   := "01000";
+                        v.ExecBus  := r.MsgBus;
                         v.State    := Reset_s;
                         v.ResetCnt := ResetLen_c;
                     end if;
@@ -748,6 +801,7 @@ begin
         if New_v then
             if r.State /= Idle_s and not Ended_v then
                 endMessage(RtErrSuperseded_c, false);
+                v.Exec := '0';
             end if;
             Word_v   := Rx_Data(16 * NewB_v + 15 downto 16 * NewB_v);
             v.MsgBus := '1' when NewB_v = 1 else '0';
@@ -790,54 +844,66 @@ begin
             v.KeepStatus    := '1' when v.IsMode and v.Tr = '1' and (v.Mc = 2 or v.Mc = 18) else '0';
             v.KeepLast      := '1' when v.IsMode and v.Tr = '1' and v.Mc = 18 else '0';
             v.LkStart       := '1';
+            v.PbMine        := '0';
+            -- Transmit command to a subaddress: its buffer is in use from the start of the lookup, which buffer is
+            -- pending until the control word has been read (D9)
+            v.InUse     := '0';
+            v.InUsePend := '0';
+            if v.Tr = '1' and not v.IsMode and v.Bcst = '0' and not v.Busy then
+                v.InUse     := '1';
+                v.InUseSa   := std_logic_vector(to_unsigned(v.Sa, 5));
+                v.InUsePend := '1';
+            end if;
         end if;
 
         r_next <= v;
     end process;
 
-    Tx_Valid        <= r.TxVal;
-    Tx_Sync         <= r.TxSync;
-    Tx_Data         <= r.TxData;
-    Tx_Last         <= r.TxLast;
-    Tx_Bus          <= r.MsgBus;
-    Tx_Abort        <= r.TxAbort;
-    Fs_Clr          <= r.FsClr;
-    Cmd_Valid       <= r.CmdValid;
-    Cmd_Word        <= r.Cmd;
-    Cmd_KeepStatus  <= r.KeepStatus;
-    Cmd_KeepLast    <= r.KeepLast;
-    Msg_SetMe       <= r.SetMe;
-    Msg_SetBcr      <= r.SetBcr;
-    BitMem          <= r.BitMem;
-    BitTx           <= r.BitTx;
-    Exec            <= r.Exec;
-    Exec_Mc         <= r.ExecMc;
-    Exec_Data       <= r.ExecData;
-    Exec_Bus        <= r.MsgBus;
-    HealthClr       <= r.HealthClr;
-    HealthMask      <= r.RxWord0;
-    Lk_Start        <= r.LkStart;
-    Lk_Tr           <= r.Tr;
-    Lk_Sa           <= std_logic_vector(to_unsigned(r.Sa, 5));
-    Lk_Wc           <= std_logic_vector(to_unsigned(r.Mc, 5));
-    Lk_Bcst         <= r.Bcst;
-    Dw_Start        <= r.DwStart;
-    Dw_Write        <= r.DwWrite;
-    Dw_K            <= std_logic_vector(to_unsigned(r.DwK, 5));
-    Dw_Data         <= r.DwData;
-    Pb_Start        <= r.PbStart;
-    Pb_Tr           <= r.PbTr;
-    Pb_Sa           <= std_logic_vector(to_unsigned(r.Sa, 5));
-    Pb_Buf          <= r.PbBuf;
-    Pb_Words        <= std_logic_vector(to_unsigned(r.PbWords, 6));
-    Pb_Bcst         <= r.Bcst;
-    Rc_Start        <= r.RcStart;
-    Rc_Data         <= r.RcData;
-    Rc_Irq          <= r.RcIrq;
-    Stat_TxInUse    <= r.InUse;
-    Stat_TxInUseSa  <= r.InUseSa;
-    Stat_TxInUseBuf <= r.InUseBuf;
-    Stat_MsgActive  <= '0' when r.State = Idle_s else '1';
+    Tx_Valid         <= r.TxVal;
+    Tx_Sync          <= r.TxSync;
+    Tx_Data          <= r.TxData;
+    Tx_Last          <= r.TxLast;
+    Tx_Bus           <= r.MsgBus;
+    Tx_Abort         <= r.TxAbort;
+    Fs_Clr           <= r.FsClr;
+    Cmd_Valid        <= r.CmdValid;
+    Cmd_Word         <= r.Cmd;
+    Cmd_KeepStatus   <= r.KeepStatus;
+    Cmd_KeepLast     <= r.KeepLast;
+    Msg_SetMe        <= r.SetMe;
+    Msg_SetBcr       <= r.SetBcr;
+    BitMem           <= r.BitMem;
+    BitTx            <= r.BitTx;
+    Exec             <= r.Exec;
+    Exec_Mc          <= r.ExecMc;
+    Exec_Data        <= r.ExecData;
+    Exec_Bus         <= r.ExecBus;
+    HealthClr        <= r.HealthClr;
+    HealthMask       <= r.RxWord0;
+    Lk_Start         <= r.LkStart;
+    Lk_Tr            <= r.Tr;
+    Lk_Sa            <= std_logic_vector(to_unsigned(r.Sa, 5));
+    Lk_Wc            <= std_logic_vector(to_unsigned(r.Mc, 5));
+    Lk_Bcst          <= r.Bcst;
+    Dw_Start         <= r.DwStart;
+    Dw_Write         <= r.DwWrite;
+    Dw_K             <= std_logic_vector(to_unsigned(r.DwK, 5));
+    Dw_Data          <= r.DwData;
+    Pb_Start         <= r.PbStart;
+    Pb_Tr            <= r.PbTr;
+    Pb_Sa            <= r.PbSa;
+    Pb_Buf           <= r.PbBuf;
+    Pb_Words         <= std_logic_vector(to_unsigned(r.PbWords, 6));
+    Pb_Bcst          <= r.PbBcst;
+    Rc_Start         <= r.RcStart;
+    Rc_Cond          <= r.RcCond;
+    Rc_Data          <= r.RcData;
+    Rc_Irq           <= r.RcIrq;
+    Stat_TxInUse     <= r.InUse;
+    Stat_TxInUseSa   <= r.InUseSa;
+    Stat_TxInUseBuf  <= r.InUseBuf;
+    Stat_TxInUsePend <= r.InUsePend;
+    Stat_MsgActive   <= '0' when r.State = Idle_s else '1';
 
     p_seq : process (Clk) is
     begin
@@ -880,7 +946,14 @@ begin
                 r.TxBufData  <= (others => '0');
                 r.TxDed      <= false;
                 r.Skip       <= "00";
-                r.LastEv     <= (others => (others => '0'));
+                r.IdleCnt    <= (others => 0);
+                r.IdleSeen   <= "00";
+                r.ExecBus    <= '0';
+                r.PbSa       <= (others => '0');
+                r.PbBcst     <= '0';
+                r.PbMine     <= '0';
+                r.RcCond     <= '0';
+                r.InUsePend  <= '0';
                 r.TxVal      <= '0';
                 r.TxSync     <= '0';
                 r.TxData     <= (others => '0');

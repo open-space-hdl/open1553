@@ -61,20 +61,21 @@ package o1553_rt_tb_pkg is
     signal TbForceTxErr : std_logic := '0';
 
     -- State outputs of the RT and of the codec, driven through the harness
-    signal TbStatAddr       : std_logic_vector(4 downto 0);
-    signal TbStatAddrValid  : std_logic;
-    signal TbStatAddrErr    : std_logic_vector(1 downto 0);
-    signal TbStatStatusWord : std_logic_vector(15 downto 0);
-    signal TbStatLastCmd    : std_logic_vector(15 downto 0);
-    signal TbStatBit        : std_logic_vector(15 downto 0);
-    signal TbStatTfInhibit  : std_logic;
-    signal TbStatHealth     : std_logic_vector(15 downto 0);
-    signal TbStatFrame      : std_logic_vector(7 downto 0);
-    signal TbStatTxInUse    : std_logic;
-    signal TbStatTxInUseSa  : std_logic_vector(4 downto 0);
-    signal TbStatTxInUseBuf : std_logic;
-    signal TbStatMsgActive  : std_logic;
-    signal TbStatShutdown   : std_logic_vector(1 downto 0);
+    signal TbStatAddr        : std_logic_vector(4 downto 0);
+    signal TbStatAddrValid   : std_logic;
+    signal TbStatAddrErr     : std_logic_vector(1 downto 0);
+    signal TbStatStatusWord  : std_logic_vector(15 downto 0);
+    signal TbStatLastCmd     : std_logic_vector(15 downto 0);
+    signal TbStatBit         : std_logic_vector(15 downto 0);
+    signal TbStatTfInhibit   : std_logic;
+    signal TbStatHealth      : std_logic_vector(15 downto 0);
+    signal TbStatFrame       : std_logic_vector(7 downto 0);
+    signal TbStatTxInUse     : std_logic;
+    signal TbStatTxInUseSa   : std_logic_vector(4 downto 0);
+    signal TbStatTxInUseBuf  : std_logic;
+    signal TbStatTxInUsePend : std_logic;
+    signal TbStatMsgActive   : std_logic;
+    signal TbStatShutdown    : std_logic_vector(1 downto 0);
 
     -- Event log pointer (the host advances it at every Log_Push) and time base in microseconds (harness)
     signal TbLogWrIdx : std_logic_vector(7 downto 0)  := (others => '0');
@@ -125,6 +126,8 @@ package o1553_rt_tb_pkg is
 
     type TbTimeLog_t is array (0 to TbMemLog_c - 1) of time;
 
+    type TbBoolArr64_t is array (0 to 63) of boolean;
+
     type TbMem_t is protected
 
         -- Fills every word with the pattern of seed, then sets the descriptors to 0 (control words: transmit
@@ -148,7 +151,8 @@ package o1553_rt_tb_pkg is
         impure function getWait return TbMemWait_t;
 
         -- Accesses of the RT: a read returns the data and the error flags (a double error returns corrupted
-        -- data); a write is checked against the ownership rules of D9 and clears an injected error of its word
+        -- data); a write is checked against the ownership rules of D9, a message count write also against the order
+        -- of D9 (the status word of its descriptor written before it), and clears an injected error of its word
         procedure rtRead (
             addr : natural;
             t    : time;
@@ -179,7 +183,9 @@ package o1553_rt_tb_pkg is
         TbEvLogPush,                                             -- Data: record index (7:0), interrupt (8)
         TbEvTimeSync, TbEvFrameSync, TbEvResetReq, TbEvSelfTest, -- FrameSync: Data = Rt_SyncData
         TbEvSdSet, TbEvSdClr, TbEvFsClr,                         -- B: bus
-        TbEvTxAbort, TbEvInUseOn, TbEvInUseOff                   -- InUseOn: Data = buffer (5), subaddress (4:0)
+        -- InUseOn: Data = pending (6), buffer (5), subaddress (4:0); InUseKnown (buffer no longer pending): buffer,
+        -- subaddress
+        TbEvTxAbort, TbEvInUseOn, TbEvInUseOff, TbEvInUseKnown
     );
 
     type TbEv_t is record
@@ -275,6 +281,8 @@ package body o1553_rt_tb_pkg is
         variable RdCnt_v  : natural     := 0;
         variable RdAddr_v : TbNatLog_t;
         variable RdTime_v : TbTimeLog_t;
+        -- Status word of a descriptor written since its last count write (index T/R x 32 + subaddress)
+        variable StWr_v   : TbBoolArr64_t;
 
         procedure clear (seed : natural) is
         begin
@@ -293,6 +301,7 @@ package body o1553_rt_tb_pkg is
             end loop;
 
             Wait_v  := TbWaitNone;
+            StWr_v  := (others => false);
             WrCnt_v := 0;
             RdCnt_v := 0;
         end procedure;
@@ -362,9 +371,11 @@ package body o1553_rt_tb_pkg is
         begin
             ok := false;
             if addr < 16#0100# then
-                -- Descriptor: only the status word and the message count of a subaddress 1 to 30
-                Sa_v := (addr mod 128) / 4;
-                ok   := (addr mod 4 = 1 or addr mod 4 = 2) and Sa_v >= 1 and Sa_v <= 30;
+                -- Descriptor: only the status word and the message count of a subaddress 1 to 30; the count after the
+                -- status word of the same publication
+                Sa_v             := (addr mod 128) / 4;
+                ok               := (addr mod 4 = 1 or (addr mod 4 = 2 and StWr_v(addr / 4))) and Sa_v >= 1 and Sa_v <= 30;
+                StWr_v(addr / 4) := addr mod 4 = 1;
             elsif addr >= 16#0800# and addr < 16#1000# then
                 -- Event log: only the record at the index of the event log
                 ok := (addr - 16#0800#) / 8 = logIdx;

@@ -93,7 +93,6 @@ architecture sim of o1553_rt_th is
     signal MemWrData  : std_logic_vector(15 downto 0);
     signal MemRspVal  : std_logic                     := '0';
     signal MemRspData : std_logic_vector(15 downto 0) := (others => '0');
-    signal MemRspSec  : std_logic                     := '0';
     signal MemRspDed  : std_logic                     := '0';
     -- Event log, indications
     signal LogPush    : std_logic;
@@ -123,84 +122,84 @@ begin
             MemLatency_g => MemLatency_g
         )
         port map (
-            Clk             => TbClk,
-            Rst             => TbRst,
-            Rx_Valid        => RxValid,
-            Rx_Sync         => RxSync,
-            Rx_Data         => RxData,
-            Rx_Error        => RxError,
-            Rx_Contig       => RxContig,
-            Rx_Gap          => RxGap,
-            Rx_Own          => RxOwn,
-            Rx_Active       => RxActive,
-            Tx_Valid        => TxValid,
-            Tx_Ready        => TxReady,
-            Tx_Sync         => TxSync,
-            Tx_Data         => TxData,
-            Tx_Last         => TxLast,
-            Tx_Bus          => TxBus,
-            Tx_Abort        => TxAbort,
-            Tx_Done         => TxDone,
-            Tx_Result       => RtTxResult,
-            Tx_Suppressed   => TxSupp,
-            Sd_Set          => SdSet,
-            Sd_Clr          => SdClr,
-            Fs_Clr          => FsClr,
-            Stat_FailSafe   => RtFs,
-            Mon_Error       => MonError,
-            Mem_Req_Valid   => MemValid,
-            Mem_Req_Ready   => MemReady,
-            Mem_Req_Addr    => MemAddr,
-            Mem_Req_Write   => MemWrite,
-            Mem_Req_WrData  => MemWrData,
-            Mem_Rsp_Valid   => MemRspVal,
-            Mem_Rsp_Data    => MemRspData,
-            Mem_Rsp_Sec     => MemRspSec,
-            Mem_Rsp_Ded     => MemRspDed,
-            Mem_InitDone    => TbMemInitDone,
-            Log_WrIdx       => TbLogWrIdx,
-            Log_Push        => LogPush,
-            Log_Irq         => LogIrq,
-            Time_Tag        => TbTimeTag,
-            Rt_Addr         => TbRtAddr,
-            Rt_AddrParity   => TbRtAddrPar,
-            Rt_TimeSync     => TimeSync,
-            Rt_FrameSync    => FrameSync,
-            Rt_SyncData     => SyncData,
-            Rt_ResetReq     => ResetReq,
-            Rt_SelfTestReq  => SelfTest,
-            Cfg_RtEn        => TbCfgRtEn,
-            Cfg_BcstEn      => TbCfgBcstEn,
-            Cfg_IllegalEn   => TbCfgIllegalEn,
-            Cfg_LogErrors   => TbCfgLogErrors,
-            Cfg_RespTime    => TbCfgRespTime,
-            Cfg_ServiceReq  => TbCfgServiceReq,
-            Cfg_Busy        => TbCfgBusy,
-            Cfg_SubsysFlag  => TbCfgSubsysFlag,
-            Cfg_TermFlag    => TbCfgTermFlag,
-            Cfg_Vector      => TbCfgVector,
-            Cfg_BitHost     => TbCfgBitHost,
-            Cfg_BitClr      => TbCfgBitClr,
-            Cfg_WrapEn      => TbCfgWrapEn,
-            Cfg_TimeEn      => TbCfgTimeEn,
-            Cfg_FrameEn     => TbCfgFrameEn,
-            Cfg_HealthEn    => TbCfgHealthEn,
-            Cfg_HealthSet   => TbCfgHealthSet,
-            Cfg_AddrCheck   => TbCfgAddrCheck,
-            Ecc_DedEvent    => TbEccDed,
-            Stat_Addr       => TbStatAddr,
-            Stat_AddrValid  => TbStatAddrValid,
-            Stat_AddrErr    => TbStatAddrErr,
-            Stat_StatusWord => TbStatStatusWord,
-            Stat_LastCmd    => TbStatLastCmd,
-            Stat_Bit        => TbStatBit,
-            Stat_TfInhibit  => TbStatTfInhibit,
-            Stat_Health     => TbStatHealth,
-            Stat_Frame      => TbStatFrame,
-            Stat_TxInUse    => TbStatTxInUse,
-            Stat_TxInUseSa  => TbStatTxInUseSa,
-            Stat_TxInUseBuf => TbStatTxInUseBuf,
-            Stat_MsgActive  => TbStatMsgActive
+            Clk              => TbClk,
+            Rst              => TbRst,
+            Rx_Valid         => RxValid,
+            Rx_Sync          => RxSync,
+            Rx_Data          => RxData,
+            Rx_Error         => RxError,
+            Rx_Contig        => RxContig,
+            Rx_Gap           => RxGap,
+            Rx_Own           => RxOwn,
+            Rx_Active        => RxActive,
+            Tx_Valid         => TxValid,
+            Tx_Ready         => TxReady,
+            Tx_Sync          => TxSync,
+            Tx_Data          => TxData,
+            Tx_Last          => TxLast,
+            Tx_Bus           => TxBus,
+            Tx_Abort         => TxAbort,
+            Tx_Done          => TxDone,
+            Tx_Result        => RtTxResult,
+            Tx_Suppressed    => TxSupp,
+            Sd_Set           => SdSet,
+            Sd_Clr           => SdClr,
+            Fs_Clr           => FsClr,
+            Stat_FailSafe    => RtFs,
+            Mon_Error        => MonError,
+            Mem_Req_Valid    => MemValid,
+            Mem_Req_Ready    => MemReady,
+            Mem_Req_Addr     => MemAddr,
+            Mem_Req_Write    => MemWrite,
+            Mem_Req_WrData   => MemWrData,
+            Mem_Rsp_Valid    => MemRspVal,
+            Mem_Rsp_Data     => MemRspData,
+            Mem_Rsp_Ded      => MemRspDed,
+            Mem_InitDone     => TbMemInitDone,
+            Log_WrIdx        => TbLogWrIdx,
+            Log_Push         => LogPush,
+            Log_Irq          => LogIrq,
+            Time_Tag         => TbTimeTag,
+            Rt_Addr          => TbRtAddr,
+            Rt_AddrParity    => TbRtAddrPar,
+            Rt_TimeSync      => TimeSync,
+            Rt_FrameSync     => FrameSync,
+            Rt_SyncData      => SyncData,
+            Rt_ResetReq      => ResetReq,
+            Rt_SelfTestReq   => SelfTest,
+            Cfg_RtEn         => TbCfgRtEn,
+            Cfg_BcstEn       => TbCfgBcstEn,
+            Cfg_IllegalEn    => TbCfgIllegalEn,
+            Cfg_LogErrors    => TbCfgLogErrors,
+            Cfg_RespTime     => TbCfgRespTime,
+            Cfg_ServiceReq   => TbCfgServiceReq,
+            Cfg_Busy         => TbCfgBusy,
+            Cfg_SubsysFlag   => TbCfgSubsysFlag,
+            Cfg_TermFlag     => TbCfgTermFlag,
+            Cfg_Vector       => TbCfgVector,
+            Cfg_BitHost      => TbCfgBitHost,
+            Cfg_BitClr       => TbCfgBitClr,
+            Cfg_WrapEn       => TbCfgWrapEn,
+            Cfg_TimeEn       => TbCfgTimeEn,
+            Cfg_FrameEn      => TbCfgFrameEn,
+            Cfg_HealthEn     => TbCfgHealthEn,
+            Cfg_HealthSet    => TbCfgHealthSet,
+            Cfg_AddrCheck    => TbCfgAddrCheck,
+            Ecc_DedEvent     => TbEccDed,
+            Stat_Addr        => TbStatAddr,
+            Stat_AddrValid   => TbStatAddrValid,
+            Stat_AddrErr     => TbStatAddrErr,
+            Stat_StatusWord  => TbStatStatusWord,
+            Stat_LastCmd     => TbStatLastCmd,
+            Stat_Bit         => TbStatBit,
+            Stat_TfInhibit   => TbStatTfInhibit,
+            Stat_Health      => TbStatHealth,
+            Stat_Frame       => TbStatFrame,
+            Stat_TxInUse     => TbStatTxInUse,
+            Stat_TxInUseSa   => TbStatTxInUseSa,
+            Stat_TxInUseBuf  => TbStatTxInUseBuf,
+            Stat_TxInUsePend => TbStatTxInUsePend,
+            Stat_MsgActive   => TbStatMsgActive
         );
 
     -- The fail-safe state of the codec cannot be reached by the RT (its longest transmission is 660 us); the test
@@ -316,7 +315,6 @@ begin
             end if;
             MemRspVal  <= Pipe_v(0).Valid;
             MemRspData <= Pipe_v(0).Data;
-            MemRspSec  <= Pipe_v(0).Sec;
             MemRspDed  <= Pipe_v(0).Ded;
 
             -- Wait cycles: at most one per request (D8)
@@ -360,6 +358,7 @@ begin
     p_log : process (TbClk) is
         variable T_v       : time;
         variable PrevUse_v : std_logic := '0';
+        variable PrevPnd_v : std_logic := '0';
 
         procedure logEv (
             kind : TbEvKind_t;
@@ -405,13 +404,17 @@ begin
                 logEv(TbEvTxAbort, 0, x"0000");
             end if;
             if TbStatTxInUse = '1' and PrevUse_v = '0' then
-                logEv(TbEvInUseOn, 0, "0000000000" & TbStatTxInUseBuf & TbStatTxInUseSa);
+                logEv(TbEvInUseOn, 0, "000000000" & TbStatTxInUsePend & TbStatTxInUseBuf & TbStatTxInUseSa);
             elsif TbStatTxInUse = '0' and PrevUse_v = '1' then
                 logEv(TbEvInUseOff, 0, x"0000");
+            end if;
+            if TbStatTxInUse = '1' and TbStatTxInUsePend = '0' and PrevPnd_v = '1' then
+                logEv(TbEvInUseKnown, 0, "0000000000" & TbStatTxInUseBuf & TbStatTxInUseSa);
             end if;
         end if;
         if rising_edge(TbClk) then
             PrevUse_v := TbStatTxInUse;
+            PrevPnd_v := TbStatTxInUsePend;
         end if;
     end process;
 

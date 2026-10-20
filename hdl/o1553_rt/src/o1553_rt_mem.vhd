@@ -73,8 +73,10 @@ entity o1553_rt_mem is
         Pb_Buf         : in    std_logic;
         Pb_Words       : in    std_logic_vector(5 downto 0);
         Pb_Bcst        : in    std_logic;
+        Pb_Fail        : out   std_logic;
         -- Event record
         Rc_Start       : in    std_logic;
+        Rc_Cond        : in    std_logic;
         Rc_Data        : in    std_logic_vector(16 * RecordWords_c - 1 downto 0);
         Rc_Irq         : in    std_logic;
         Log_WrIdx      : in    std_logic_vector(7 downto 0);
@@ -130,6 +132,8 @@ architecture rtl of o1553_rt_mem is
         PbTr     : std_logic;
         PbSa     : natural range 0 to 31;
         PbStatus : std_logic_vector(15 downto 0);
+        PbCount  : std_logic_vector(15 downto 0);
+        PbFail   : std_logic;
         DwPend   : std_logic;
         DwWrite  : std_logic;
         DwK      : natural range 0 to 31;
@@ -137,6 +141,7 @@ architecture rtl of o1553_rt_mem is
         RcPend   : std_logic;
         RcData   : std_logic_vector(16 * RecordWords_c - 1 downto 0);
         RcIrq    : std_logic;
+        RcCond   : std_logic;
         -- Job state machine
         Job      : Job_t;
         RcWord   : natural range 0 to RecordWords_c - 1;
@@ -184,6 +189,7 @@ begin
         v.LkDone := '0';
         v.DwDone := '0';
         v.Push   := '0';
+        v.PbFail := '0';
         Issued_v := false;
 
         -- Accepted request
@@ -227,8 +233,20 @@ begin
                     v.DwDone   := '1';
                     v.Job      := Idle_s;
                 when TagPbCount =>
-                    v.PbStatus := Mem_Rsp_Data;
-                    v.Job      := PbCountWr_s;
+                    if Mem_Rsp_Ded = '1' then
+                        -- Count unknown: no publication, so that the count of a publication always changes (D9); the
+                        -- record of the message reports it, also a record kept only for this case
+                        v.PbFail                           := '1';
+                        v.PbPend                           := '0';
+                        v.Job                              := Idle_s;
+                        v.RcData(16 * 2 + 3 downto 16 * 2) := RtErrPublish_c;
+                        v.RcData(16 * 2 + 15)              := '1';
+                        v.RcIrq                            := '1';
+                        v.RcCond                           := '0';
+                    else
+                        v.PbCount := Mem_Rsp_Data;
+                        v.Job     := PbStatus_s;
+                    end if;
                 when TagStale =>
                     null;
             end case;
@@ -280,6 +298,7 @@ begin
             v.RcPend := '1';
             v.RcData := Rc_Data;
             v.RcIrq  := Rc_Irq;
+            v.RcCond := Rc_Cond;
         end if;
 
         -- The two reads of a lookup come first (those of a replaced lookup are not issued)
@@ -297,7 +316,8 @@ begin
 
             when Idle_s =>
                 if v.PbPend = '1' then
-                    v.Job := PbStatus_s;
+                    -- Publication: read the count, write the status word, write the count + 1 (D9)
+                    v.Job := PbCountRd_s;
                 elsif v.DwPend = '1' then
                     v.DwPend := '0';
                     -- Word 0 of a receive message, or of a transmit message of subaddress 29 or 30 with its service
@@ -316,7 +336,7 @@ begin
             when PbStatus_s =>
                 if Free_v and not Issued_v then
                     issue(descAddr(r.PbTr, r.PbSa, DescStatus_c), '1', r.PbStatus, TagPbCount);
-                    v.Job := PbCountRd_s;
+                    v.Job := PbCountWr_s;
                 end if;
 
             when PbCountRd_s =>
@@ -330,10 +350,14 @@ begin
 
             when PbCountWr_s =>
                 if Free_v and not Issued_v then
-                    Count_v  := unsigned(r.PbStatus) + 1;
+                    Count_v  := unsigned(r.PbCount) + 1;
                     issue(descAddr(r.PbTr, r.PbSa, DescCount_c), '1', std_logic_vector(Count_v), TagPbCount);
                     v.PbPend := '0';
                     v.Job    := Idle_s;
+                    -- Published: a record kept only for a failed publication is not written
+                    if r.RcCond = '1' then
+                        v.RcPend := '0';
+                    end if;
                 end if;
 
             when DwStatusRd_s =>
@@ -365,6 +389,12 @@ begin
                     v.DwDed    := r.SrcDed;
                     v.DwDone   := '1';
                     v.Job      := Idle_s;
+                elsif r.MsgTr = '0' and r.SrcDed = '1' then
+                    -- Receive with the receive status word read with a double error: the buffer that is not published
+                    -- is unknown, nothing is written (RT-FT-01)
+                    v.DwDone := '1';
+                    v.DwDed  := '1';
+                    v.Job    := Idle_s;
                 elsif Free_v and not Issued_v then
                     if r.MsgTr = '0' then
                         -- Receive: into the buffer that is not published
@@ -445,6 +475,7 @@ begin
     Dw_Ded    <= r.DwDed;
     -- Buffer of the message: receive target or transmit source
     Dw_Buf   <= not r.SrcBuf when r.MsgTr = '0' else r.TxBuf;
+    Pb_Fail  <= r.PbFail;
     Log_Push <= r.Push;
     Log_Irq  <= r.PushIrq;
 
@@ -481,6 +512,8 @@ begin
                 r.RcWord   <= 0;
                 r.DwDone   <= '0';
                 r.Push     <= '0';
+                r.PbFail   <= '0';
+                r.RcCond   <= '0';
                 r.PushIrq  <= '0';
             end if;
         end if;

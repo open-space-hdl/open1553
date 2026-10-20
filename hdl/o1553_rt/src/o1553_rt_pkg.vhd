@@ -65,6 +65,7 @@ package o1553_rt_pkg is
     constant RtErrBusy_c       : RtErr_t := x"B";
     constant RtErrTransmit_c   : RtErr_t := x"C";
     constant RtErrDisabled_c   : RtErr_t := x"D";
+    constant RtErrPublish_c    : RtErr_t := x"E";
 
     -- Fields of a command word (MIL 4.3.3.5.1)
     function cmdAddr (cw : std_logic_vector(15 downto 0)) return std_logic_vector;

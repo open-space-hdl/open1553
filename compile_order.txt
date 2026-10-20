@@ -5,3 +5,11 @@ hdl/o1553_codec/src/o1553_codec_encoder.vhd
 hdl/o1553_codec/src/o1553_codec_decoder.vhd
 hdl/o1553_codec/src/o1553_codec_bus_selector.vhd
 hdl/o1553_codec/src/o1553_codec.vhd
+hdl/o1553_rt/src/o1553_rt_svc.vhd
+hdl/o1553_rt/src/o1553_rt_status.vhd
+hdl/o1553_rt/src/o1553_rt_mode.vhd
+hdl/o1553_rt/src/o1553_rt_addr.vhd
+hdl/o1553_rt/src/o1553_rt_pkg.vhd
+hdl/o1553_rt/src/o1553_rt_seq.vhd
+hdl/o1553_rt/src/o1553_rt_mem.vhd
+hdl/o1553_rt/src/o1553_rt.vhd

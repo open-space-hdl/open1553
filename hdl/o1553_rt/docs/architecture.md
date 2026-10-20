@@ -50,7 +50,7 @@ sequencer releases them. The address input (RT-5) synchronises and validates the
 | `Sd_Set`, `Sd_Clr`, `Fs_Clr` | 2 each | out | One-cycle transmitter commands per bus |
 | `Stat_FailSafe`, `Mon_Error` | 2 each | in | Fail-safe states, loopback error events |
 | `Mem_Req_Valid`, `Mem_Req_Ready`, `Mem_Req_Addr`, `Mem_Req_Write`, `Mem_Req_WrData` | 1, 1, 13, 1, 16 | out, in, out, out, out | Memory requests |
-| `Mem_Rsp_Valid`, `Mem_Rsp_Data`, `Mem_Rsp_Sec`, `Mem_Rsp_Ded` | 1, 16, 1, 1 | in | Read responses in request order |
+| `Mem_Rsp_Valid`, `Mem_Rsp_Data`, `Mem_Rsp_Ded` | 1, 16, 1 | in | Read responses in request order with the double error flag (single errors are corrected and counted by the EDAC monitor of the host) |
 | `Mem_InitDone` | 1 | in | Buffer memory initialised (D11) |
 | `Log_WrIdx` | 8 | in | Record index for the next event record |
 | `Log_Push`, `Log_Irq` | 1, 1 | out | Record complete; it requests an interrupt |
@@ -90,7 +90,7 @@ sequencer releases them. The address input (RT-5) synchronises and validates the
 | `Stat_Bit` | 16 | BIT word |
 | `Stat_TfInhibit` | 1 | Terminal flag inhibited (mode code 6) |
 | `Stat_Health`, `Stat_Frame` | 16, 8 | RT health word, frame number |
-| `Stat_TxInUse`, `Stat_TxInUseSa`, `Stat_TxInUseBuf` | 1, 5, 1 | Transmit buffer in use (D9) |
+| `Stat_TxInUse`, `Stat_TxInUseSa`, `Stat_TxInUsePend`, `Stat_TxInUseBuf` | 1, 5, 1, 1 | Transmit buffer in use (D9): the subaddress from the start of the lookup of a transmit command; the buffer pending until the control word has been read, then the buffer; until the last data word has been read. The host has given up buffer X of a subaddress when not (`Stat_TxInUse` and `Stat_TxInUseSa` = the subaddress and (`Stat_TxInUsePend` or `Stat_TxInUseBuf` = X)) |
 | `Stat_MsgActive` | 1 | A message is in progress |
 
 ### 3.3 Reset values
@@ -158,7 +158,7 @@ The word count field w = 0 stands for 32 data words. The fixed rules of RT-IL-02
 | --- | --- |
 | 0 | Command word |
 | 1 | Status word (as sent, or as it would have been sent; after a message error with the message error bit) |
-| 2 | 3 to 0: error code (section 4.5); 4: bus ('1' = B); 5: broadcast; 6: status word sent; 7: RT to RT transfer; 8: buffer; 14 to 9: data words transferred (0 to 32); 15: interrupt requested |
+| 2 | 3 to 0: error code (section 4.5); 4: bus ('1' = B); 5: broadcast; 6: status word sent (presented, outputs not suppressed); 7: RT to RT transfer; 8: buffer; 14 to 9: data words transferred (0 to 32); 15: interrupt requested |
 | 3 | Data word of a mode command, otherwise 0 |
 | 4 | Transmit command of an RT to RT transfer, otherwise 0 |
 | 5, 6 | Time tag at the command event, low and high half |
@@ -175,6 +175,7 @@ The word count field w = 0 stands for 32 data words. The fixed rules of RT-IL-02
 | 4 | Word count too low | 11 | Busy |
 | 5 | Word count too high | 12 | Transmission not completed |
 | 6 | RT to RT time-out | 13 | RT disabled or address invalid |
+| | | 14 | Not published: double error in the message count |
 
 ## 5. Message sequencer (RT-1, `o1553_rt_seq`)
 
@@ -210,14 +211,21 @@ taken by the state:
 | `RxData_s` | Contiguous: error 2. Not contiguous: error 4, then evaluated as a command | Contiguous: data word; otherwise error 3 | Error 1 |
 
 Words of the other bus are only checked for valid commands (supersede). After a message error the sequencer marks
-the bus of the message: while the mark is set, command candidates contiguous to the word before them on that bus are
-not evaluated (the rest of the corrupted word sequence, RT-DV-06). For the mark the sequencer judges contiguity
-itself, from the distance of the word events of the bus: two words are contiguous when the event of the second comes
-40`H` +/- (ceil(0.8`H`) + 2) cycles after the event of the first (20.0 us with the tolerance of CD-DE-09 and the jitter
-of both events), whether the first word was valid or not. `Rx_Contig` cannot serve here: it refers to the previous
-valid word, so a word after an invalid one never appears contiguous. Nor can the line activity: `Rx_Active` falls
-0.4 us after the end of the last word, before the event of that word (it comes `rxLatency` after the reference
-crossing). A word that is not contiguous clears the mark, and so does the end of the window without a word.
+the bus of the message: while the mark is set, no command candidate of that bus is evaluated (the rest of the
+corrupted word sequence, RT-DV-06). The mark ends when the line of the bus has been idle (`Rx_Active` = '0') for 2`H`
+cycles (1.0 us). A message error that a timer finds (word count too low, RT to RT time-out) after the line has already
+been idle for 1.0 us since the last word event of the bus sets no mark: the word sequence of the message has ended, and
+the next word, typically a new command, is evaluated.
+
+- `Rx_Contig` cannot end the mark: it refers to the previous valid word, so a word after an invalid one never appears
+  contiguous, and the decoder reports Manchester, sync and bit count errors before the end of the word.
+- Nor can the fall of `Rx_Active` itself: it comes ceil(0.8`H`) + S + 2 cycles (0.4 us) after the end of the last
+  word, 1.2`H` + F - 1 cycles before the event of that word (`rxLatency` after its reference crossing). 2`H` is longer
+  than that at every allowed clock frequency, so the last word of the corrupted sequence is reported while the mark
+  is still set.
+- Margin: the mark ends about 1.4 us after the end of the last word. A bus controller starts the next message at
+  least 4.0 us after it, about 2.6 us after the mark has ended. A word that starts less than about 1.4 us after the end
+  of a corrupted sequence is still skipped; a word within 0.4 us of it is contiguous anyway.
 
 ### 5.3 Timers
 
@@ -225,8 +233,8 @@ All timers count clock cycles from a word event:
 
 | Timer | Start | Length | Action |
 | --- | --- | --- | --- |
-| Word | Event of every received word of the message | 42`H` (21.0 us) | No next word: error 4 |
-| RT to RT | Event of the receive command | 152`H` (76 us: 57 us to the mid-sync crossing plus the first data word) | No first data word: error 6 |
+| Word | Event of every received word of the message, and of the status word of the other terminal | 42`H` (21.0 us) | No next word: error 4; no first data word of an RT to RT transfer: error 6 |
+| RT to RT | Event of the receive command | 152`H` (76 us: 57 us to the mid-sync crossing plus the first data word) | No status word of the other terminal, or no first data word: error 6 |
 | Response | Event of the last word | `Cfg_RespTime` (bounded as RT-TM-01) - 3`H` - `txLatency` - `rxLatency` | Presentation cycle |
 
 At the first data word of an RT to RT transfer the sequencer checks the time-out exactly: (event of the status word -
@@ -236,7 +244,9 @@ event of the receive command) + `Rx_Gap` of the data word, in cycles, against 11
 
 In the presentation cycle the sequencer checks `Rx_Active` of the bus of a receive message (RT-DV-03). If the line is
 idle, or for transmit and mode commands, it presents the status word (`Tx_Valid`, `Tx_Sync` = '1', the status word of
-RT-2, `Tx_Bus`) and releases the mode code to RT-3. A valid receive message is published when its status word is
+RT-2, `Tx_Bus`) and releases the mode code to RT-3. RT-2 shows the message error bit of an illegal command or of a
+lookup double error two cycles after the lookup result; the sequencer sets it in the presented status word itself, so
+that it is present at `rtRespMin`. A valid receive message is published when its status word is
 complete (`Tx_Done` with the result "complete"), a broadcast receive message in the presentation cycle; a message
 that a new command supersedes while its status word is sent is therefore not published (RT-SU-01). The
 encoder accepts the first word of a transmission in the cycle it is presented, so the sync starts `txLatency` cycles
@@ -251,16 +261,16 @@ after the reference crossing of the command or of its data word.
 
 ### 6.1 Jobs
 
-The sequencer gives jobs to the buffer access; it serves them in this priority: lookup, data word read, data word
-write, publication, event record. Only one lookup and one data word access can be pending at a time.
+The sequencer gives jobs to the buffer access; it serves them in this priority: lookup, publication, data word,
+event record. Only one lookup and one data word access can be pending at a time.
 
 | Job | Accesses | Result |
 | --- | --- | --- |
 | Lookup | Read the table word of the word count and the control word | Legal, control bits, double error flag |
-| Data write | Word 0 first reads the receive status word of the subaddress (the buffer that is not published); write word k of that buffer | |
+| Data write | Word 0 first reads the receive status word of the subaddress (the buffer that is not published); write word k of that buffer. With a double error in that read nothing of the message is written (RT-FT-05) | Double error flag |
 | Data read | Read word k of the transmit buffer, or the substituted word (section 6.3); word 0 of subaddresses 29 and 30 with their service enabled first reads the receive status word (the published buffer and its word count) | Data word, double error flag |
-| Publication | Write the status word, read and write the message count | |
-| Record | Write the 8 words of the event record at `Log_WrIdx`, then `Log_Push` | |
+| Publication | Read the message count; write the status word; write the count + 1. With a double error in the count read nothing is written (RT-FT-06), so that every publication changes the count for sure | Publication failed |
+| Record | Write the 8 words of the event record at `Log_WrIdx`, then `Log_Push`. A record requested only for a failed publication (`Cfg_LogErrors`) is written only when the publication fails; a failed publication sets error code 14 and the interrupt flag in the record | |
 
 The event record job takes the record from a register set that the sequencer fills when the message ends, so that the
 next message can start while the record is written.

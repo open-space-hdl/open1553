@@ -47,7 +47,7 @@ Terms used below:
 | RT-IF-01 | The RT shall take the word events of both buses from `o1553_codec` (`Rx_Valid`, `Rx_Sync`, `Rx_Data`, `Rx_Error`, `Rx_Contig`, `Rx_Gap`, `Rx_Own`) and the line activity of both buses (`Rx_Active`: '1' from the start of activity on the line until the line has been in the zero state for 0.4 us). | MIL 4.4.1.1, 4.4.1.2 |
 | RT-IF-02 | The RT shall send its words to `o1553_codec` as a valid / ready stream with sync type, 16 data bits, last-word flag and bus, take the transmission result (`Tx_Done`, `Tx_Result`, `Tx_Suppressed`) and end a transmission at once with `Tx_Abort`. | MIL 4.3.3.6 |
 | RT-IF-03 | The RT shall control the transmitter state of each bus with one-cycle commands to `o1553_codec`: shutdown (`Sd_Set`), override of the shutdown (`Sd_Clr`) and release of the fail-safe state (`Fs_Clr`), and read the fail-safe states (`Stat_FailSafe`) and loopback errors (`Mon_Error`). | MIL 4.4.1.3, 4.3.3.5.1.7.5, 4.3.3.5.1.7.6 |
-| RT-IF-04 | The RT shall access the buffer memory through one memory port: requests as a valid / ready stream of 13-bit word address, write flag and 16 data bits; for every read one response, in the order of the requests, with the data and the single and double error flags of the ECC. | none |
+| RT-IF-04 | The RT shall access the buffer memory through one memory port: requests as a valid / ready stream of 13-bit word address, write flag and 16 data bits; for every read one response, in the order of the requests, with the data and the double error flag of the ECC (single errors are corrected and counted by the EDAC monitor of the host). | none |
 | RT-IF-05 | The RT shall take its configuration as levels and one-cycle commands from the register file and present its state as levels (the signals of architecture section 3). | none |
 | RT-IF-06 | The RT shall write each event record to the record index given by the event log (`Log_WrIdx`) and signal the complete record with a one-cycle event (`Log_Push`) that carries whether the record requests an interrupt. | none |
 | RT-IF-07 | The RT shall indicate the synchronize mode commands, reset remote terminal and initiate self test with one-cycle pulses (`Rt_TimeSync`, `Rt_FrameSync` with `Rt_SyncData`, `Rt_ResetReq`, `Rt_SelfTestReq`). | MIL 4.3.3.5.1.7.2, 4.3.3.5.1.7.12; ECSS 7.1.2a, 7.2.1a |
@@ -87,7 +87,7 @@ Terms used below:
 | RT-DV-03 | Word count too high: when the line of the bus of a receive message is active (`Rx_Active`) in the cycle in which the RT presents its status word, or for a broadcast message in the corresponding cycle, that is a message error. | MIL 4.4.3.6 |
 | RT-DV-04 | RT to RT time-out: when the mid-sync crossing of the first data word comes later than 57.0 us after the reference crossing of the receive command, or the first data word does not come, that is a message error. | MIL 30.9 |
 | RT-DV-05 | RT to RT format: when the word after the receive command is a command candidate that is neither the transmit command of RT-MF-03 nor a valid command, or when the word at the position of the status word of the other terminal is a command candidate with another address than that of the transmit command, and is not a valid command, that is a message error. | MIL 30.9 |
-| RT-DV-06 | A message error shall set the message error bit, suppress the status word, discard the whole message (no data published, no mode code executed) and end the message. A command candidate that caused the error, or that follows contiguously on the bus of the message after the error, shall not be evaluated as a command; the first word that is not contiguous to the word before it on the bus, valid or not (its word event not 20.0 us +/- 0.4 us after that of the word before, architecture section 5.2), shall be. | MIL 4.4.3.6, 4.3.3.5.3.3 |
+| RT-DV-06 | A message error shall set the message error bit, suppress the status word, discard the whole message (no data published, no mode code executed) and end the message. A command candidate that caused the error, or that follows contiguously on the bus of the message after the error, shall not be evaluated as a command; the first word after the line of that bus has been idle (`Rx_Active` = '0') for 1.0 us shall be (architecture section 5.2). | MIL 4.4.3.6, 4.3.3.5.3.3 |
 
 ### 2.5 Superseding commands and dual standby bus
 
@@ -154,8 +154,8 @@ Terms used below:
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |
-| RT-BF-01 | For a receive command to subaddress 1 to 30 the RT shall write the data words into the buffer of that subaddress that is not published, and after a valid message, when its status word has been sent (a broadcast message: in its presentation cycle), write the receive status word (published buffer, word count, broadcast flag) and then increment the message count. An invalid, illegal, superseded or busy message shall change neither. | MIL 4.4.3.5, 4.4.3.6 (D9); ECSS 8.5.2a |
-| RT-BF-02 | For a transmit command to subaddress 1 to 30 the RT shall read the control word of the subaddress when it validates the command, transmit from the transmit buffer selected there and indicate the subaddress and buffer as in use (`Stat_TxInUse`) from that read until the last data word has been read. After the last data word is sent it shall write the transmit status word (buffer, word count) and increment the message count. | (D9); ECSS 8.6.2.2e |
+| RT-BF-01 | For a receive command to subaddress 1 to 30 the RT shall write the data words into the buffer of that subaddress that is not published, and after a valid message, when its status word has been sent (a broadcast message: in its presentation cycle), publish it: read the message count, write the receive status word (published buffer, word count, broadcast flag), then write the count + 1 (RT-FT-06 when the count read has a double error). An invalid, illegal, superseded or busy message shall change neither. | MIL 4.4.3.5, 4.4.3.6 (D9); ECSS 8.5.2a |
+| RT-BF-02 | For a transmit command to subaddress 1 to 30 the RT shall read the control word of the subaddress when it validates the command and transmit from the transmit buffer selected there. It shall indicate the subaddress as in use (`Stat_TxInUse`, `Stat_TxInUseSa`) from the start of the lookup of the command, before the control word is read, with the buffer pending (`Stat_TxInUsePend`) until the control word has been read and then the buffer (`Stat_TxInUseBuf`), until the last data word has been read; a command that turns out illegal or with a double error ends the indication. After the last data word is sent it shall publish the message as in RT-BF-01 with the transmit status word (buffer, word count). | (D9); ECSS 8.6.2.2e |
 | RT-BF-03 | With data wrap-around enabled (`Cfg_WrapEn`), a transmit command to subaddress 30 shall transmit the words of the published receive buffer of subaddress 30. | MIL 30.7; ECSS 6.4a to d, 8.7.4a, b |
 | RT-BF-04 | The RT shall write only data words of receive buffers, the receive and transmit status words, the message counts and event records; it shall never write control words, tables or transmit buffers. | (D9) |
 
@@ -194,6 +194,8 @@ Terms used below:
 | RT-FT-02 | A double error in a word to be transmitted shall end the transmission before that word, and set the memory bit of the BIT word. | (D14) |
 | RT-FT-03 | Every state machine shall return to its idle state from an illegal state, and the reset shall bring every register to its reset value (architecture section 3). | (D15, D16) |
 | RT-FT-04 | When the RT is disabled (`Cfg_RtEn` = '0') or its address becomes invalid during a message, the message shall end at once (transmission aborted, nothing published). | MIL 30.3 |
+| RT-FT-05 | A double error in the receive status word read for data word 0 of a receive message (the buffer that is not published unknown) shall make the RT write none of the data words of the message and not publish it; it shall set the message error bit, the memory bit of the BIT word and the error code "memory". | (D9, D14) |
+| RT-FT-06 | A double error in the message count read for a publication shall cancel the publication: no status word and no count written, so that every publication changes the count for sure (D9). The RT shall set the memory bit of the BIT word and, unless a new command has come since, the message error bit, and report the error code "not published" in the event record of the message, which is written also for a subaddress without logging when `Cfg_LogErrors` = '1'. | (D9, D14) |
 
 ### 2.15 Configuration
 
@@ -242,11 +244,13 @@ Terms used below:
 | Data word not contiguous | `Rx_Contig` = '0' at a data word position | Message error | gap |
 | Too few data words | No word within 21.0 us, or a command candidate that is not contiguous at a data word position | Message error; such a command candidate is then evaluated as a command | word count low |
 | Too many data words | Line active when the status word is due | Message error | word count high |
-| RT to RT data too late or missing | 57.0 us after the receive command | Message error | RT to RT time-out |
+| RT to RT data too late or missing | First data word 57.0 us after the receive command, or none within 21.0 us of the status word of the other terminal | Message error | RT to RT time-out |
 | Wrong transmit command or status word in an RT to RT transfer | Command candidate at the position, not as expected | Message error | RT to RT format |
 | Illegal command | Table or fixed rule | Status word with message error bit (RT-IL-03) | illegal |
 | Valid command during a message | RT-SU-01 | Message discarded, new command processed | superseded |
 | Double error in a control word, table entry or data word | ECC flag of the memory response | RT-FT-01, RT-FT-02 | memory |
+| Double error in the receive status word read at data word 0 | ECC flag of the memory response | Nothing written, not published (RT-FT-05) | memory |
+| Double error in the message count read of a publication | ECC flag of the memory response | Not published (RT-FT-06) | not published |
 | Busy | `Cfg_Busy` | RT-ST-05 | busy |
 | Transmission not completed (underrun not caused by a double error) | `Tx_Result` | BIT word bit | transmit |
 | RT disabled or address invalid during a message | RT-FT-04 | Message ended | disabled |

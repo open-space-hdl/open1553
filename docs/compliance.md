@@ -90,7 +90,7 @@ section 6 of the architecture.
 | 4.4.3.1 | Operation | RT-1 | RT-CV-01, RT-CV-04 | TC-RT-01, TC-RT-12, TC-RT-18 | Verified |
 | 4.4.3.2 | Superseding valid commands | RT-1 | RT-DV-02, RT-SU-01, RT-SU-02, RT-TM-03 | TC-RT-09, TC-RT-10, TC-RT-11, TC-RT-21 | Verified |
 | 4.4.3.3 | Invalid commands | RT-1 | RT-CV-01 | TC-RT-01, TC-RT-18 | Verified |
-| 4.4.3.4 | Illegal command | RT-1 (I8) | RT-IL-01, RT-IL-03 | TC-RT-12 | Verified |
+| 4.4.3.4 | Illegal command | RT-1 (I8) | RT-IL-01, RT-IL-03 | TC-RT-05, TC-RT-12 | Verified |
 | 4.4.3.5 | Valid data reception | RT-1 | RT-BF-01, RT-MF-01 | TC-RT-03, TC-RT-19 | Verified |
 | 4.4.3.6 | Invalid data reception | RT-1 | RT-BF-01, RT-DV-01, RT-DV-02, RT-DV-03, RT-DV-06 | TC-RT-03, TC-RT-10, TC-RT-19, TC-RT-21 | Verified |
 | 4.4.4 | Bus monitor operation | BM-1 | - | - | Planned (phase c) |
@@ -186,6 +186,6 @@ Requirements of the module specifications and the test cases that verify them.
 | Module | Requirements | Verified by a test case | Without a test case |
 | --- | --- | --- | --- |
 | `o1553_codec` | 39 | 39 | - |
-| `o1553_rt` | 86 | 86 | - |
+| `o1553_rt` | 88 | 88 | - |
 
-Requirements: 125; of tested modules without a test case: 0; test cases of the plans not run by a testbench: 0.
+Requirements: 127; of tested modules without a test case: 0; test cases of the plans not run by a testbench: 0.
