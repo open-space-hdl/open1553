@@ -19,6 +19,7 @@ when a test case of a plan is not run by a testbench.
 
 import re
 import sys
+import textwrap
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -244,9 +245,8 @@ def main():
             counts[key] = counts.get(key, 0) + 1
             lines.append(f"| {clause} | {name} | {owner} | {', '.join(req_ids) or '-'} | "
                          f"{', '.join(test_ids) or '-'} | {status} |")
-    lines += [
-        "",
-        "Clauses: " + "; ".join(f"{k.lower()} {v}" for k, v in sorted(counts.items())) + ".",
+    summary = "Clauses: " + "; ".join(f"{k.lower()} {v}" for k, v in sorted(counts.items())) + "."
+    lines += [""] + textwrap.wrap(summary, width=120, break_on_hyphens=False) + [
         "",
         f"## {len(STANDARDS) + 1}. Requirements",
         "",

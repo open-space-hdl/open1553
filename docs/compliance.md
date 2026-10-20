@@ -174,7 +174,8 @@ to it. The interpretations of the standards are listed in section 6 of the archi
 | 8.7.4c | Data wrap-around, BC | BC-2 | - | - | Planned (phase b) |
 | 9.1a, 9.2a, 9.3a, b | Test and verification of the data bus system | Out of scope (project); the verification of the core follows section 9 | - | - | Out of scope |
 
-Clauses: interface verified; target hardware 1; out of scope 12; partly verified 16; planned 102; user guide 2; verified 21.
+Clauses: interface verified; target hardware 1; out of scope 12; partly verified 16; planned 102; user guide 2; verified
+21.
 
 ## 3. Requirements
 
