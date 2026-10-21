@@ -125,6 +125,10 @@ begin
         variable Ver_v   : natural;
         variable Pend_v  : natural;
         variable Use_v   : natural;
+        -- Double error read by a superseded message: read or not, flag of the next status word
+        variable Seen_v  : std_logic_vector(1 downto 0);
+        variable Ded_v   : boolean;
+        variable Tf_v    : std_logic;
 
         procedure clk (n : natural := 1) is
         begin
@@ -1317,6 +1321,71 @@ begin
                 regWrite(RegControl_c, x"000F031F");
                 memCheck(tbBuf('1', 19, 0, 2), Data_v(2), "after the scrubber");
                 regCheck(RegEccHost_c, x"00000000", "single error written back by the scrubber");
+
+                -- A double error read by the data job of a superseded message: a receive message to subaddress 20 on
+                -- bus A (its receive status word with a double error), a receive command to subaddress 21 on bus B
+                -- with its start 0 to MemLatency + 12 cycles after that of data word 0 on bus A. The new message is
+                -- published without the message error. The double error, whenever the protocol port read it
+                -- (ECC_PROTOCOL), sets ECC_DED, BIT word bit 4 and the terminal flag of the next status word, also when
+                -- it marks neither message (CORE-FT-02); both cases occur
+                memWriteErr(tbDesc('0', 20, 1), x"0000", true);
+                regRead(RegEccProtocol_c, Rd_v);
+                regWrite(RegIrqFlags_c, x"000003FF");
+                regWrite(RegBit_c, x"000000FF");
+                Seen_v := "00";
+
+                for off in 0 to MemLat_c + 12 loop
+                    readRx(21, N_v, K_v, C1_v);
+                    T_v          := now + 10 us;
+                    msgStart(0);
+                    rndData(2);
+                    Wd_v         := tbWord('1', tbCmd(Addr_c, '0', 20, 2));
+                    Wd_v.StartAt := T_v;
+                    TbBus_v.txPush(0, Wd_v);
+                    MsgN_v       := 1;
+                    sendData(2);
+                    msgStart(1);
+                    rndData(2);
+                    Wd_v         := tbWord('1', tbCmd(Addr_c, '0', 21, 2));
+                    Wd_v.StartAt := T_v + 20 us + off * Period_c;
+                    TbBus_v.txPush(1, Wd_v);
+                    MsgN_v       := 1;
+                    sendData(2);
+                    tbWaitSent(1, 1 ms);
+                    tbWaitRx(1, MsgR0_v, 1, 100 us, Ok_v);
+                    check_value(Ok_v, ERROR, "superseded double error, offset " & to_string(off) & ": status word");
+                    if Ok_v then
+                        D16_v := tbRxWord(1, MsgR0_v).Data;
+                        check_value(D16_v = st or D16_v = st(tf => '1'), ERROR,
+                                    "superseded double error, offset " & to_string(off) &
+                                    ": status word without the message error");
+                    end if;
+                    wait for 20 us;
+                    checkReceived(21, 2, C1_v + 1, "superseded double error, offset " & to_string(off));
+                    regRead(RegEccProtocol_c, Rd_v);
+                    check_value(to_integer(unsigned(Rd_v(31 downto 16))) <= 1, ERROR,
+                                "superseded double error, offset " & to_string(off) & ": at most one double error");
+                    Ded_v := Rd_v(31 downto 16) /= x"0000";
+                    regRead(RegIrqFlags_c, Rd_v);
+                    check_value(Rd_v(8) = '1', Ded_v, ERROR,
+                                "superseded double error, offset " & to_string(off) & ": ECC_DED when counted");
+                    regRead(RegBit_c, Rd_v);
+                    check_value(Rd_v(4) = '1', Ded_v, ERROR,
+                                "superseded double error, offset " & to_string(off) & ": BIT bit 4 when counted");
+                    Tf_v  := '1' when Ded_v else '0';
+                    txMsg(0, 3, 1);
+                    expectReply(2, st(tf => Tf_v), 0,
+                                "superseded double error, offset " & to_string(off) & ": next status word");
+                    if Ded_v then
+                        Seen_v(1) := '1';
+                    else
+                        Seen_v(0) := '1';
+                    end if;
+                    regWrite(RegBit_c, x"000000FF");
+                    regWrite(RegIrqFlags_c, x"000003FF");
+                end loop;
+
+                check_value(Seen_v, "11", ERROR, "superseded double error: read and not read");
 
             elsif run("test_ecss_services") then
 

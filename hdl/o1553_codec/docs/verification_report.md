@@ -33,6 +33,8 @@ Findings of the verification and their resolution:
 | The bus model sampled `Bus_TxInh` only in the middle of each half bit and missed an inhibit of one cycle between two transmissions (TC-CD-04) | The model ends a transmission at the rising edge of `Bus_TxInh` |
 | Four faults of the RTL passed every test (section 7): the data and the sync type compare of the transmission monitor (every echo fault also made the word invalid), the end of the own-transmission window, and the idle threshold | Echo faults that give a valid word with other data or the other sync type (TC-CD-18), words 0.6 us and 1.4 us after the end of a transmission (TC-CD-17), a word after a zero gap of 0.5 us (TC-CD-12) |
 | The compliance matrix showed clauses as verified whose owner block, or a block also involved, has no testbench yet | Such clauses are partly verified (`tools/compliance.py`) |
+| `Tx_Suppressed` was valid only with `Tx_Done`: a user that ends a transmission before its end could not know whether its outputs were idle, and the RT recorded a status word as sent when a command on the other bus superseded its response on a shut-down bus | `Tx_Suppressed` is a level (CD-IF-03); TC-CD-15 checks it at every clock edge, TC-RT-11 the record of the RT |
+| The code coverage of a QuestaSim run showed five reachable cases that no test exercised: both receiver outputs at '1', a sync followed by an idle line, a crossing of class Q2 after the boundary crossing behind the parity bit, a parity error ended by the next sync before the check time, and a word of another source while the monitor waits for the own word | TC-CD-10, TC-CD-18 and TC-CD-20 extended; the design was correct in all five |
 
 ## 3. Measured timing
 
@@ -110,6 +112,8 @@ among those run for the fault.
 | Encoder | Abort ignored | TC-CD-05 |
 | Encoder | Transmission with idle outputs not reported as suppressed | TC-CD-15 |
 | Encoder | Contiguous next word starts at half bit 1 | TC-CD-03 |
+| Encoder | `Tx_Suppressed` '0' outside a transmission | TC-CD-15 |
+| Encoder | `Tx_Suppressed` without the cycle in progress (the register only) | TC-CD-15 |
 | Bus selector | Shutdown does not disable the transmitter | TC-CD-15 |
 | Bus selector | Override of the shutdown ignored | TC-CD-15 |
 | Bus selector | Fail-safe state not in the transmitter enable (outputs still forced idle) | TC-CD-16 |
@@ -129,6 +133,7 @@ among those run for the fault.
 | Transmission monitor | Sync type of the own word not compared | TC-CD-18 |
 | Transmission monitor | Monitor enable ignored | TC-CD-18 |
 | Transmission monitor | Words with idle outputs expected | TC-CD-18 |
+| Transmission monitor | A word that is not own taken as the own word | TC-CD-18 |
 | Decoder | Glitch filter one sample shorter | TC-CD-09 (all configurations) |
 | Decoder | Parity not checked | TC-CD-10 |
 | Decoder | Sync type inverted | TC-CD-06 |
@@ -154,8 +159,12 @@ among those run for the fault.
 | Decoder | Falling mid-bit crossing decoded as zero | TC-CD-06 |
 | Decoder | Line activity only while a word is decoded | TC-CD-20 (all configurations) |
 | Decoder | Line activity ends at the first zero sample | TC-CD-20 |
+| Decoder | Idle line after a sync not reported | TC-CD-10 |
+| Decoder | Parity error ended by an early sync reported valid | TC-CD-10 |
+| Decoder | Every crossing after the boundary crossing behind the parity bit except a sync half a bit count error | TC-CD-10 |
 | Top level | `RxP` and `RxN` of bus B swapped | TC-CD-13 |
 | Top level | `Bus_RxEn` always '1' | TC-CD-14 |
+| Top level | Both receiver outputs at '1' passed to the decoder as a line state | TC-CD-20 |
 | Top level | Decoder enabled while its bus is disabled | TC-CD-14 |
 | Package | Even parity | TC-CD-02 |
 

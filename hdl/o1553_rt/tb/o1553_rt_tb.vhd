@@ -154,6 +154,7 @@ begin
         variable Hit_v     : natural;
         variable Me_v      : std_logic;
         variable Seen_v    : std_logic_vector(1 downto 0);
+        variable Ded_v     : boolean;
 
         procedure clk (n : natural := 1) is
         begin
@@ -663,6 +664,21 @@ begin
 
             for i in r0 to J_v - 1 loop
                 if TbMem_v.rdTime(i) > T_v - (MemLatency_g + 2) * Period_c then
+                    return true;
+                end if;
+            end loop;
+
+            return false;
+        end function;
+
+        -- A read of the word addr in the memory read log from index r0
+        impure function readLogged (
+            r0   : natural;
+            addr : natural) return boolean is
+        begin
+
+            for i in r0 to TbMem_v.rdCount - 1 loop
+                if TbMem_v.rdAddr(i) = addr then
                     return true;
                 end if;
             end loop;
@@ -1238,12 +1254,29 @@ begin
                         TbMem_v.setErr(K_v, TbMemDouble);
                     end if;
                     N_v := TbEv_v.count(TbEvResetReq);
+                    -- Mode code 2 on bus B with its event 3 cycles after the end of the status word (addressed) or
+                    -- after the presentation cycle (broadcast), inside the cycles of a reset: answered
+                    T_v := now + 10 us;
+                    msgStart(0);
                     if c mod 2 = 0 then
-                        mcMsg(0, 8);
-                        expectReply(1, st(me => '1'), Resp6_c, "mode code 8 without a reset, case " & to_string(c));
+                        sendAt('1', tbCmd(Addr_c, '1', 31, 8), T_v);
+                        T2_v := T_v + 19.5 us + Resp6_c * Period_c + 18.5 us;
                     else
-                        mcMsg(0, 8, addr => 31);
-                        expectNoReply("broadcast mode code 8 without a reset, case " & to_string(c));
+                        sendAt('1', tbCmd(31, '1', 31, 8), T_v);
+                        T2_v := T_v + 19.5 us + (Resp6_c - 3 * H_c - TxLat_c - 1) * Period_c;
+                    end if;
+                    AR0_v := MsgR0_v;
+                    msgStart(1);
+                    sendAt('1', tbCmd(Addr_c, '1', 31, 2), T2_v + (3 - RxLat_c) * Period_c - 19.5 us);
+                    if c mod 2 = 0 then
+                        expectReply(1, st(me => '1'), Resp6_c, "mode code 2 after mode code 8, case " & to_string(c),
+                                    other => false);
+                        check_value(tbRxCount(0), AR0_v + 1, ERROR, "mode code 8, case " & to_string(c) & ": status word");
+                        check_value(tbRxWord(0, AR0_v).Data, st(me => '1'), ERROR,
+                                    "mode code 8, case " & to_string(c) & ": status word with the message error");
+                    else
+                        expectReply(1, st(me => '1', bcr => '1'), Resp6_c,
+                                    "mode code 2 after a broadcast mode code 8, case " & to_string(c));
                     end if;
                     clk(20);
                     check_value(TbEv_v.count(TbEvResetReq), N_v, ERROR, "mode code 8, case " & to_string(c) & ": no reset");
@@ -1417,6 +1450,7 @@ begin
                 TbCfgBcstEn <= '0';
 
                 for i in 0 to 3 loop
+                    N_v := recCount;
                     msgStart(i mod 2);
                     sendWord('1', tbCmd(Addr_c, '0', 4, 2), 4 us);
                     if i = 0 then
@@ -1429,6 +1463,8 @@ begin
                         sendWord('1', tbCmd(Other_c, '1', 0, 2));
                     end if;
                     expectNoReply("RT to RT, wrong transmit command " & to_string(i));
+                    check_value(recCount, N_v + 1, ERROR, "RT to RT, wrong transmit command " & to_string(i) &
+                                                          ": one record at once");
                     checkLastErr(7, "RT to RT, wrong transmit command " & to_string(i));
                 end loop;
 
@@ -1771,13 +1807,21 @@ begin
 
                 -- (a) to (c): a valid command on bus B with its event swept cycle by cycle while reads of a message on
                 -- bus A are in flight (architecture section 6.2). The new command is answered from its own buffer, the
-                -- message on bus A ends with "superseded"; the memory read log shows the stale responses (staleRead)
+                -- message on bus A ends with "superseded"; the memory read log shows the stale responses (staleRead).
+                -- (b2) and (c2): (b) and (c) with a double error in the read in flight and a receive command on bus B:
+                -- the double error of the old message never reaches the new one (no message error, published)
                 setCtrl('1', 9, 0);
                 setCtrl('1', 11, 1);
                 TbMem_v.hostWrite(tbTableAddr('1', 11, 0), x"0000");
 
-                for part in 0 to 2 loop
+                for part in 0 to 4 loop
                     Hit_v := 0;
+                    if part = 3 then
+                        TbMem_v.setErr(tbBufAddr('1', 10, 0, 2), TbMemDouble);
+                    elsif part = 4 then
+                        TbMem_v.setErr(tbBufAddr('1', 10, 0, 2), TbMemOk);
+                        TbMem_v.setErr(tbDescAddr('0', 12, 1), TbMemDouble);
+                    end if;
 
                     for off in 0 to MemLatency_g + 10 loop
                         R0_v := TbMem_v.rdCount;
@@ -1793,8 +1837,8 @@ begin
                                 -- B 1 to MemLatency_g + 11 cycles after it
                                 sendAt('1', tbCmd(Addr_c, '1', 11, 2), T_v);
                                 T2_v := T_v + (off + 1) * Period_c;
-                            when 1 =>
-                                -- (b) Fetch of data word 1 of a transmission of subaddress 10: around the cycle in which
+                            when 1 | 3 =>
+                                -- (b) Fetch of data word 2 of a transmission of subaddress 10: around the cycle in which
                                 -- the encoder takes data word 0 (the start of the parity bit of the status word)
                                 sendAt('1', tbCmd(Addr_c, '1', 10, 32), T_v);
                                 T2_v := T_v + 17.5 us + (Resp6_c - TxLat_c + off - 2 - RxLat_c) * Period_c;
@@ -1811,34 +1855,77 @@ begin
                         AR0_v := MsgR0_v;
                         AT0_v := MsgT0_v;
                         N_v   := to_integer(unsigned(mem(tbDescAddr('0', 12, 2))));
+                        B_v   := to_integer(unsigned(mem(tbDescAddr('0', 13, 2))));
                         msgStart(1);
-                        sendAt('1', tbCmd(Addr_c, '1', 9, 2), T2_v);
-                        expectReply(3, st, Resp6_c, "sweep " & to_string(part) & ", offset " & to_string(off),
-                                    other => false);
+                        if part <= 2 then
+                            sendAt('1', tbCmd(Addr_c, '1', 9, 2), T2_v);
+                            expectReply(3, st, Resp6_c, "sweep " & to_string(part) & ", offset " & to_string(off),
+                                        other => false);
 
-                        for k in 0 to 1 loop
-                            check_value(replyData(k), mem(tbBufAddr('1', 9, 0, k)), ERROR,
-                                        "sweep " & to_string(part) & ", offset " & to_string(off) & ": data word " &
-                                        to_string(k));
-                        end loop;
+                            for k in 0 to 1 loop
+                                check_value(replyData(k), mem(tbBufAddr('1', 9, 0, k)), ERROR,
+                                            "sweep " & to_string(part) & ", offset " & to_string(off) &
+                                            ": data word " & to_string(k));
+                            end loop;
+
+                        else
+                            -- (the double error, when read for the old message before the new command, sets BIT bit 4
+                            -- and with it the terminal flag of the new status word)
+                            rndData(2);
+                            sendAt('1', tbCmd(Addr_c, '0', 13, 2), T2_v);
+                            sendData(2);
+                            tbWaitRx(1, MsgR0_v, 1, 200 us, Ok_v);
+                            check_value(Ok_v, ERROR, "sweep " & to_string(part) & ", offset " & to_string(off) &
+                                                     ": status word of the new command");
+                            if Ok_v then
+                                W_v := tbRxWord(1, MsgR0_v).Data;
+                                check_value(W_v = st or W_v = st(tf => '1'), ERROR,
+                                            "sweep " & to_string(part) & ", offset " & to_string(off) &
+                                            ": status word of the new command without the message error");
+                            end if;
+                        end if;
 
                         tbWaitSent(0, 1 ms);
+                        tbWaitSent(1, 1 ms);
                         wait for 40 us;
-                        if part = 1 then
+                        if part = 1 or part = 3 then
                             check_value(TbEv_v.count(TbEvTxAbort), K_v + 1, ERROR,
-                                        "sweep 1, offset " & to_string(off) & ": transmission on bus A aborted");
+                                        "sweep " & to_string(part) & ", offset " & to_string(off) &
+                                        ": transmission on bus A aborted");
                             check_value(mem(tbDescAddr('1', 10, 2)), x"0000", ERROR,
-                                        "sweep 1, offset " & to_string(off) & ": not published");
+                                        "sweep " & to_string(part) & ", offset " & to_string(off) & ": not published");
                         else
                             check_value(tbRxCount(0), AR0_v, ERROR,
                                         "sweep " & to_string(part) & ", offset " & to_string(off) & ": no word on bus A");
                         end if;
                         check_value(to_integer(unsigned(mem(tbDescAddr('0', 12, 2)))), N_v, ERROR,
                                     "sweep " & to_string(part) & ", offset " & to_string(off) & ": SA 12 not published");
-                        checkUntouched('0', 9, 0, "sweep " & to_string(part) & ", offset " & to_string(off));
-                        checkUntouched('0', 9, 1, "sweep " & to_string(part) & ", offset " & to_string(off));
-                        checkLastErr(9, "sweep " & to_string(part) & ", offset " & to_string(off));
-                        if staleRead(R0_v, tbTableAddr('1', 9, 0)) then
+                        if part <= 2 then
+                            checkUntouched('0', 9, 0, "sweep " & to_string(part) & ", offset " & to_string(off));
+                            checkUntouched('0', 9, 1, "sweep " & to_string(part) & ", offset " & to_string(off));
+                            checkLastErr(9, "sweep " & to_string(part) & ", offset " & to_string(off));
+                            Ok_v := staleRead(R0_v, tbTableAddr('1', 9, 0));
+                        else
+                            checkReceived(13, 2, pubBuf(13), B_v + 1, '0',
+                                          "sweep " & to_string(part) & ", offset " & to_string(off) & ": SA 13");
+                            Ok_v := staleRead(R0_v, tbTableAddr('0', 13, 0));
+                            -- The double error of the old message, when it was read, is still reported: BIT bit 4 (the
+                            -- double error event of the EDAC monitor) and the terminal flag of the next status word
+                            if part = 3 then
+                                Ded_v := readLogged(R0_v, tbBufAddr('1', 10, 0, 2));
+                            else
+                                Ded_v := readLogged(R0_v, tbDescAddr('0', 12, 1));
+                            end if;
+                            check_value(TbStatBit(4) = '1', Ded_v, ERROR,
+                                        "sweep " & to_string(part) & ", offset " & to_string(off) &
+                                        ": BIT bit 4 exactly when the double error was read");
+                            Me_v := '1' when Ded_v else '0';
+                            txMsg(0, 9, 1);
+                            expectReply(2, st(tf => Me_v), Resp6_c,
+                                        "sweep " & to_string(part) & ", offset " & to_string(off) & ": next status word");
+                            pulseBitClr(x"FF");
+                        end if;
+                        if Ok_v then
                             Hit_v := Hit_v + 1;
                         end if;
                     end loop;
@@ -1848,6 +1935,7 @@ begin
                                                   "after the start of the lookup of the new command");
                 end loop;
 
+                TbMem_v.setErr(tbDescAddr('0', 12, 1), TbMemOk);
                 TbMem_v.hostWrite(tbTableAddr('1', 11, 0), x"FFFF");
 
                 -- (d) A command on bus B with its event 2 to MemLatency_g + 22 cycles after the cycle of Tx_Done of a
@@ -2784,17 +2872,22 @@ begin
 
                 -- A receive command without any data word: a valid command after a gap is evaluated as a command,
                 -- an idle bus ends the message at the word timer
+                -- (the new command 0.6 us after the receive command: the line idle for less than 1.0 us, the skip
+                -- mark of the message error cleared for that word)
                 for i in 0 to 1 loop
+                    N_v := recCount;
                     msgStart(i);
                     sendWord('1', tbCmd(Addr_c, '0', 11, 4), 4 us);
                     if i = 0 then
-                        sendWord('1', tbCmd(Addr_c, '1', 31, 2), ShortGap_c(0));
+                        sendWord('1', tbCmd(Addr_c, '1', 31, 2), ShortGap_c(1));
                         expectReply(1, st(me => '1'), Resp6_c, "receive command alone, then a new command");
-                        checkLastErr(4, "receive command alone, then a new command");
                     else
                         expectNoReply("receive command alone, idle bus");
-                        checkLastErr(4, "receive command alone, idle bus");
-                        checkStatus(1, st(me => '1'), "receive command alone, idle bus");
+                    end if;
+                    check_value(recCount, N_v + 1, ERROR, "receive command alone, case " & to_string(i) & ": one record");
+                    checkLastErr(4, "receive command alone, case " & to_string(i));
+                    if i = 1 then
+                        checkStatus(0, st(me => '1'), "receive command alone, idle bus");
                     end if;
                     check_value(mem(tbDescAddr('0', 11, 2)), x"0000", ERROR, "receive command alone: not published");
                 end loop;
