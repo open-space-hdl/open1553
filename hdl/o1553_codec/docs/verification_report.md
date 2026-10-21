@@ -2,9 +2,8 @@
 
 ## 1. Test results
 
-Run in the GHDL CI of the repository, GitHub Actions run 39412168159 on commit 9a9b6bf, with GHDL 6.0.0 (mcode),
-VUnit 5.0.0.dev7 and UVVM 2026.03.20: `python run.py -p 4 --xunit-xml results.xml`, the tests of `o1553_codec_tb`.
-The same 60 tests pass in a local run of the same tree, 0 skipped.
+Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 87a8123: `python run.py -p 2 --xunit-xml
+results.xml`, 201 tests of the repository, 201 passed, 0 skipped; the tests of `o1553_codec_tb` below.
 
 The QuestaSim regression, with code coverage and in the optimised run without it, runs for the release of the core;
 its results and the code coverage go to `docs/coverage.md` (section 6).
