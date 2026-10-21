@@ -602,7 +602,9 @@ begin
                 -- First answer: status word and the initialised buffer at 6.0 us
                 txMsg(1, 3, 2);
                 expectReply(3, st, Resp6_c, "first transmit command");
-                check_value(replyData(0) & replyData(1), x"00000000", ERROR, "initialised transmit buffer");
+                -- (one word per check: QuestaSim gave word 1 for both operands of replyData(0) & replyData(1))
+                check_value(replyData(0), x"0000", ERROR, "initialised transmit buffer, word 0");
+                check_value(replyData(1), x"0000", ERROR, "initialised transmit buffer, word 1");
                 -- Default tables: subaddress 8 illegal, mode code 17 with T/R = '1' reserved (message error), mode
                 -- code 2 legal
                 rndData(1);
@@ -1354,11 +1356,13 @@ begin
                 regWrite(RegControl_c, x"000B033F");
                 txMsg(1, 1, 2);
                 expectReply(3, st, 0, "transmit subaddress 1 without the frame service");
-                check_value(replyData(0) & replyData(1), x"80012222", ERROR, "health word, buffer word 1");
+                check_value(replyData(0), x"8001", ERROR, "health word without the frame service");
+                check_value(replyData(1), x"2222", ERROR, "buffer word 1 without the frame service");
                 regWrite(RegControl_c, x"0007033F");
                 txMsg(1, 1, 2);
                 expectReply(3, st, 0, "transmit subaddress 1 without the health service");
-                check_value(replyData(0) & replyData(1), x"111100AB", ERROR, "buffer word 0, frame number");
+                check_value(replyData(0), x"1111", ERROR, "buffer word 0 without the health service");
+                check_value(replyData(1), x"00AB", ERROR, "frame number without the health service");
                 regWrite(RegControl_c, x"000F033F");
                 -- Health reset: subaddress 1 receive word 0 clears the bits written
                 Data_v(0) := x"8000";

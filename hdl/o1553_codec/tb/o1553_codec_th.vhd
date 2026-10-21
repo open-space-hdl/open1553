@@ -46,6 +46,10 @@ architecture sim of o1553_codec_th is
     -- The clock period follows from the frequency generic of the testbench
     constant Period_c : time := 1 sec / ClkFreqHz_g;
 
+    -- Receiver outputs of the model
+    signal ModelRxP : std_logic_vector(1 downto 0);
+    signal ModelRxN : std_logic_vector(1 downto 0);
+
 begin
 
     i_ti_uvvm_engine : entity uvvm_vvc_framework.ti_uvvm_engine;
@@ -108,9 +112,12 @@ begin
             Bus_TxN   => TbBusTxN,
             Bus_TxInh => TbBusTxInh,
             Bus_RxEn  => TbBusRxEn,
-            Bus_RxP   => TbBusRxP,
-            Bus_RxN   => TbBusRxN
+            Bus_RxP   => ModelRxP,
+            Bus_RxN   => ModelRxN
         );
+
+    TbBusRxP <= ModelRxP or TbRxBoth;
+    TbBusRxN <= ModelRxN or TbRxBoth;
 
     -- Event log: an output seen at a rising edge was set at the edge before
     p_log : process (TbClk) is

@@ -81,8 +81,8 @@ section 6 of the architecture.
 | 4.3.3.6.7.3 | Mode command without data word (broadcast) | RT-1 | RT-MF-09, RT-MF-10 | TC-RT-08 | Partly verified; planned (phase a) |
 | 4.3.3.6.7.4 | Mode command with data word (broadcast) | RT-1 | RT-MF-09, RT-MF-10 | TC-RT-08 | Partly verified; planned (phase a) |
 | 4.3.3.7 | Intermessage gap | BC-2 | CD-DE-09, CD-DE-10 | TC-CD-12, TC-CD-15, TC-CD-17 | Partly verified; planned (phase b) |
-| 4.3.3.8 | Response time | RT-1 | CD-DE-08, CD-DE-10, CD-EN-06, CORE-RT-02, RT-TM-01 | TC-CD-03, TC-CD-04, TC-CD-07, TC-CD-15, TC-CD-17, TC-CORE-04, TC-RT-05 | Verified |
-| 4.3.3.9 | Minimum no-response time-out | RT-1 | CD-DE-08 | TC-CD-07 | Partly verified; planned (phase a) |
+| 4.3.3.8 | Response time | RT-1 | CD-DE-08, CD-DE-10, CD-EN-06, CORE-RT-02, RT-TM-01 | TC-CD-03, TC-CD-04, TC-CD-07, TC-CD-10, TC-CD-15, TC-CD-17, TC-CORE-04, TC-RT-05 | Verified |
+| 4.3.3.9 | Minimum no-response time-out | RT-1 | CD-DE-08 | TC-CD-07, TC-CD-10 | Partly verified; planned (phase a) |
 | 4.4.1.1 | Word validation | CD-3 | CD-DE-06, CD-DE-07, CD-DE-11, CD-IF-04, RT-DV-01, RT-IF-01 | TC-CD-06, TC-CD-10, TC-CD-11, TC-CD-12, TC-CD-13, TC-CD-19, TC-RT-03, TC-RT-10, TC-RT-21 | Verified |
 | 4.4.1.2 | Transmission continuity | CD-3 | CD-DE-07, CD-DE-09, RT-DV-01, RT-IF-01 | TC-CD-10, TC-CD-12, TC-CD-19, TC-RT-03, TC-RT-10, TC-RT-21 | Verified |
 | 4.4.1.3 | Terminal fail-safe | CD-4 | CD-BS-02, CD-FS-01, CD-FS-02, CD-FS-03, RT-CV-03, RT-IF-03 | TC-CD-14, TC-CD-15, TC-CD-16, TC-RT-06, TC-RT-20 | Verified |
@@ -90,7 +90,7 @@ section 6 of the architecture.
 | 4.4.3.1 | Operation | RT-1 | RT-CV-01, RT-CV-04 | TC-RT-01, TC-RT-12, TC-RT-18 | Verified |
 | 4.4.3.2 | Superseding valid commands | RT-1 | RT-DV-02, RT-SU-01, RT-SU-02, RT-TM-03 | TC-RT-09, TC-RT-10, TC-RT-11, TC-RT-21 | Verified |
 | 4.4.3.3 | Invalid commands | RT-1 | RT-CV-01 | TC-RT-01, TC-RT-18 | Verified |
-| 4.4.3.4 | Illegal command | RT-1 (I8) | RT-IL-01, RT-IL-03 | TC-RT-05, TC-RT-12 | Verified |
+| 4.4.3.4 | Illegal command | RT-1 (I8) | RT-IL-01, RT-IL-03 | TC-RT-05, TC-RT-07, TC-RT-12 | Verified |
 | 4.4.3.5 | Valid data reception | RT-1 | RT-BF-01, RT-MF-01 | TC-RT-03, TC-RT-19 | Verified |
 | 4.4.3.6 | Invalid data reception | RT-1 | CORE-BO-01, RT-BF-01, RT-DV-01, RT-DV-02, RT-DV-03, RT-DV-06 | TC-CORE-08, TC-RT-03, TC-RT-10, TC-RT-19, TC-RT-21 | Verified |
 | 4.4.4 | Bus monitor operation | BM-1 | - | - | Planned (phase c) |
@@ -145,9 +145,9 @@ section 6 of the architecture.
 | 6.3a | Terminal operation | RT-1 | RT-CV-01, RT-SU-01 | TC-RT-01, TC-RT-11, TC-RT-18, TC-RT-21 | Partly verified; planned (phase a) |
 | 6.4a to d | Subaddress usage | RT-4 (I8) | RT-BF-03, RT-SV-01, RT-SV-05 | TC-RT-14, TC-RT-15 | Verified |
 | 6.5a | No automatic retries | BC-2 | - | - | Planned (phase b) |
-| 7.1.1a | TimeData primitive | RT-6 (deliver) | HI-EV-03, RT-EV-02, RT-SV-02 | TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-15, TC-RT-16 | Partly verified; planned (phase a) |
-| 7.1.2a | TimeSynchronize primitive | RT-6 (deliver) | HI-EV-03, RT-EV-02, RT-IF-07, RT-SV-03 | TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-06, TC-RT-15, TC-RT-16 | Partly verified; planned (phase a) |
-| 7.2.1a | CommunicationSynchronize primitive | RT-6 (deliver) | HI-EV-03, RT-EV-02, RT-IF-07, RT-SV-03 | TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-06, TC-RT-15, TC-RT-16 | Partly verified; planned (phase a) |
+| 7.1.1a | TimeData primitive | RT-6 (deliver) | HI-EV-03, RT-EV-02, RT-SV-02 | TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-11, TC-RT-15, TC-RT-16 | Partly verified; planned (phase a) |
+| 7.1.2a | TimeSynchronize primitive | RT-6 (deliver) | HI-EV-03, RT-EV-02, RT-IF-07, RT-SV-03 | TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-06, TC-RT-11, TC-RT-15, TC-RT-16 | Partly verified; planned (phase a) |
+| 7.2.1a | CommunicationSynchronize primitive | RT-6 (deliver) | HI-EV-03, RT-EV-02, RT-IF-07, RT-SV-03 | TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-06, TC-RT-11, TC-RT-15, TC-RT-16 | Partly verified; planned (phase a) |
 | 7.3.1a, b, 7.3.2a | Set Data service primitives | BC-2 | - | - | Planned (phase b) |
 | 7.4.1a, b, 7.4.2a | Get Data service primitives | BC-2 | - | - | Planned (phase b) |
 | 7.5.1a | Data block transfer primitive | DB-1 | - | - | Planned (phase d) |
