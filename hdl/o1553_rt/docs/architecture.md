@@ -78,7 +78,7 @@ sequencer releases them. The address input (RT-5) synchronises and validates the
 | `Cfg_WrapEn`, `Cfg_TimeEn`, `Cfg_FrameEn`, `Cfg_HealthEn` | 1 each | level | '1' | ECSS functions of D12 |
 | `Cfg_HealthSet` | 16 | one-cycle | | Set health word bits (RT-SV-05) |
 | `Cfg_AddrCheck` | 1 | one-cycle | | Validate the address again (RT-AD-02) |
-| `Ecc_DedEvent` | 1 | one-cycle | | Double error found by the scrubber or a host read (D14) |
+| `Ecc_DedEvent` | 1 | one-cycle | | Double error of any read of the buffer memory: the scrubber, a host read, a read of the RT, also one of a superseded message (the EDAC monitor of `o1553_host`, D14) |
 
 ### 3.2 State outputs
 
@@ -301,6 +301,13 @@ complete `rtDecision` cycles after the command event: `rtDecision` = `MemLatency
 TC-RT-05 measures it at `rtRespMin` with a wait cycle on every request, also while the publication and the record of
 the message before are written.
 
+A new lookup ends the data job of the message that it superseded. The reads of that message still in flight keep
+their place in the response order but are marked stale, and their responses are dropped. A result of its data job
+that the buffer access registered in the cycle before the new lookup reached it is ignored by the sequencer in the
+cycle after the new lookup started, as the result of a superseded lookup is. A double error read for a superseded
+message therefore marks neither message; the EDAC monitor reports it through `Ecc_DedEvent` (BIT bit 4), as every
+double error of the buffer memory.
+
 ### 6.3 Substitutions
 
 | Transmit subaddress | Words | Source |
@@ -369,5 +376,6 @@ address 31, and latches the address and the result. The sequencer uses only the 
   registers rely on the TMR of the synthesis tool; the address straps are synchronised with `SyncTmr_g` = true.
 - Double errors (D14): a lookup with a double error ends the decision with "status word only" and error code 10; a data
   word read with a double error is not presented, so the encoder ends the transmission after the word before it
-  (underrun); both set BIT bit 4.
+  (underrun); both set BIT bit 4. Every double error of the buffer memory, also one read for a superseded message,
+  sets BIT bit 4 through `Ecc_DedEvent` (section 6.2).
 - The RT has no memory of its own; the buffer memory and its ECC belong to `o1553_host`.

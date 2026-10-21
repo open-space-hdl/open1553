@@ -451,8 +451,9 @@ begin
         end if;
 
         -- Receive data word after a double error in the receive status word of the subaddress (its buffers unknown):
-        -- nothing is written, the message is not published (RT-FT-01)
-        if Dw_Done = '1' and Dw_Ded = '1' and r.Tr = '0' and not r.Ded and r.State /= Idle_s then
+        -- nothing is written, the message is not published (RT-FT-01). A done in the cycle after a new lookup started
+        -- belongs to the message that the new command superseded
+        if Dw_Done = '1' and Dw_Ded = '1' and r.Tr = '0' and not r.Ded and r.State /= Idle_s and r.LkStart = '0' then
             v.Ded    := true;
             v.SetMe  := '1';
             v.BitMem := '1';
