@@ -2893,6 +2893,17 @@ begin
                     check_value(mem(tbDescAddr('0', 11, 2)), x"0000", ERROR, "receive command alone: not published");
                 end loop;
 
+                -- The command after the gap a broadcast mode code 1 (no response), mode code 2 0.6 us after it (the
+                -- line never idle for 1.0 us): the skip mark of the message error does not outlast the command after
+                -- the gap, mode code 2 is answered (RT-TM-03)
+                N_v := TbEv_v.count(TbEvTimeSync);
+                msgStart(1);
+                sendWord('1', tbCmd(Addr_c, '0', 11, 4), 4 us);
+                sendWord('1', tbCmd(31, '1', 31, 1), ShortGap_c(1));
+                sendWord('1', tbCmd(Addr_c, '1', 31, 2), ShortGap_c(1));
+                expectReply(1, st(bcr => '1'), Resp6_c, "mode code 2 0.6 us after a broadcast mode code 1 after the gap");
+                check_value(TbEv_v.count(TbEvTimeSync), N_v + 1, ERROR, "broadcast mode code 1 after the gap executed");
+
                 -- The new command on the other bus during the short message supersedes it: no message error
                 T_v := now + 10 us;
                 msgStart(0);
