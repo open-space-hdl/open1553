@@ -182,7 +182,7 @@ control word of subaddress 31 of each T/R bit serve the mode codes of both.
 | Record word | Content |
 | --- | --- |
 | 0, 1 | Command word; status word (as sent or as it would have been sent) |
-| 2 | 3 to 0: error code (0 none); 4: bus ('1' = B); 5: broadcast; 6: status word sent; 7: RT to RT transfer; 8: buffer; 14 to 9: data words transferred; 15: interrupt requested |
+| 2 | 3 to 0: error code (0 none); 4: bus ('1' = B); 5: broadcast; 6: status word sent (the status word went onto the bus: its outputs were driven from the start of the transmission to the end of the message, '0' when the transmitter of the bus was shut down); 7: RT to RT transfer; 8: buffer; 14 to 9: data words transferred; 15: interrupt requested |
 | 3, 4 | Data word of a mode command; transmit command of an RT to RT transfer |
 | 5, 6 | Time tag of the command, low and high half (microseconds, `TIME_TAG`) |
 

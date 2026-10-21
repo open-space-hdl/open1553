@@ -43,7 +43,7 @@ line state of its bus into word events.
 | `Tx_Busy` | 1 | out | Transmission in progress |
 | `Tx_Done` | 1 | out | One-cycle event: the transmission has ended |
 | `Tx_Result` | 2 | out | With `Tx_Done`: "00" complete, "01" ended after an underrun, "10" aborted |
-| `Tx_Suppressed` | 1 | out | With `Tx_Done`: the outputs of the bus were idle for at least part of the transmission |
+| `Tx_Suppressed` | 1 | out | Level. During a transmission: the outputs of its bus have been idle in at least one of its cycles, this cycle included; with `Tx_Done`: the same for the whole transmission; '1' outside a transmission |
 | `Rx_Valid` | 2 | out | One-cycle word event per bus |
 | `Rx_Sync` | 2 | out | Sync type per bus ('1' command/status) |
 | `Rx_Data` | 32 | out | Data bits, bus b in bits 16b+15 to 16b |
@@ -120,8 +120,10 @@ half bit 39 of the word before, the words are contiguous (CD-EN-05).
   positive, `TxN` = symbol negative, `TxInh` = '0'. Otherwise, and on the other bus, the outputs are idle.
 - `Sel_TxActive(b)` is '1' while bus b is driven; it opens the own-transmission window of the decoder (section 7.6),
   so a transmission with idle outputs marks no word on its bus as own (CD-DE-10).
-- The encoder sets its suppressed flag in every cycle in which it is active and its bus is not driven; it is reported
-  with `Tx_Done` as `Tx_Suppressed`.
+- The encoder clears its suppressed flag when it takes the first word of a transmission and sets it in every cycle in
+  which it is active and its bus is not driven. `Tx_Suppressed` is the flag or `Enc_TxOff` while the encoder is
+  active, the flag in the cycle of `Tx_Done`, and '1' otherwise: a user can sample it at any time of a transmission,
+  also when it ends the transmission with `Tx_Abort`.
 - The selector is combinational apart from `Shutdown` and `Cut`, so the fail-safe registers are the only register
   stage between the encoder and the ports: `txLatency` = 2 (encoder state register, output register).
 

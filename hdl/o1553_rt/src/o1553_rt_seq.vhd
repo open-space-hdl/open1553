@@ -267,10 +267,13 @@ begin
         variable Log_v      : boolean;
         variable Words_v    : natural range 0 to 32;
 
-        -- End of the message: record, message error, skip mark, transmission aborted when still running
+        -- End of the message: record, message error, skip mark, transmission aborted when still running. The inputs
+        -- that the procedure reads are parameters, so that process (all) has them in its sensitivity list
         procedure endMessage (
-            err   : RtErr_t;
-            msgEr : boolean) is
+            err       : RtErr_t;
+            msgEr     : boolean;
+            logErrors : std_logic;
+            txSupp    : std_logic) is
         begin
             Sw_v := StatusWord;
             -- The message error bit of an illegal command or a lookup double error may not have reached RT-2 yet
@@ -290,16 +293,18 @@ begin
             end if;
             v.TxVal := '0';
             -- Event record (architecture section 4.4)
-            Log_v   := (r.DecDone and r.LogEn = '1') or (err /= RtErrNone_c and Cfg_LogErrors = '1');
+            Log_v   := (r.DecDone and r.LogEn = '1') or (err /= RtErrNone_c and logErrors = '1');
             Words_v := r.TxSent;
             if r.Tr = '0' then
                 Words_v := r.K;
             end if;
-            Info_v              := (others => '0');
-            Info_v(3 downto 0)  := err;
-            Info_v(4)           := r.MsgBus;
-            Info_v(5)           := r.Bcst;
-            Info_v(6)           := r.StatusSent and not (Tx_Done and Tx_Suppressed);
+            Info_v             := (others => '0');
+            Info_v(3 downto 0) := err;
+            Info_v(4)          := r.MsgBus;
+            Info_v(5)          := r.Bcst;
+            -- Status word sent: presented, and the outputs of its bus driven from the start of the transmission to the
+            -- end of the message (Tx_Suppressed is a level, also without Tx_Done)
+            Info_v(6)           := r.StatusSent and not txSupp;
             Info_v(8)           := Dw_Buf;
             Info_v(14 downto 9) := std_logic_vector(to_unsigned(Words_v, 6));
             if r.RtRt then
@@ -311,7 +316,7 @@ begin
             -- A message that is published gets a record also when its publication fails and Cfg_LogErrors is set;
             -- the buffer access writes that record only then (RT-EV-01)
             v.RcCond := '0';
-            if not Log_v and v.PbStart = '1' and Cfg_LogErrors = '1' then
+            if not Log_v and v.PbStart = '1' and logErrors = '1' then
                 v.RcCond := '1';
             end if;
             if Log_v or v.RcCond = '1' then
@@ -410,7 +415,7 @@ begin
 
         -- RT disabled or address invalid during a message (RT-FT-04)
         if r.State /= Idle_s and r.State /= Reset_s and (Cfg_RtEn = '0' or AddrValid = '0') then
-            endMessage(RtErrDisabled_c, false);
+            endMessage(RtErrDisabled_c, false, Cfg_LogErrors, Tx_Suppressed);
         end if;
 
         -- Lookup result (architecture section 6.2)
@@ -504,18 +509,18 @@ begin
                 when RxCmd_s =>
                     if Inv_v(B_v) = '1' then
                         Consumed_v(B_v) := '1';
-                        endMessage(RtErrWord_c, true);
+                        endMessage(RtErrWord_c, true, Cfg_LogErrors, Tx_Suppressed);
                     elsif DataW_v(B_v) = '1' then
                         Consumed_v(B_v) := '1';
                         if Rx_Contig(B_v) = '1' then
                             v.State := RxData_s;
                         else
-                            endMessage(RtErrGap_c, true);
+                            endMessage(RtErrGap_c, true, Cfg_LogErrors, Tx_Suppressed);
                         end if;
                     elsif Cand_v(B_v) = '1' then
                         if Rx_Contig(B_v) = '0' then
                             -- The BC ended the message: too short; the word is evaluated as a command (RT-DV-02)
-                            endMessage(RtErrCountLow_c, true);
+                            endMessage(RtErrCountLow_c, true, Cfg_LogErrors, Tx_Suppressed);
                             v.Skip(B_v) := '0';
                         elsif Word_v(10) = '1' and cmdAddr(Word_v) /= Addr and cmdAddr(Word_v) /= "11111" and
                               cmdSa(Word_v) /= 0 and cmdSa(Word_v) /= 31 then
@@ -526,10 +531,10 @@ begin
                             v.State         := RxStatus_s;
                         elsif ValidC_v(B_v) = '0' then
                             Consumed_v(B_v) := '1';
-                            endMessage(RtErrRtRtForm_c, true);
+                            endMessage(RtErrRtRtForm_c, true, Cfg_LogErrors, Tx_Suppressed);
                         end if;
                     elsif r.WordTimer = 0 then
-                        endMessage(RtErrCountLow_c, true);
+                        endMessage(RtErrCountLow_c, true, Cfg_LogErrors, Tx_Suppressed);
                     end if;
 
                 -- RT to RT: the status word of the transmitting terminal
@@ -541,28 +546,28 @@ begin
                         v.State         := RxData_s;
                     elsif (Cand_v(B_v) = '1' and ValidC_v(B_v) = '0') or DataW_v(B_v) = '1' or Inv_v(B_v) = '1' then
                         Consumed_v(B_v) := '1';
-                        endMessage(RtErrRtRtForm_c, true);
+                        endMessage(RtErrRtRtForm_c, true, Cfg_LogErrors, Tx_Suppressed);
                     elsif r.Now - r.TCmd >= RtRtTo_c then
-                        endMessage(RtErrRtRtTime_c, true);
+                        endMessage(RtErrRtRtTime_c, true, Cfg_LogErrors, Tx_Suppressed);
                     end if;
 
                 when RxData_s =>
                     if Inv_v(B_v) = '1' then
                         Consumed_v(B_v) := '1';
-                        endMessage(RtErrWord_c, true);
+                        endMessage(RtErrWord_c, true, Cfg_LogErrors, Tx_Suppressed);
                     elsif Cand_v(B_v) = '1' then
                         if Rx_Contig(B_v) = '1' then
                             Consumed_v(B_v) := '1';
-                            endMessage(RtErrSyncType_c, true);
+                            endMessage(RtErrSyncType_c, true, Cfg_LogErrors, Tx_Suppressed);
                         else
-                            endMessage(RtErrCountLow_c, true);
+                            endMessage(RtErrCountLow_c, true, Cfg_LogErrors, Tx_Suppressed);
                             v.Skip(B_v) := '0';
                         end if;
                     elsif r.RtRt and r.K = 0 and (r.WordTimer = 0 or r.Now - r.TCmd >= RtRtTo_c) then
                         -- The first data word of an RT to RT transfer did not come (RT-DV-04)
-                        endMessage(RtErrRtRtTime_c, true);
+                        endMessage(RtErrRtRtTime_c, true, Cfg_LogErrors, Tx_Suppressed);
                     elsif r.WordTimer = 0 then
-                        endMessage(RtErrCountLow_c, true);
+                        endMessage(RtErrCountLow_c, true, Cfg_LogErrors, Tx_Suppressed);
                     end if;
 
                 when Respond_s =>
@@ -601,7 +606,7 @@ begin
                 end if;
                 Sum_v := resize(r.TStat - r.TCmd, 17) + resize(Gap_v, 17);
                 if Sum_v > RtRtLimit_c then
-                    endMessage(RtErrRtRtTime_c, true);
+                    endMessage(RtErrRtRtTime_c, true, Cfg_LogErrors, Tx_Suppressed);
                     Valid_v := false;
                 end if;
             end if;
@@ -628,7 +633,7 @@ begin
             end if;
         elsif not Ended_v and r.State = RxData_s and DataW_v(B_v) = '1' then
             Consumed_v(B_v) := '1';
-            endMessage(RtErrGap_c, true);
+            endMessage(RtErrGap_c, true, Cfg_LogErrors, Tx_Suppressed);
         end if;
 
         -- Presentation cycle (architecture section 5.4); the decision of the lookup must be complete
@@ -636,7 +641,7 @@ begin
             RxFmt_v := r.Tr = '0';
             if RxFmt_v and Rx_Active(B_v) = '1' then
                 -- Word count too high (RT-DV-03)
-                endMessage(RtErrCountHigh_c, true);
+                endMessage(RtErrCountHigh_c, true, Cfg_LogErrors, Tx_Suppressed);
             else
                 Present_v := true;
             end if;
@@ -678,11 +683,11 @@ begin
                 -- Broadcast: no transmission (RT-MF-08 to RT-MF-10)
                 v.SetBcr := '1';
                 if r.IsMode and r.Mc = 8 and not r.Illegal and not r.Ded then
-                    endMessage(Err_v, false);
+                    endMessage(Err_v, false, Cfg_LogErrors, Tx_Suppressed);
                     v.State    := Reset_s;
                     v.ResetCnt := ResetLen_c;
                 else
-                    endMessage(Err_v, false);
+                    endMessage(Err_v, false, Cfg_LogErrors, Tx_Suppressed);
                 end if;
             else
                 -- Status word, then the data words of a transmit command or of a transmit mode code
@@ -769,7 +774,7 @@ begin
                     elsif r.Busy and not r.IsMode then
                         Err_v := RtErrBusy_c;
                     end if;
-                    endMessage(Err_v, false);
+                    endMessage(Err_v, false, Cfg_LogErrors, Tx_Suppressed);
                     if r.IsMode and r.Mc = 8 and not r.Illegal and not r.Ded then
                         -- Reset remote terminal after its status word (RT-MC-08)
                         v.Exec     := '1';
@@ -779,10 +784,10 @@ begin
                         v.ResetCnt := ResetLen_c;
                     end if;
                 elsif r.TxDed then
-                    endMessage(RtErrMemory_c, false);
+                    endMessage(RtErrMemory_c, false, Cfg_LogErrors, Tx_Suppressed);
                 else
                     v.BitTx := '1';
-                    endMessage(RtErrTransmit_c, false);
+                    endMessage(RtErrTransmit_c, false, Cfg_LogErrors, Tx_Suppressed);
                 end if;
             end if;
         end if;
@@ -800,7 +805,7 @@ begin
         end if;
         if New_v then
             if r.State /= Idle_s and not Ended_v then
-                endMessage(RtErrSuperseded_c, false);
+                endMessage(RtErrSuperseded_c, false, Cfg_LogErrors, Tx_Suppressed);
                 v.Exec := '0';
             end if;
             Word_v   := Rx_Data(16 * NewB_v + 15 downto 16 * NewB_v);

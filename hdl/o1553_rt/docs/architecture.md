@@ -46,7 +46,7 @@ sequencer releases them. The address input (RT-5) synchronises and validates the
 | `Rx_Active` | 2 | in | Line activity per bus (`o1553_codec`) |
 | `Tx_Valid`, `Tx_Ready`, `Tx_Sync`, `Tx_Data`, `Tx_Last`, `Tx_Bus` | 1, 1, 1, 16, 1, 1 | out, in, out, out, out, out | Transmit stream to the encoder |
 | `Tx_Abort` | 1 | out | End the transmission at once |
-| `Tx_Done`, `Tx_Result`, `Tx_Suppressed` | 1, 2, 1 | in | Transmission result |
+| `Tx_Done`, `Tx_Result`, `Tx_Suppressed` | 1, 2, 1 | in | Transmission result; `Tx_Suppressed` is a level, sampled when a message ends (record bit 6) |
 | `Sd_Set`, `Sd_Clr`, `Fs_Clr` | 2 each | out | One-cycle transmitter commands per bus |
 | `Stat_FailSafe`, `Mon_Error` | 2 each | in | Fail-safe states, loopback error events |
 | `Mem_Req_Valid`, `Mem_Req_Ready`, `Mem_Req_Addr`, `Mem_Req_Write`, `Mem_Req_WrData` | 1, 1, 13, 1, 16 | out, in, out, out, out | Memory requests |
@@ -158,7 +158,7 @@ The word count field w = 0 stands for 32 data words. The fixed rules of RT-IL-02
 | --- | --- |
 | 0 | Command word |
 | 1 | Status word (as sent, or as it would have been sent; after a message error with the message error bit) |
-| 2 | 3 to 0: error code (section 4.5); 4: bus ('1' = B); 5: broadcast; 6: status word sent (presented, outputs not suppressed); 7: RT to RT transfer; 8: buffer; 14 to 9: data words transferred (0 to 32); 15: interrupt requested |
+| 2 | 3 to 0: error code (section 4.5); 4: bus ('1' = B); 5: broadcast; 6: status word sent (presented, and the outputs of its bus driven from the start of the transmission to the end of the message, `Tx_Suppressed` sampled at the end; a message that ends before the codec starts the transmission has '0'); 7: RT to RT transfer; 8: buffer; 14 to 9: data words transferred (0 to 32); 15: interrupt requested |
 | 3 | Data word of a mode command, otherwise 0 |
 | 4 | Transmit command of an RT to RT transfer, otherwise 0 |
 | 5, 6 | Time tag at the command event, low and high half |
