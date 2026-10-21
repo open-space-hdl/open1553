@@ -155,6 +155,7 @@ begin
         variable Me_v      : std_logic;
         variable Seen_v    : std_logic_vector(1 downto 0);
         variable Ded_v     : boolean;
+        variable Stale_v   : boolean;
 
         procedure clk (n : natural := 1) is
         begin
@@ -1904,11 +1905,11 @@ begin
                             checkUntouched('0', 9, 0, "sweep " & to_string(part) & ", offset " & to_string(off));
                             checkUntouched('0', 9, 1, "sweep " & to_string(part) & ", offset " & to_string(off));
                             checkLastErr(9, "sweep " & to_string(part) & ", offset " & to_string(off));
-                            Ok_v := staleRead(R0_v, tbTableAddr('1', 9, 0));
+                            Stale_v := staleRead(R0_v, tbTableAddr('1', 9, 0));
                         else
                             checkReceived(13, 2, pubBuf(13), B_v + 1, '0',
                                           "sweep " & to_string(part) & ", offset " & to_string(off) & ": SA 13");
-                            Ok_v := staleRead(R0_v, tbTableAddr('0', 13, 0));
+                            Stale_v := staleRead(R0_v, tbTableAddr('0', 13, 0));
                             -- The double error of the old message, when it was read, is still reported: BIT bit 4 (the
                             -- double error event of the EDAC monitor) and the terminal flag of the next status word
                             if part = 3 then
@@ -1925,7 +1926,7 @@ begin
                                         "sweep " & to_string(part) & ", offset " & to_string(off) & ": next status word");
                             pulseBitClr(x"FF");
                         end if;
-                        if Ok_v then
+                        if Stale_v then
                             Hit_v := Hit_v + 1;
                         end if;
                     end loop;
