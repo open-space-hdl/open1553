@@ -284,15 +284,20 @@ begin
 
         constant Empty_c : Rsp_t := (Valid => '0', Data => x"0000", Sec => '0', Ded => '0');
 
-        variable Pipe_v : Pipe_t   := (others => Empty_c);
+        variable Pipe_v : Pipe_t                    := (others => Empty_c);
         variable Addr_v : natural;
         variable Ok_v   : boolean;
         variable D_v    : std_logic_vector(15 downto 0);
         variable Sec_v  : std_logic;
         variable Ded_v  : std_logic;
-        variable S1_v   : positive := 271;
-        variable S2_v   : positive := 828;
+        variable S1_v   : positive                  := 271;
+        variable S2_v   : positive                  := 828;
         variable R_v    : real;
+        variable Run_v  : natural                   := 0;
+        variable RunM_v : natural                   := 0;
+        variable Win_v  : std_logic_vector(0 to 63) := (others => '0');
+        variable WinC_v : natural                   := 0;
+        variable WinM_v : natural                   := 0;
     begin
         if rising_edge(TbClk) then
 
@@ -323,6 +328,30 @@ begin
             MemRspData <= Pipe_v(0).Data;
             MemRspDed  <= Pipe_v(0).Ded;
             MemDedEvt  <= Pipe_v(0).Valid and Pipe_v(0).Ded;
+
+            -- Request pattern without wait cycles: every request is accepted in its cycle
+            if TbMem_v.getWait = TbWaitNone and TbRst = '0' then
+                if MemValid = '1' then
+                    Run_v := Run_v + 1;
+                else
+                    Run_v := 0;
+                end if;
+                if Win_v(63) = '1' then
+                    WinC_v := WinC_v - 1;
+                end if;
+                if MemValid = '1' then
+                    WinC_v := WinC_v + 1;
+                end if;
+                Win_v  := MemValid & Win_v(0 to 62);
+                RunM_v := maximum(RunM_v, Run_v);
+                WinM_v := maximum(WinM_v, WinC_v);
+            else
+                Run_v  := 0;
+                Win_v  := (others => '0');
+                WinC_v := 0;
+            end if;
+            TbMemRunMax <= RunM_v;
+            TbMemWinMax <= WinM_v;
 
             -- Wait cycles: at most one per request (D8)
             case TbMem_v.getWait is
