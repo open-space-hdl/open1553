@@ -24,7 +24,7 @@ section 6 of the architecture.
 | 4.3.3.2 | Data code | CD-2 | CD-DE-05, CD-EN-01 | TC-CD-02, TC-CD-06 | Verified |
 | 4.3.3.3 | Transmission bit rate | CD-2 | CD-CF-01, CD-DE-03, CD-EN-02 | TC-CD-02, TC-CD-08, synth_check | Verified |
 | 4.3.3.4 | Word size | CD-2 | CD-EN-03 | TC-CD-02 | Verified |
-| 4.3.3.5 | Word formats | CD-2 | CD-BS-02, CD-BS-03, CD-DE-04, CD-DE-05, CD-EN-03, CD-EN-04, CD-IF-02, CORE-FT-01, CORE-FT-02, CORE-RT-03, HI-ECC-02, HI-RF-02, RT-CV-01, RT-CV-02, RT-DV-06, RT-IF-03, RT-IF-07, RT-IL-02, RT-MC-01, RT-MC-02, RT-MC-03, RT-MC-04, RT-MC-05, RT-MC-06, RT-MC-07, RT-MC-08, RT-MC-09, RT-MC-10, RT-MC-11, RT-MC-12, RT-MC-13, RT-MC-14, RT-MC-15, RT-MF-10, RT-ST-01, RT-ST-02, RT-ST-03, RT-ST-04, RT-ST-05, RT-ST-06, RT-ST-07, RT-ST-08, RT-TM-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-14, TC-CD-15, TC-CD-16, TC-CD-19, TC-CORE-05, TC-CORE-10, TC-CORE-11, TC-CORE-12, TC-HI-03, TC-HI-05, TC-HI-08, TC-RT-01, TC-RT-03, TC-RT-06, TC-RT-07, TC-RT-08, TC-RT-10, TC-RT-12, TC-RT-13, TC-RT-18, TC-RT-21 | Verified |
+| 4.3.3.5 | Word formats | CD-2 | CD-BS-02, CD-BS-03, CD-DE-04, CD-DE-05, CD-EN-03, CD-EN-04, CD-IF-02, CORE-FT-01, CORE-FT-02, CORE-FT-04, CORE-RT-03, HI-ECC-02, HI-RF-02, RT-CV-01, RT-CV-02, RT-DV-06, RT-IF-03, RT-IF-07, RT-IL-02, RT-MC-01, RT-MC-02, RT-MC-03, RT-MC-04, RT-MC-05, RT-MC-06, RT-MC-07, RT-MC-08, RT-MC-09, RT-MC-10, RT-MC-11, RT-MC-12, RT-MC-13, RT-MC-14, RT-MC-15, RT-MF-10, RT-ST-01, RT-ST-02, RT-ST-03, RT-ST-04, RT-ST-05, RT-ST-06, RT-ST-07, RT-ST-08, RT-TM-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-14, TC-CD-15, TC-CD-16, TC-CD-19, TC-CORE-05, TC-CORE-10, TC-CORE-11, TC-CORE-12, TC-HI-03, TC-HI-05, TC-HI-08, TC-RT-01, TC-RT-03, TC-RT-06, TC-RT-07, TC-RT-08, TC-RT-10, TC-RT-12, TC-RT-13, TC-RT-18, TC-RT-21 | Verified |
 | 4.3.3.5.1 | Command word | RT-1 | CD-BS-02, CD-BS-03, CD-DE-04, CD-EN-03, CD-EN-04, RT-CV-01, RT-CV-02, RT-IF-03, RT-IF-07, RT-IL-02, RT-MC-01, RT-MC-02, RT-MC-03, RT-MC-04, RT-MC-05, RT-MC-06, RT-MC-07, RT-MC-08, RT-MC-09, RT-MC-10, RT-MC-11, RT-MC-12, RT-MC-13, RT-MC-14, RT-MC-15, RT-ST-06, RT-ST-07, RT-TM-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-14, TC-CD-15, TC-CD-16, TC-CD-19, TC-RT-01, TC-RT-03, TC-RT-06, TC-RT-07, TC-RT-12, TC-RT-13, TC-RT-18 | Verified |
 | 4.3.3.5.1.1 | Sync | CD-2 | CD-DE-04, CD-EN-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-19 | Verified |
 | 4.3.3.5.1.2 | Remote terminal address | RT-1 | RT-CV-01 | TC-RT-01, TC-RT-18 | Verified |
@@ -54,7 +54,7 @@ section 6 of the architecture.
 | 4.3.3.5.2.1 | Sync | CD-2 | CD-DE-04, CD-EN-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-19 | Verified |
 | 4.3.3.5.2.2 | Data | CD-2 | CD-DE-05, CD-EN-03 | TC-CD-02, TC-CD-06 | Verified |
 | 4.3.3.5.2.3 | Parity | CD-2 | CD-EN-03 | TC-CD-02 | Verified |
-| 4.3.3.5.3 | Status word | RT-2 | CD-EN-03, CD-EN-04, CORE-FT-01, CORE-FT-02, CORE-RT-03, HI-ECC-02, HI-RF-02, RT-DV-06, RT-MF-10, RT-ST-01, RT-ST-03, RT-ST-04, RT-ST-05, RT-ST-08 | TC-CD-02, TC-CORE-05, TC-CORE-10, TC-CORE-11, TC-CORE-12, TC-HI-03, TC-HI-05, TC-HI-08, TC-RT-08, TC-RT-10, TC-RT-13, TC-RT-21 | Verified |
+| 4.3.3.5.3 | Status word | RT-2 | CD-EN-03, CD-EN-04, CORE-FT-01, CORE-FT-02, CORE-FT-04, CORE-RT-03, HI-ECC-02, HI-RF-02, RT-DV-06, RT-MF-10, RT-ST-01, RT-ST-03, RT-ST-04, RT-ST-05, RT-ST-08 | TC-CD-02, TC-CORE-05, TC-CORE-10, TC-CORE-11, TC-CORE-12, TC-HI-03, TC-HI-05, TC-HI-08, TC-RT-08, TC-RT-10, TC-RT-13, TC-RT-21 | Verified |
 | 4.3.3.5.3.1 | Sync | RT-2 | CD-EN-04, RT-ST-01 | TC-CD-02, TC-RT-13 | Verified |
 | 4.3.3.5.3.2 | RT address | RT-2 | RT-ST-01 | TC-RT-13 | Verified |
 | 4.3.3.5.3.3 | Message error bit | RT-2 | RT-DV-06, RT-ST-01 | TC-RT-10, TC-RT-13, TC-RT-21 | Verified |
@@ -65,7 +65,7 @@ section 6 of the architecture.
 | 4.3.3.5.3.8 | Busy bit | RT-2 (I9) | HI-RF-02, RT-ST-01, RT-ST-05 | TC-HI-03, TC-HI-05, TC-RT-13 | Verified |
 | 4.3.3.5.3.9 | Subsystem flag bit | RT-2 | HI-RF-02, RT-ST-01 | TC-HI-03, TC-HI-05, TC-RT-13 | Verified |
 | 4.3.3.5.3.10 | Dynamic bus control acceptance bit | RT-2 (I7) | RT-ST-01 | TC-RT-13 | Verified |
-| 4.3.3.5.3.11 | Terminal flag bit | RT-2 | CORE-FT-01, CORE-FT-02, HI-ECC-02, RT-ST-01, RT-ST-03, RT-ST-08 | TC-CORE-10, TC-HI-08, TC-RT-10, TC-RT-13 | Verified |
+| 4.3.3.5.3.11 | Terminal flag bit | RT-2 | CORE-FT-01, CORE-FT-02, CORE-FT-04, HI-ECC-02, RT-ST-01, RT-ST-03, RT-ST-08 | TC-CORE-10, TC-HI-08, TC-RT-10, TC-RT-13 | Verified |
 | 4.3.3.5.3.12 | Parity bit | RT-2 | CD-EN-03, RT-ST-01 | TC-CD-02, TC-RT-13 | Verified |
 | 4.3.3.5.4 | Status word reset | RT-2 (I10) | RT-ST-02 | TC-RT-13 | Verified |
 | 4.3.3.6 | Message formats | RT-1 | CD-DE-09, CD-EN-05, CORE-RT-01, RT-IF-02, RT-IL-02, RT-MF-01, RT-MF-02, RT-MF-03, RT-MF-04, RT-MF-05, RT-MF-06, RT-MF-07, RT-MF-08, RT-MF-09, RT-MF-10, RT-TM-02 | TC-CD-03, TC-CD-12, TC-CORE-01, TC-CORE-02, TC-CORE-03, TC-CORE-12, TC-RT-03, TC-RT-04, TC-RT-06, TC-RT-08, TC-RT-09, TC-RT-12 | Partly verified; planned (phase a) |
@@ -186,8 +186,8 @@ Requirements of the module specifications and the test cases that verify them.
 | Module | Requirements | Verified by a test case | Without a test case |
 | --- | --- | --- | --- |
 | `o1553_codec` | 39 | 39 | - |
-| `o1553_core` | 18 | 18 | - |
+| `o1553_core` | 19 | 19 | - |
 | `o1553_host` | 35 | 35 | - |
 | `o1553_rt` | 88 | 88 | - |
 
-Requirements: 180; of tested modules without a test case: 0; test cases of the plans not run by a testbench: 0.
+Requirements: 181; of tested modules without a test case: 0; test cases of the plans not run by a testbench: 0.

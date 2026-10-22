@@ -529,6 +529,41 @@ begin
             code := to_integer(unsigned(D_v(3 downto 0)));
         end procedure;
 
+        -- Illegal command table entry of a subaddress: masks of the own and of the broadcast commands
+        procedure setTable (
+            tr   : std_logic;
+            sa   : natural;
+            own  : std_logic_vector(15 downto 0);
+            bcst : std_logic_vector(15 downto 0)) is
+        begin
+            memWrite(tbTable(tr, sa, 0), own);
+            memWrite(tbTable(tr, sa, 1), own);
+            memWrite(tbTable(tr, sa, 2), bcst);
+            memWrite(tbTable(tr, sa, 3), bcst);
+        end procedure;
+
+        -- Repair of the status word and the message count of a descriptor of an illegal subaddress (CORE-FT-04,
+        -- user guide section 7): no message in progress, the publication bound of MemLatency + 18 cycles, both
+        -- words written with their initialisation values
+        procedure repairDesc (
+            tr : std_logic;
+            sa : natural) is
+            variable D_v  : std_logic_vector(31 downto 0);
+            variable T0_v : time;
+        begin
+            T0_v := now;
+
+            loop
+                regRead(RegRtStatus_c, D_v);
+                exit when D_v(17) = '0' or now - T0_v > 1 ms;
+            end loop;
+
+            check_value(D_v(17), '0', ERROR, "RT_STATUS.MSG_ACTIVE before the repair");
+            clk(MemLat_c + 18);
+            memWrite(tbDesc(tr, sa, 1), x"0000");
+            memWrite(tbDesc(tr, sa, 2), x"0000");
+        end procedure;
+
     -- Comment for the style checker: subprograms above, statements below
     begin
         test_runner_setup(runner, runner_cfg);
@@ -1143,6 +1178,30 @@ begin
                     memCheck(tbBuf('0', 14, 0, i), x"0000", "no data word stored, buffer 0");
                 end loop;
 
+                -- The double error stays: the next message ends with code 10 too, with the terminal flag (CORE-FT-04)
+                recIndex(Idx_v);
+                rxMsg(1, 14, 4);
+                expectReply(1, st(me => '1', tf => '1'), 0, "receive status word with a double error, next message");
+                wait for 20 us;
+                recCode(Idx_v, N_v);
+                check_value(N_v, 10, ERROR, "record with error code 10, next message");
+                regCheck(RegEccProtocol_c, x"00040000", "ECC_PROTOCOL: the double errors of (b), (c) and (d)");
+                -- Repair: an illegal command does not access the descriptor (code 8, no double error read)
+                setTable('0', 14, x"0000", x"0000");
+                recIndex(Idx_v);
+                rxMsg(1, 14, 4);
+                expectReply(1, st(me => '1', tf => '1'), 0, "illegal command during the repair");
+                wait for 20 us;
+                recCode(Idx_v, N_v);
+                check_value(N_v, 8, ERROR, "record with error code 8 during the repair");
+                regCheck(RegEccProtocol_c, x"00000000", "ECC_PROTOCOL: no double error read by an illegal command");
+                repairDesc('0', 14);
+                setTable('0', 14, x"FFFF", x"FFFF");
+                regWrite(RegBit_c, x"00000010");
+                rndData(4);
+                rxMsg(1, 14, 4);
+                expectReply(1, st, 0, "receive after the repair of the status word");
+                checkReceived(14, 4, 1, "receive after the repair of the status word");
                 regWrite(RegBit_c, x"000000FF");
                 -- (e) Message count: no publication, record with error code 14
                 setCtrl('0', 15, 0, '1');
@@ -1156,6 +1215,32 @@ begin
                 check_value(D16_v, x"0000", ERROR, "no publication after the double error in the count");
                 recCode(Idx_v, N_v);
                 check_value(N_v, 14, ERROR, "record with error code 14");
+                -- The double error stays: the next message is not published either, with the terminal flag
+                -- (CORE-FT-04)
+                rndData(2);
+                recIndex(Idx_v);
+                rxMsg(0, 15, 2);
+                expectReply(1, st(tf => '1'), 0, "message count with a double error, next message");
+                wait for 20 us;
+                recCode(Idx_v, N_v);
+                check_value(N_v, 14, ERROR, "record with error code 14, next message");
+                regCheck(RegEccProtocol_c, x"00020000", "ECC_PROTOCOL: the double errors of (e)");
+                -- Repair: an illegal command does not access the descriptor (code 8, no double error read)
+                setTable('0', 15, x"0000", x"0000");
+                recIndex(Idx_v);
+                rxMsg(0, 15, 2);
+                expectReply(1, st(me => '1', tf => '1'), 0, "illegal command during the repair");
+                wait for 20 us;
+                recCode(Idx_v, N_v);
+                check_value(N_v, 8, ERROR, "record with error code 8 during the repair");
+                regCheck(RegEccProtocol_c, x"00000000", "ECC_PROTOCOL: no double error read by an illegal command");
+                repairDesc('0', 15);
+                setTable('0', 15, x"FFFF", x"FFFF");
+                regWrite(RegBit_c, x"00000010");
+                rndData(2);
+                rxMsg(0, 15, 2);
+                expectReply(1, st, 0, "receive after the repair of the message count");
+                checkReceived(15, 2, 1, "receive after the repair of the message count");
                 regWrite(RegBit_c, x"000000FF");
                 -- (f) Transmit data word: the transmission ends before that word
                 rndData(6);
@@ -1196,7 +1281,7 @@ begin
                 regRead(RegEccHost_c, Rd_v);
                 check_value(Rd_v(31 downto 16), x"0002", ERROR, "ECC_HOST: two double errors");
                 regRead(RegEccProtocol_c, Rd_v);
-                check_value(Rd_v(31 downto 16), x"0005", ERROR, "ECC_PROTOCOL: the double errors of (b) to (f)");
+                check_value(Rd_v(31 downto 16), x"0001", ERROR, "ECC_PROTOCOL: the double error of (f)");
                 -- Single errors: corrected on the bus and for the host, counted, written back by the scrubber
                 rndData(4);
 

@@ -276,6 +276,19 @@ event record. Only one lookup and one data word access can be pending at a time.
 The event record job takes the record from a register set that the sequencer fills when the message ends, so that the
 next message can start while the record is written.
 
+A publication starts in the cycle in which its message ends; from the next cycle on `Stat_MsgActive` is '0', and no
+other job is in progress (the data jobs of the message ended at least `rtDecision` cycles before, the jobs of the
+message before it at least one word time before). Its last write is accepted by the memory at most `MemLatency_g` + 8
+cycles after that cycle: one cycle to take the job, one to issue the count read, its acceptance with at most one wait
+cycle (`MemWait`), `MemLatency_g` cycles to the response, and the two writes with one request cycle and at most one
+wait cycle each. Data jobs and records come after it (the job priority), but each new command whose lookup starts
+meanwhile delays it by up to 5 cycles: the cycle of the lookup start and the two lookup reads, each with a wait cycle.
+Within these cycles a command can come on each bus at most once, since the command events of one bus are at least a
+word time apart. The publication is therefore complete `MemLatency_g` + 18 cycles after the first cycle with
+`Stat_MsgActive` = '0', 25 cycles at the largest memory latency of the core (7). An illegal command starts no data job
+and no publication, so it neither reads nor writes the status word, the message count or the buffers of its
+subaddress; the repair of a descriptor by the host (user guide, section 7) relies on both properties.
+
 The receive status word is read at data word 0, not in the lookup: the publication of the message before (at the end
 of its status word) may still be pending when the next command arrives, and a read in the lookup could find the old
 status word. Data word 0 comes at least 20 us after the command, long after every publication.
