@@ -206,3 +206,6 @@ BIT word bit 4 of the RT and so the terminal flag condition (D14).
 - The content of the buffer memory is defined from `CORE_STATUS.INIT_DONE` on; host writes before may be overwritten
   by the initialisation.
 - A memory write needs both byte enables of bits 15 to 0; write whole 32-bit words.
+- The host port serves one access at a time and, when a read and a write wait together, the read first
+  (`olo_axi_lite_slave`). A master that issues reads continuously on its read channel can therefore delay its writes
+  for as long as the reads continue; a processor that issues its accesses in program order is not affected.

@@ -97,6 +97,8 @@ begin
         variable Seed2_v : positive             := 41;
         variable Data_v  : TbDataArr_t(0 to 31) := (others => x"0000");
         variable Rd_v    : std_logic_vector(31 downto 0);
+        variable Rd2_v   : std_logic_vector(31 downto 0);
+        variable D2_v    : std_logic_vector(15 downto 0);
         variable D16_v   : std_logic_vector(15 downto 0);
         variable N_v     : natural;
         variable K_v     : natural;
@@ -593,8 +595,16 @@ begin
                         -- Receive: published buffer, word count, message count, record and interrupt
                         rndData(N_v);
                         recIndex(Idx_v);
+                        regRead(RegTimeTag_c, Rd_v);
                         rxMsg(b, 5, N_v);
                         expectReply(1, st, Resp6_c, "receive " & to_string(N_v) & " words, bus " & to_string(b));
+                        regRead(RegTimeTag_c, Rd2_v);
+                        -- Time tag of the command event in the record (words 5 and 6) between the two reads
+                        memRead(tbLog(Idx_v, 5), D16_v);
+                        memRead(tbLog(Idx_v, 6), D2_v);
+                        check_value(unsigned(std_logic_vector'(D2_v & D16_v)) >= unsigned(Rd_v) and
+                                    unsigned(std_logic_vector'(D2_v & D16_v)) <= unsigned(Rd2_v), ERROR,
+                                    "record: time tag of the command event");
                         K_v := K_v + 1;
                         checkReceived(5, N_v, K_v, "receive message");
                         regCheck(RegLogWrIdx_c, cyc((Idx_v + 1) mod 256), "one record per receive message");
@@ -619,6 +629,27 @@ begin
 
                     end loop;
 
+                    -- Word count too high and a data word that is not contiguous: message errors, nothing published
+                    rndData(3);
+                    msgStart(b);
+                    sendWord('1', tbCmd(Addr_c, '0', 5, 2), 4 us);
+                    sendData(3);
+                    expectNoReply("word count too high, bus " & to_string(b));
+                    -- A gap of 0.6 us: not contiguous, within the word timer (data word 0, then data word 1)
+                    msgStart(b);
+                    sendWord('1', tbCmd(Addr_c, '0', 5, 3), 4 us);
+                    sendWord('0', Data_v(0), 0.6 us);
+                    sendWord('0', Data_v(1));
+                    sendWord('0', Data_v(2));
+                    expectNoReply("data word 0 not contiguous, bus " & to_string(b));
+                    msgStart(b);
+                    sendWord('1', tbCmd(Addr_c, '0', 5, 3), 4 us);
+                    sendWord('0', Data_v(0));
+                    sendWord('0', Data_v(1), 0.6 us);
+                    sendWord('0', Data_v(2));
+                    expectNoReply("data word 1 not contiguous, bus " & to_string(b));
+                    readRx(5, N_v, Idx_v, C1_v);
+                    check_value(C1_v, K_v, ERROR, "message errors not published");
                     -- Broadcast receive: no status word, published, broadcast command received bit
                     rndData(4);
                     rxMsg(b, 5, 4, 31);
@@ -631,6 +662,12 @@ begin
                     mcMsg(b, 16);
                     expectReply(2, st, Resp6_c, "mode code 16");
                     check_value(replyData(0), std_logic_vector(to_unsigned(16#1234# + b, 16)), ERROR, "vector word");
+                    -- Broadcast mode command (mode code 1): no status word, the indication, the broadcast bit
+                    Idx_v := TbIndCnt(0);
+                    mcMsg(b, 1, '1', x"0000", 31);
+                    expectNoReply("broadcast mode code 1, bus " & to_string(b));
+                    check_value(TbIndCnt(0), Idx_v + 1, ERROR, "indication of the broadcast mode code 1");
+                    checkStatus(b, st(bcr => '1'), "after the broadcast mode code");
                 end loop;
 
             elsif run("test_rt_to_rt") then
@@ -676,6 +713,10 @@ begin
                     memWrite(tbBuf('1', 3, 0, i), Data_v(i));
                 end loop;
 
+                -- Illegal by the table: receive with 4 words and transmit with 3 words to subaddress 2
+                memWrite(tbTable('0', 2, 0), x"FFEF");
+                memWrite(tbTable('1', 2, 0), x"FFF7");
+
                 for k in 0 to 5 loop
                     -- Programmed value and the effective one (bounded to rtRespMin .. 24H)
                     if k = 0 then
@@ -717,6 +758,14 @@ begin
                     expectReply(4, st, K_v, "transmit, RESP_TIME " & to_string(N_v));
                     mcMsg(1 - k mod 2, 17, '0', x"00A5");
                     expectReply(1, st, K_v, "mode code 17, RESP_TIME " & to_string(N_v));
+                    if k = 1 or k = 5 then
+                        -- The decision of the lookup in time at rtRespMin, also with wait cycles behind the host
+                        rndData(4);
+                        rxMsg(k mod 2, 2, 4);
+                        expectReply(1, st(me => '1'), K_v, "illegal receive at rtRespMin");
+                        txMsg(1 - k mod 2, 2, 3);
+                        expectReply(1, st(me => '1'), K_v, "illegal transmit at rtRespMin");
+                    end if;
                     if k = 5 then
                         await_completion(AXILITE_VVCT, Axi_c, 100 ms);
                         seqNote("host reads beside the messages at rtRespMin: longest " & to_string(TbRdLatMax) &
@@ -752,12 +801,40 @@ begin
                 expectReply(1, st, 0, "the same command with ILLEGAL_EN = 0");
                 regWrite(RegControl_c, x"000F033F");
                 -- Status conditions of the host
-                regWrite(RegTermCond_c, x"0000000F");
+                regWrite(RegTermCond_c, x"00000001");
                 mcMsg(0, 1);
-                expectReply(1, st(sr => '1', busy => '1', ssf => '1', tf => '1'), 0, "TERM_COND all set");
+                expectReply(1, st(sr => '1'), 0, "TERM_COND.SERVICE_REQ");
+                regWrite(RegTermCond_c, x"00000002");
+                mcMsg(0, 1);
+                expectReply(1, st(busy => '1'), 0, "TERM_COND.BUSY");
+                regWrite(RegTermCond_c, x"00000004");
+                mcMsg(0, 1);
+                expectReply(1, st(ssf => '1'), 0, "TERM_COND.SUBSYS_FLAG");
+                regWrite(RegTermCond_c, x"00000008");
+                mcMsg(0, 1);
+                expectReply(1, st(tf => '1'), 0, "TERM_COND.TERM_FLAG");
                 regWrite(RegTermCond_c, x"00000000");
                 mcMsg(0, 1);
                 expectReply(1, st, 0, "TERM_COND cleared");
+                -- LOG_ERRORS: a record for a message error of a subaddress without record enable
+                rndData(2);
+
+                for e in 0 to 1 loop
+                    if e = 0 then
+                        regWrite(RegControl_c, x"000F0337");
+                    else
+                        regWrite(RegControl_c, x"000F033F");
+                    end if;
+                    recIndex(Idx_v);
+                    msgStart(0);
+                    sendWord('1', tbCmd(Addr_c, '0', 21, 3), 4 us);
+                    sendData(2);
+                    expectNoReply("word count too low, LOG_ERRORS = " & to_string(e));
+                    wait for 20 us;
+                    recIndex(N_v);
+                    check_value(N_v, (Idx_v + e) mod 256, ERROR, "records of errors, LOG_ERRORS = " & to_string(e));
+                end loop;
+
                 -- BIT word with host bits (mode code 19)
                 regWrite(RegBit_c, x"00005A00");
                 mcMsg(1, 19);
@@ -821,10 +898,11 @@ begin
                 regCheck(RegIrqFlags_c, x"0000002C", "IRQ_FLAGS: TIME_SYNC, FRAME_SYNC, SELF_TEST");
                 -- TX_IN_USE during a transmit message of 32 words
                 rndData(32);
+                setCtrl('1', 6, 1);
                 txMsg(0, 6, 32);
                 wait for 200 us;
                 regRead(RegTxInUse_c, Rd_v);
-                check_value(Rd_v(7 downto 0), "10000110", ERROR, "TX_IN_USE: subaddress 6, buffer 0, in use");
+                check_value(Rd_v(7 downto 0), "10100110", ERROR, "TX_IN_USE: subaddress 6, buffer 1, in use");
                 expectReply(33, st, Resp6_c, "transmit 32 words");
                 regRead(RegTxInUse_c, Rd_v);
                 check_value(Rd_v(7), '0', ERROR, "TX_IN_USE.IN_USE after the message");
@@ -832,11 +910,29 @@ begin
                 mcMsg(0, 4);
                 expectReply(1, st, Resp6_c, "mode code 4 on bus A");
                 regCheck(RegBusStatus_c, x"00000009", "BUS_STATUS: bus B shut down");
-                txMsg(1, 3, 1);
-                expectNoReply("command on the shut-down bus B");
+                -- A message on the shut-down bus: received, its status word suppressed (record word 2 bit 6)
+                setCtrl('0', 22, 0, '1');
+                recIndex(Idx_v);
+                rndData(1);
+                rxMsg(1, 22, 1);
+                expectNoReply("receive on the shut-down bus B");
+                wait for 20 us;
+                regRead(RegLogWrIdx_c, Rd_v);
+                check_value(to_integer(unsigned(Rd_v(7 downto 0))), (Idx_v + 1) mod 256, ERROR,
+                            "record of the message on the shut-down bus");
+                memCheck(tbLog(Idx_v, 0), tbCmd(Addr_c, '0', 22, 1), "record of the message on the shut-down bus");
+                memRead(tbLog(Idx_v, 2), D16_v);
+                seqNote("record word 2 of the message on the shut-down bus: 0x" & to_hstring(D16_v));
+                check_value(D16_v(6), '0', ERROR, "record: status word not sent on the shut-down bus");
                 mcMsg(0, 5);
                 expectReply(1, st, Resp6_c, "mode code 5 on bus A");
                 regCheck(RegBusStatus_c, x"00000003", "BUS_STATUS: both transmitters enabled");
+                recIndex(Idx_v);
+                rxMsg(1, 22, 1);
+                expectReply(1, st, Resp6_c, "receive on bus B enabled again");
+                wait for 20 us;
+                memRead(tbLog(Idx_v, 2), D16_v);
+                check_value(D16_v(6), '1', ERROR, "record: status word sent");
                 -- Selected transmitter shutdown (mode codes 20, 21): data word 0 = bus A
                 mcMsg(1, 20, '0', x"0000");
                 expectReply(1, st, Resp6_c, "mode code 20, bus A");
@@ -1168,12 +1264,16 @@ begin
                 expectReply(3, st, 0, "transmit subaddress 1");
                 check_value(replyData(0), x"8001", ERROR, "health word");
                 check_value(replyData(1), x"00AB", ERROR, "frame number");
-                regWrite(RegControl_c, x"0003033F");
                 memWrite(tbBuf('1', 1, 0, 0), x"1111");
                 memWrite(tbBuf('1', 1, 0, 1), x"2222");
+                regWrite(RegControl_c, x"000B033F");
                 txMsg(1, 1, 2);
-                expectReply(3, st, 0, "transmit subaddress 1 without the services");
-                check_value(replyData(0) & replyData(1), x"11112222", ERROR, "transmit buffer without the services");
+                expectReply(3, st, 0, "transmit subaddress 1 without the frame service");
+                check_value(replyData(0) & replyData(1), x"80012222", ERROR, "health word, buffer word 1");
+                regWrite(RegControl_c, x"0007033F");
+                txMsg(1, 1, 2);
+                expectReply(3, st, 0, "transmit subaddress 1 without the health service");
+                check_value(replyData(0) & replyData(1), x"111100AB", ERROR, "buffer word 0, frame number");
                 regWrite(RegControl_c, x"000F033F");
                 -- Health reset: subaddress 1 receive word 0 clears the bits written
                 Data_v(0) := x"8000";
@@ -1218,6 +1318,27 @@ begin
                 check_value(Ok_v, ERROR, "superseding transmit command on bus B answered");
                 readRx(20, N_v, K_v, Idx_v);
                 check_value(Idx_v, 0, ERROR, "superseded receive message not published");
+                -- A transmission of 32 data words on bus A is aborted by a command on bus B
+                rndData(32);
+
+                for i in 0 to 31 loop
+                    memWrite(tbBuf('1', 6, 0, i), Data_v(i));
+                end loop;
+
+                msgStart(0);
+                sendWord('1', tbCmd(Addr_c, '1', 6, 32), 4 us);
+                K_v          := MsgR0_v;
+                T_v          := now + 4 us + Word_c + 200 us;
+                msgStart(1);
+                Wd_v         := tbWord('1', tbCmd(Addr_c, '1', 3, 1), 0 ns);
+                Wd_v.StartAt := T_v;
+                TbBus_v.txPush(1, Wd_v);
+                MsgN_v       := 1;
+                tbWaitRx(1, MsgR0_v, 2, 400 us, Ok_v);
+                check_value(Ok_v, ERROR, "command on bus B during the transmission on bus A answered");
+                wait for 100 us;
+                check_value(tbRxCount(0) - K_v < 33, ERROR, "transmission on bus A aborted after " &
+                            to_string(tbRxCount(0) - K_v) & " words");
                 -- BUS_EN: bus B disabled
                 regWrite(RegControl_c, x"000F013F");
                 txMsg(1, 3, 1);

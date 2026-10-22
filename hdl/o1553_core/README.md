@@ -9,6 +9,7 @@ terminal (`o1553_rt`) and the host interface (`o1553_host`) in one clock domain 
 | [specification.md](docs/specification.md) | Requirements |
 | [architecture.md](docs/architecture.md) | Ports, generics, connections, start-up, timing at the ports, host sequences |
 | [verification_plan.md](docs/verification_plan.md) | Test cases |
+| [verification_report.md](docs/verification_report.md) | Results, measurements at the ports, coverage, checks of the testbench |
 
 ## Tests
 
