@@ -13,7 +13,8 @@ the test cases that verify them.
 
 A clause whose owner module has no testbench yet is planned. A clause with test cases of tested modules is verified
 when its owner, every module also involved (column "Also involved") and every module with a requirement that traces
-to it have a testbench, and partly verified otherwise. With --check the file is not written; the exit code is 1
+to it have a testbench, and partly verified otherwise, planned for the phase of the modules without a testbench (the
+earliest phase of the clauses they own). With --check the file is not written; the exit code is 1
 when a clause owned by a tested module has no test case, when a requirement of a tested module has no test case, or
 when a test case of a plan is not run by a testbench.
 """
@@ -197,6 +198,12 @@ def main():
     tests, owners, not_run = load_tests()
     tested = tested_modules()
     matrix = load_matrix()
+    # Phase of a module: the earliest phase of the clauses it owns
+    module_phase = {}
+    for _, _, _, owner, _, phase, _ in matrix:
+        for module in owner_modules(owner):
+            if phase:
+                module_phase[module] = min(module_phase.get(module, phase), phase)
     lines = [
         "# Open1553: Compliance Matrix",
         "",
@@ -208,8 +215,8 @@ def main():
         "A clause is listed with every requirement whose reference lies in the clause, and with the test cases that",
         "verify these requirements. A clause whose owner module has no testbench yet is planned for the phase of the",
         "architecture. A clause with test cases is verified when its owner, every module also involved and every module",
-        "with a requirement that traces to it have a testbench, and partly verified while one of them has none. The",
-        "interpretations of the standards are listed in",
+        "with a requirement that traces to it have a testbench, and partly verified while one of them has none; the",
+        "phase is then that of the modules without a testbench. The interpretations of the standards are listed in",
         "section 6 of the architecture.",
     ]
     missing = []
@@ -237,8 +244,11 @@ def main():
             elif run_ids and level == "Target":
                 status = "Interface verified; target hardware"
             elif run_ids and involved - tested:
-                # The requirements of tested modules are verified; a module the clause involves has no testbench yet
-                status = f"Partly verified; planned (phase {phase})" if phase else "Partly verified; planned"
+                # The requirements of tested modules are verified; a module the clause involves has no testbench yet,
+                # planned for the phase of that module
+                later = sorted({module_phase.get(m, phase) for m in involved - tested} - {""})
+                status = (f"Partly verified; planned (phase{'s' if len(later) > 1 else ''} {', '.join(later)})"
+                          if later else "Partly verified; planned")
             elif run_ids:
                 status = "Verified"
             elif modules and not set(modules) & tested:
