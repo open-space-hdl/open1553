@@ -429,7 +429,9 @@ requirements of a mission is shown by a radiation test with the core in operatio
 
 All values are at the core ports, measured in simulation by the test cases of the
 [core verification report](../hdl/o1553_core/docs/verification_report.md) unless stated otherwise. `H` = `ClkFreq_g` /
-2 MHz is the number of cycles of a half bit.
+2 MHz is the number of cycles of a half bit. The [RT verification report](../hdl/o1553_rt/docs/verification_report.md)
+(section 3) gives the timing of the remote terminal measured in all its configurations: response time, mode code
+indications, time-outs and its requests on the memory port.
 
 ### 8.1 Response time
 
