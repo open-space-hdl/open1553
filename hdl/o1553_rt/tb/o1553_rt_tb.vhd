@@ -64,6 +64,9 @@ architecture sim of o1553_rt_tb is
     constant RespMin_c : positive := maximum(8 * H_c, RxLat_c + 3 * H_c + TxLat_c + RtDec_c + 1);
     constant RespMax_c : positive := 24 * H_c;
     constant Resp6_c   : positive := 12 * H_c;
+    -- Fixed part of the response time (o1553_rt architecture section 5.4): the presentation cycle comes
+    -- Cfg_RespTime - RespFix_c cycles after the cycle of the word event
+    constant RespFix_c : positive := 3 * H_c + TxLat_c + 1 + RxLat_c;
     -- Address of the RT and of the other terminal of RT to RT transfers
     constant Addr_c    : natural := 5;
     constant Other_c   : natural := 7;
@@ -112,8 +115,8 @@ begin
                                                   RespMax_c);
         -- Gaps before the status word of the other terminal: response times 4.0, 8.0 and 12.0 us (MIL 4.3.3.8)
         constant RtGap_c    : TimeArr_t(0 to 2) := (2 us, 6 us, 10 us);
-        -- Gaps that put the first data word 56.0 us and 58.0 us after the reference crossing of the receive command
-        constant RtLate_c   : TimeArr_t(0 to 1) := (14 us, 16 us);
+        -- Gaps that put the first data word 56.5 us and 57.5 us after the reference crossing of the receive command
+        constant RtLate_c   : TimeArr_t(0 to 1) := (14.5 us, 15.5 us);
         constant WrapN_c    : NatArr_t(0 to 2)  := (1, 17, 32);
         -- Gaps that put the mid-sync crossing of a new command 4.0 us and 2.6 us after the reference crossing of the
         -- last data word (the word ends 0.5 us after it, its mid-sync crossing is 1.5 us after its start)
@@ -131,6 +134,8 @@ begin
         variable MsgRo_v   : natural;
         variable MsgT0_v   : natural;
         variable MsgN_v    : natural;
+        -- Records written before the message
+        variable MsgRc_v   : natural := 0;
         -- Validated address of the RT, time of the end of the reset (time base 0)
         variable Addr_v    : natural;
         variable TRst_v    : time;
@@ -145,6 +150,7 @@ begin
         variable Ev_v      : TbEv_t;
         variable T_v       : time;
         variable T2_v      : time;
+        variable DtRef_v   : time;
         variable Rec_v     : ExpRec_t;
         -- Log indices of bus A while a command on bus B is checked
         variable AR0_v     : natural;
@@ -284,6 +290,7 @@ begin
             MsgRo_v := tbRxCount(1 - b);
             MsgT0_v := TbBus_v.txnCount(b);
             MsgN_v  := 0;
+            MsgRc_v := TbEv_v.count(TbEvLogPush);
         end procedure;
 
         procedure sendWord (
@@ -605,8 +612,9 @@ begin
             tag : string) is
             variable Idx_v : natural;
         begin
-            check_value(recCount > 0, ERROR, tag & ": record written");
-            if recCount > 0 then
+            -- A record of the message, not one of a message before
+            check_value(recCount > MsgRc_v, ERROR, tag & ": record written");
+            if recCount > MsgRc_v then
                 Ev_v  := TbEv_v.get(TbEvLogPush, recCount - 1);
                 Idx_v := to_integer(unsigned(Ev_v.Data(7 downto 0)));
                 check_value(to_integer(unsigned(mem(tbLogAddr(Idx_v, 2))(3 downto 0))), err, ERROR,
@@ -915,19 +923,38 @@ begin
                     expectReply(2, st, RespMin_c, "mode code 19 at rtRespMin with memory wait cycles");
                 end loop;
 
-                -- The lookup while the publication and the record of the message before are written: a command on
-                -- bus B with its event 2 cycles after the end of the status word on bus A
+                -- The lookup while the publication and the record of the message before are written, a wait cycle on
+                -- every request: a command on bus B with its event from 2 cycles before to 8 cycles after the end of the
+                -- status word on bus A has exactly the response time of the same command without other jobs (all words
+                -- start on a clock edge, so their events have the same phase)
                 setCtrl('0', 5, 0, rec => '1');
-                T_v  := now + 10 us;
-                msgStart(0);
-                rndData(1);
-                sendAt('1', tbCmd(Addr_c, '0', 5, 1), T_v);
-                sendData(1);
-                T2_v := T_v + 39.5 us + RespMin_c * Period_c + 18.5 us;
+                T_v     := now + 10 us;
+                T_v     := T_v - T_v mod Period_c;
                 msgStart(1);
-                sendAt('1', tbCmd(Addr_c, '1', 31, 19), T2_v + (2 - RxLat_c) * Period_c - 19.5 us);
-                expectReply(2, st, RespMin_c, "lookup during a publication and a record", other => false);
-                check_value(TbEv_v.count(TbEvLogPush), 1, ERROR, "record of the message before");
+                sendAt('1', tbCmd(Addr_c, '1', 31, 19), T_v);
+                expectReply(2, st, RespMin_c, "reference command without other jobs");
+                DtRef_v := tbRxWord(1, MsgR0_v).TMidSync - lastRef;
+
+                for off in -2 to 8 loop
+                    K_v  := TbEv_v.count(TbEvLogPush);
+                    T_v  := now + 10 us;
+                    T_v  := T_v - T_v mod Period_c;
+                    msgStart(0);
+                    rndData(1);
+                    sendAt('1', tbCmd(Addr_c, '0', 5, 1), T_v);
+                    sendData(1);
+                    T2_v := T_v + 39.5 us + RespMin_c * Period_c + 18.5 us;
+                    msgStart(1);
+                    sendAt('1', tbCmd(Addr_c, '1', 31, 19), T2_v + (off - RxLat_c) * Period_c - 19.5 us);
+                    expectReply(2, st, RespMin_c, "lookup during a publication and a record, offset " & to_string(off),
+                                other => false);
+                    T2_v := tbRxWord(1, MsgR0_v).TMidSync - lastRef;
+                    check_value(T2_v = DtRef_v, ERROR,
+                                "lookup during a publication and a record, offset " & to_string(off) & ": response time " &
+                                to_string(T2_v) & ", without other jobs " & to_string(DtRef_v));
+                    check_value(TbEv_v.count(TbEvLogPush), K_v + 1, ERROR,
+                                "record of the message before, offset " & to_string(off));
+                end loop;
 
                 -- The message error bit of an illegal command and of a double error in the control word at rtRespMin
                 -- with a wait cycle on every request (RT-IL-03, RT-FT-01)
@@ -1261,7 +1288,7 @@ begin
                     checkRecord(recCount - 1, Rec_v, "RT to RT " & to_string(i));
                 end loop;
 
-                -- First data word 56.0 us after the reference crossing of the receive command: valid; 58.0 us: time-out
+                -- First data word 56.5 us after the reference crossing of the receive command: valid; 57.5 us: time-out
                 for i in 0 to 1 loop
                     msgStart(0);
                     rndData(2);
@@ -1270,22 +1297,25 @@ begin
                     sendWord('1', tbStatus(Other_c), RtLate_c(i));
                     sendData(2);
                     if i = 0 then
-                        expectReply(1, st, Resp6_c, "RT to RT, first data word after 56.0 us");
-                        checkReceived(4, 2, 0, 4, '0', "RT to RT, first data word after 56.0 us");
+                        expectReply(1, st, Resp6_c, "RT to RT, first data word after 56.5 us");
+                        checkReceived(4, 2, 0, 4, '0', "RT to RT, first data word after 56.5 us");
                     else
-                        expectNoReply("RT to RT, first data word after 58.0 us");
+                        expectNoReply("RT to RT, first data word after 57.5 us");
                         check_value(mem(tbDescAddr('0', 4, 2)), x"0004", ERROR, "RT to RT time-out: not published");
-                        checkLastErr(6, "RT to RT, first data word after 58.0 us");
+                        checkLastErr(6, "RT to RT, first data word after 57.5 us");
                     end if;
                 end loop;
 
-                -- No status word of the other terminal: time-out 76 us after the receive command
+                -- No status word of the other terminal: time-out 76 us after the event of the receive command
                 msgStart(1);
                 sendWord('1', tbCmd(Addr_c, '0', 4, 2), 4 us);
                 sendWord('1', tbCmd(Other_c, '1', 2, 2));
                 expectNoReply("RT to RT without status word");
                 wait for 40 us;
                 checkLastErr(6, "RT to RT without status word");
+                T_v := TbEv_v.get(TbEvLogPush, recCount - 1).T - tbSentWord(1, MsgS0_v).TRef;
+                check_value(T_v >= 76 us + (RxLat_c - 1) * Period_c and T_v <= 76 us + (RxLat_c + 40) * Period_c, ERROR,
+                            "RT to RT without status word: time-out " & to_string(T_v) & " after the receive command");
 
                 -- Status word of the other terminal without data words: time-out (code 6)
                 msgStart(0);
@@ -1587,6 +1617,28 @@ begin
                     expectNoReply("broadcast mode code 5 on bus B");
                 end loop;
 
+                -- A command on bus B with its event in the cycle before, in and after the presentation cycle of a mode
+                -- code 1 on bus A (both words at the same phase of the clock, so their events differ by whole cycles):
+                -- up to the presentation cycle the mode code is superseded and not executed, after it executed
+                for off in -1 to 1 loop
+                    N_v := TbEv_v.count(TbEvTimeSync);
+                    T_v := now + 10 us;
+                    msgStart(0);
+                    sendAt('1', tbCmd(Addr_c, '1', 31, 1), T_v);
+                    msgStart(1);
+                    sendAt('1', tbCmd(Addr_c, '1', 9, 2), T_v + (Resp6_c - RespFix_c + off) * Period_c);
+                    expectReply(3, st, Resp6_c, "command at the presentation of a mode code, offset " & to_string(off),
+                                other => false);
+                    if off <= 0 then
+                        check_value(TbEv_v.count(TbEvTimeSync), N_v, ERROR,
+                                    "mode code 1 superseded at offset " & to_string(off) & ": not executed");
+                    else
+                        check_value(TbEv_v.count(TbEvTimeSync), N_v + 1, ERROR,
+                                    "mode code 1 presented before the command at offset " & to_string(off) &
+                                    ": executed");
+                    end if;
+                end loop;
+
                 -- Valid commands on both buses in the same cycle: bus A answered (RT-SU-03)
                 N_v := TbEv_v.count(TbEvTimeSync);
                 T_v := now + 10 us;
@@ -1709,11 +1761,11 @@ begin
                 expectReply(1, st(busy => '1'), Resp6_c, "busy: receive");
                 check_value(mem(tbDescAddr('0', 5, 2)), x"0000", ERROR, "busy: receive not published");
                 checkUntouched('0', 5, 1, "busy: receive");
+                checkLastErr(11, "busy: record of the receive message");
                 mcMsg(0, 17, '0', x"0077");
                 expectReply(1, st(busy => '1'), Resp6_c, "busy: mode code 17");
                 check_value(TbStatFrame, x"77", ERROR, "busy: mode code 17 executed");
                 TbCfgBusy <= '0';
-                checkLastErr(11, "busy: record of the receive message");
 
                 -- Terminal flag from Cfg_TermFlag and from every BIT bit 0 to 6
                 TbCfgTermFlag <= '1';
@@ -2387,6 +2439,8 @@ begin
 
             end if;
 
+            seqNote("memory requests of the RT without wait cycles: longest run " & to_string(TbMemRunMax) &
+                    ", most in 64 cycles " & to_string(TbMemWinMax));
             seqNote("end of the test sequence");
             o1553TestEnd(runner);
         end loop;

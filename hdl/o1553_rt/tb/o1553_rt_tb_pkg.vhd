@@ -81,6 +81,11 @@ package o1553_rt_tb_pkg is
     signal TbLogWrIdx : std_logic_vector(7 downto 0)  := (others => '0');
     signal TbTimeTag  : std_logic_vector(31 downto 0) := (others => '0');
 
+    -- Request pattern of the RT on the memory port while the memory model inserts no wait cycle (harness): the
+    -- longest run of requests in consecutive cycles and the most requests in any 64 consecutive cycles
+    signal TbMemRunMax : natural := 0;
+    signal TbMemWinMax : natural := 0;
+
     -- Memory map (architecture section 4.1)
     function tbDescAddr (
         tr   : std_logic;
