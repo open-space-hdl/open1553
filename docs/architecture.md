@@ -207,6 +207,8 @@ selector (CD-6) steers the encoder to the bus of the command and holds the other
 | --- | --- | --- | --- | --- |
 | `ClkFreq_g` | integer multiple of 2 MHz, at least 16 MHz | none | a | Frequency of `Clk` in Hz (`real`, as in Open Logic); checked by an assertion (D1) |
 | `ScrubPeriod_g` | 0.0 or at least 1 ms | 0.0 | a | Scrub period of the buffer memory; 0.0 = free-running scrubber in idle cycles |
+| `SyncStages_g` | 2 to 4 | 2 | a | Synchroniser stages of the receiver inputs and the address straps |
+| `RamRdLatency_g`, `EccPipeline_g` | 1 to 4, 0 to 2 | 1, 1 | a | Read latency of the RAM and pipeline stages of the ECC decoder of the buffer memory, for the timing of the target technology |
 | `IncludeBc_g`, `IncludeBm_g` | boolean | false | b, c | Include the bus controller, the bus monitor |
 | `IncludeDbt_g` | boolean | false | d | Include the data block transfer engines |
 
