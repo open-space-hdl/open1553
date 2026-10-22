@@ -1,0 +1,95 @@
+# o1553_host: Verification Plan
+
+## 1. Overview
+
+The host interface is verified through its ports. The far ends are models written from the specifications,
+independently of the RTL:
+
+- The host: the UVVM AXI4-Lite VVC (`bitvis_vip_axilite`) as the master of the host port, with the expected responses
+  (OKAY, SLVERR) checked per access. Reads that depend on a write wait for the write to complete (the VVC runs the
+  channels independently).
+- The protocol engine: a requester model on the memory port that issues reads and writes with the shapes of
+  `o1553_rt` (lookup pairs in consecutive cycles, single data words, publications, 8-write records, continuous bursts),
+  checks that every request is accepted in its cycle once the initialisation is done, and checks every response:
+  `MemLatency` cycles after its acceptance, in request order, with the expected data and double error flag.
+- A reference model of the buffer memory in the test sequence: every write of the host and of the requester model is
+  applied to it, every read is compared with it. Test data depend on every address bit; write targets are filled with
+  a different pattern first.
+- The state inputs of the RT and of the codec and the indications are driven by the test sequence; the configuration
+  outputs, `Ecc_DedEvent`, `Mem_InitDone`, `Log_WrIdx`, `Time_Tag` and `Irq` are logged with their clock cycle.
+- Errors are injected through `ErrInj_BitFlip` and `ErrInj_Valid`, single and double, in data bits and in parity bits
+  of the codeword, with the scrubber held (`CONTROL.SCRUB_EN` = '0') where a test needs a stable error.
+
+Expected register values come from the register description and section 3 of the architecture, the default tables from
+section 6 of the specification, `MemLatency` from the formula of HI-MEM-03.
+
+## 2. Test configuration
+
+| Testbench | Harness | DUT and environment |
+| --- | --- | --- |
+| `o1553_host_tb` | `o1553_host_th` | `o1553_host`; AXI4-Lite VVC; requester model of the memory port; drivers of the state inputs, the indications and the record events; logs of the outputs |
+
+| VUnit configuration | `ClkFreq_g`, `RamRdLatency_g`, `EccPipeline_g`, `ScrubPeriod_g` | Purpose |
+| --- | --- | --- |
+| `c100` | 100 MHz, 1, 1, 0.0 | Nominal; all tests |
+| `c16` | 16 MHz, 1, 1, 0.0 | Lowest clock |
+| `c400` | 400 MHz, 1, 1, 0.0 | Highest clock |
+| `l2` | 100 MHz, 1, 0, 0.0 | Smallest `MemLatency` (2) |
+| `l7` | 100 MHz, 4, 2, 0.0 | Largest `MemLatency` (7) |
+| `p1` | 100 MHz, 1, 1, 1.0e-3 | Scrub pacer |
+
+The tests marked "all" run in every configuration, the others in `c100`. Every test runs under a VUnit watchdog, and
+every wait has a time-out.
+
+## 3. Test cases
+
+| Test ID | Description | Requirements |
+| --- | --- | --- |
+| `test_reset_init` (TC-HI-01) | After the reset: every register at its reset value (`RESP_TIME` = 6.0 us in cycles); `Mem_InitDone` and `INIT_DONE` after the 8192 writes; every memory word read through the window and through the requester model: the default tables of the specification (section 6), 0 elsewhere; host reads and writes during the initialisation answered (all) | HI-MEM-04, HI-RF-03, HI-FT-01, HI-IF-08 |
+| `test_registers` (TC-HI-02) | Every RW field with walking ones and zeros and with byte enables; RO fields not changed by writes; W1 fields read 0 and give exactly one pulse; addresses without a register read 0 and ignore writes, response OKAY | HI-RF-01, HI-HP-01, HI-IF-01 |
+| `test_configuration` (TC-HI-03) | Every configuration field drives its output of the RT and of the codec, and only that output | HI-RF-02, HI-IF-03 |
+| `test_status` (TC-HI-04) | Every status field shows its input (random values on every state input of the RT and the codec) | HI-RF-05, HI-IF-03 |
+| `test_commands` (TC-HI-05) | `ADDR_CHECK`, `ECC_CLR`: one-cycle pulses; `BIT` W1C: the written ones of bits 7 to 0 on `Cfg_BitClr` for one cycle, `HOST` bits on `Cfg_BitHost`; `HEALTH` W1S: the written ones on `Cfg_HealthSet` for one cycle, reads `Stat_Health` | HI-RF-04, HI-RF-02 |
+| `test_memory_window` (TC-HI-06) | Every word written and read through the window with address-dependent data; bits 31 to 16 read 0 and are ignored; writes with byte enables 1 or 0 cleared change nothing; back-to-back accesses, a read right after a write of the same word (all) | HI-HP-02, HI-HP-03, HI-IF-01 |
+| `test_arbitration` (TC-HI-07) | The requester model runs the RT access shapes and random traffic while the host reads and writes the window back to back: every request of the protocol engine accepted in its cycle; responses `MemLatency` cycles after acceptance, in order, data of the reference model; every host access answered within 64 cycles; no memory corruption (reference model) (all) | HI-MEM-02, HI-MEM-03, HI-HP-04, HI-IF-02 |
+| `test_errors` (TC-HI-08) | Single errors in data and parity bits: corrected data to the host and to the requester model, `ECC_HOST` and `ECC_PROTOCOL` SEC counts, `ECC_SEC`; double errors: host read answered with SLVERR within `ReadTimeoutClks_g` + 8 cycles after it was issued, the next host read answered normally, the requester model running its traffic during the stall with every request accepted in its cycle, `Mem_Rsp_Ded` to the requester model, DED counts, `ECC_DED`, one `Ecc_DedEvent` pulse each; the scrubber writes a single error back (a later read without SEC, `ECC_SCRUB` SEC count) and counts a double error without writing it; `SCRUB_EN` = '0' stops it; counters cleared by their read and by `ECC_CLR`; `SCRUB_PASSES` advances (all) | HI-HP-02, HI-HP-05, HI-MEM-01, HI-ECC-01, HI-ECC-02, HI-IF-07 |
+| `test_event_log` (TC-HI-09) | `Log_WrIdx` advances at every `Log_Push` and wraps at 256; `LOG_RD_IDX` read and write; `LOG_OVF` set by a push with 255 unread records and not by one with 254; `RECORD` only for a push with `Log_Irq` | HI-EV-01, HI-EV-02, HI-EV-03, HI-IF-04 |
+| `test_interrupts` (TC-HI-10) | Every flag set by its event, cleared by a written '1', set again by an event in the cycle of the clear; `BIT` only for a rising bit 7 to 0 of the BIT word; `Irq` only with the enable, as a level; `SYNC_DATA` takes the data of a frame synchronisation | HI-EV-03, HI-EV-04, HI-EV-05, HI-IF-06 |
+| `test_time_base` (TC-HI-11) | One tick every `ClkFreq_g` / 1 MHz cycles; `Time_Tag` and `TIME_TAG` count microseconds from 0 after the reset (all) | HI-TB-02, HI-IF-05 |
+| `test_reset_input` (TC-HI-12) | Reset pulses of one cycle, shorter than a cycle and long: `Rst` asserted and released after the synchroniser; registers, flags, indices and time tag back at their reset values; the memory initialised again | HI-TB-01, HI-IF-08, HI-FT-01 |
+| `test_scrub_pacer` (TC-HI-13) | In `p1`: one scrub pass per millisecond (`SCRUB_PASSES`); a pass that the traffic of the requester model holds back beyond its period sets `SCRUB_OVR` | HI-MEM-01, HI-EV-03 |
+| `lint/synth_check.py` | Elaboration and synthesis of `o1553_host` at 16, 100 and 400 MHz and with `MemLatency` 2 and 7, without latches; a clock frequency the codec does not accept stops with its message | HI-CF-01, HI-CF-02, HI-CF-03 |
+
+## 4. Negative tests
+
+| Check | Proven by |
+| --- | --- |
+| Double error of a host read answered with SLVERR by the read time-out | TC-HI-08 |
+| Double error passed to the protocol engine | TC-HI-08 |
+| Event log overflow | TC-HI-09 |
+| Partial memory writes ignored | TC-HI-06 |
+| Request of the protocol engine never held back by the host | TC-HI-07 (the requester model fails on a cycle without `Mem_Req_Ready`) |
+
+## 5. Functional coverage
+
+| Coverpoint | Requirements | Bins | Goal |
+| --- | --- | --- | --- |
+| `ACCESS` | HI-HP-01 to HI-HP-03 | register read, register write, window read, window write, partial window write, address without register | 100 % |
+| `CONFLICT` | HI-MEM-02 | protocol and host in the same cycle, protocol and initialisation, host and initialisation, all three | 100 % |
+| `ECC` | HI-ECC-01, HI-ECC-02 | single and double error of each source: protocol, host, scrubber | 100 % |
+| `FLAG` | HI-EV-03 | every interrupt flag set, cleared, set in the cycle of the clear | 100 % |
+| `LATENCY` | HI-MEM-03 | `MemLatency` 2, 3, 7 | 100 % |
+
+## 6. Generic coverage
+
+| Generic | Declared range | Simulated | Synthesised |
+| --- | --- | --- | --- |
+| `ClkFreq_g` | 16 MHz to 400 MHz, multiples of 2 MHz | 16, 100, 400 MHz | 16, 100, 400 MHz |
+| `RamRdLatency_g` | 1 to 4 | 1, 4 | 1, 4 |
+| `EccPipeline_g` | 0 to 2 | 0, 1, 2 | 0, 2 |
+| `ScrubPeriod_g` | 0.0 or at least 1 ms | 0.0, 1 ms | 0.0, 1 ms |
+
+## 7. Traceability
+
+Every requirement of the specification is covered by the test cases of section 3; `python tools/compliance.py`
+lists the test cases per requirement and per clause in [the compliance matrix](../../../docs/compliance.md).
