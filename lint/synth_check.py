@@ -53,6 +53,17 @@ def configs():
     cfg += [("o1553_host", host(100_000_000, 1, 1, 1000), None)]
     cfg += [("o1553_host", host(125_000_000, 1, 1, 0), CLK_MSG)]
     cfg += [("o1553_host", host(100_000_000, 1, 1, 999), SCRUB_MSG)]
+
+    def core(f, sync, lat, ecc, scrub):
+        return {"ClkFreqHz_g": str(f), "ScrubPeriodUs_g": str(scrub), "SyncStages_g": str(sync),
+                "RamRdLatency_g": str(lat), "EccPipeline_g": str(ecc)}
+
+    cfg += [("o1553_core", core(f, 2, 1, 1, 0), None) for f in (16_000_000, 100_000_000, 400_000_000)]
+    cfg += [("o1553_core", core(100_000_000, 4, 1, 1, 0), None)]
+    cfg += [("o1553_core", core(100_000_000, 2, lat, ecc, 0), None) for lat, ecc in ((1, 0), (4, 2))]
+    cfg += [("o1553_core", core(100_000_000, 2, 1, 1, 1000), None)]
+    cfg += [("o1553_core", core(125_000_000, 2, 1, 1, 0), CLK_MSG)]
+    cfg += [("o1553_core", core(100_000_000, 2, 1, 1, 999), SCRUB_MSG)]
     return cfg
 
 

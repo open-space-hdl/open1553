@@ -18,3 +18,4 @@ hdl/o1553_rt/src/o1553_rt_pkg.vhd
 hdl/o1553_rt/src/o1553_rt_seq.vhd
 hdl/o1553_rt/src/o1553_rt_mem.vhd
 hdl/o1553_rt/src/o1553_rt.vhd
+hdl/o1553_core/src/o1553_core.vhd
