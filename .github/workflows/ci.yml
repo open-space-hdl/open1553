@@ -58,6 +58,8 @@ jobs:
         run: python lint/lint.py
       - name: Traceability to the standards
         run: python tools/compliance.py --check
+      - name: Register map up to date
+        run: python tools/regmap.py --check
       - name: Compile order up to date
         run: |
           python run.py --compile-order

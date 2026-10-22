@@ -51,15 +51,15 @@ Terms used below:
 | HI-HP-01 | Every access shall be answered. A read of a register address without a register shall return 0, a write to it shall have no effect; both with the response OKAY. | (D7) |
 | HI-HP-02 | A read of the memory window shall return the memory word in bits 15 to 0 and 0 in bits 31 to 16, with the response OKAY, also when a single error was corrected (the corrected word). A read whose memory word has a double error shall not be answered by the memory window: the read time-out of the host port answers it with SLVERR (HI-HP-05). | (D7, D14) |
 | HI-HP-03 | A write to the memory window with both byte enables of bits 15 to 0 set shall write bits 15 to 0 into the memory word; bits 31 to 16 shall be ignored. A write with one of these byte enables cleared shall not change the memory. | (D7) |
-| HI-HP-04 | The host shall reach the buffer memory in the cycles without a request of the protocol engine; every host access to the memory window shall be answered within 64 clock cycles while the protocol engine runs its message traffic. | (D8) |
-| HI-HP-05 | The read time-out of the host port (`ReadTimeoutClks_g` of `olo_axi_lite_slave`) shall be 128 clock cycles, above the bound of 64 cycles of HI-HP-04, so that it ends only a read with a double error: that read is answered with SLVERR 128 cycles after it reached the host port, which takes no other access meanwhile; the protocol engine keeps its priority on the memory. The double error is also counted and flagged (HI-ECC-01, HI-ECC-02). | (D14) |
+| HI-HP-04 | Every host write to the memory window shall reach the memory, and every host access to the memory window shall be answered within 64 clock cycles, whatever the requests of the protocol engine. | (D8) |
+| HI-HP-05 | The read time-out of the host port (`ReadTimeoutClks_g` of `olo_axi_lite_slave`) shall be 128 clock cycles, above the bound of 64 cycles of HI-HP-04, so that it ends only a read with a double error: that read is answered with SLVERR 128 cycles after it reached the host port, which takes no other access meanwhile; the protocol engine has the memory to itself meanwhile. The double error is also counted and flagged (HI-ECC-01, HI-ECC-02). | (D14) |
 
 ### 2.3 Buffer memory
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |
 | HI-MEM-01 | The buffer memory shall hold 8192 words of 16 bits with single error correction and double error detection, in an `olo_ft_ram_sp_scrub`. Its scrubber shall correct single errors in the cycles without an access, while the scrubber is enabled (`CONTROL.SCRUB_EN`), and with the pass period `ScrubPeriod_g`. | (D8, D14) |
-| HI-MEM-02 | The memory shall serve one access per clock cycle, in this priority: protocol engine, host, initialisation. A request of the protocol engine shall be accepted in the cycle in which it is presented. | (D8) |
+| HI-MEM-02 | The memory shall serve one access per clock cycle, in this priority: host access, protocol engine, initialisation. A host access shall take the memory in the cycle after it reaches the host access. A request of the protocol engine shall be accepted in the cycle in which it is presented or in the next cycle (at most one wait cycle, `MemWait` of `o1553_rt`). | (D8) |
 | HI-MEM-03 | A read shall return its data `MemLatency` = `RamRdLatency_g` + `EccPipeline_g` + 1 clock cycles after its acceptance, for every requester. | (D8) |
 | HI-MEM-04 | After the reset the host interface shall write every word of the buffer memory: the illegal command tables with the defaults of section 6, every other word with 0. It shall then set `Mem_InitDone` and `CORE_STATUS.INIT_DONE`. The content is defined from then on; host accesses before are served, a host write before may be overwritten. | MIL 30.5.1 (D11, I8) |
 
@@ -114,14 +114,14 @@ Terms used below:
 | --- | --- | --- |
 | Access shape | AXI4-Lite: single 32-bit transfers, reads and writes in any order, also back to back; the read and the write channel of a master may be active at the same time | `olo_axi_lite_slave` serves one access at a time; every access is answered (HI-HP-01) |
 | Byte enables | Software writes whole 32-bit words; a master may issue narrower writes | A memory write needs both byte enables of bits 15 to 0 (HI-HP-03); registers take the byte enables per byte |
-| Memory window | Reads and writes of the buffers, tables, descriptors and records in any order, at any time, also while the RT runs messages | Second priority (HI-MEM-02), sequences of D9 for the buffers |
+| Memory window | Reads and writes of the buffers, tables, descriptors and records in any order, at any time, also while the RT runs messages | One cycle of the memory per access (HI-MEM-02), sequences of D9 for the buffers |
 | Interrupt | Level-sensitive, cleared by writing the flags | HI-EV-03, HI-EV-04 |
 
 ### 3.2 Remote terminal
 
 | Property | Behaviour | Handling |
 | --- | --- | --- |
-| Memory requests | Up to 2 reads in consecutive cycles (lookup), 1 read or write per data word, 3 accesses per publication, 8 writes per record, every request held until accepted | Accepted in the cycle of the request (HI-MEM-02) |
+| Memory requests | Up to 2 reads in consecutive cycles (lookup), 1 read or write per data word, 3 accesses per publication, 8 writes per record, every request held until accepted; one wait cycle per request in the response time budget (`MemWait` = 1) | Accepted in the cycle of the request or in the next (HI-MEM-02) |
 | Record events | `Log_Push` one cycle after the last record word was accepted, at most one per message | HI-EV-01 |
 | Indications | One-cycle pulses, `Rt_SyncData` valid with `Rt_FrameSync` | HI-EV-03, HI-EV-05 |
 | State outputs | Levels | Read in the status registers |

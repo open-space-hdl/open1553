@@ -9,9 +9,9 @@ olo_ft_ram_sp_scrub, the EDAC monitor (HI-5) and the reset and time base (HI-6)]
 | Entity | Blocks | Content |
 | --- | --- | --- |
 | `o1553_host` | HI-1, HI-6 | Top level: `olo_axi_lite_slave`, address decode between registers and memory window, reset generator, time base |
-| `o1553_host_regs` | HI-2, HI-4 | Register file with the event log index and the interrupt flags, from the generated `o1553_regs_pkg` |
+| `o1553_host_regs` | HI-2, HI-4, HI-5 | Register file with the event log index and the interrupt flags, from the generated `o1553_regs_pkg`; the EDAC monitor |
 | `o1553_host_mem` | HI-3 | Arbiter (`olo_base_arb_prio`), host access, initialisation, `olo_ft_ram_sp_scrub`, response routing |
-| `olo_ft_ecc_monitor` | HI-5 | Three channels: protocol reads, host reads, scrubber |
+| `olo_ft_ecc_monitor` | HI-5 | In `o1553_host_regs`; three channels: protocol reads, host reads, scrubber |
 | `o1553_host_pkg` | | `memLatency`, default table words of the initialisation |
 | `o1553_regs_pkg` | | Generated: register addresses, field positions and reset values |
 
@@ -104,7 +104,7 @@ The memory map of the buffer memory (descriptors, illegal command tables, event 
 | 0x0060 | `SCRUB_PASSES` | RO | `PASSES` 15:0: completed scrub passes, modulo 65536 |
 
 The register description `hdl/o1553_host/regs/o1553_regs.yml` holds this table; `tools/regmap.py` generates
-`o1553_regs_pkg`, the register map page of the documentation and `sw/o1553_regs.h` from it (phase D).
+`o1553_regs_pkg`, the [register map](register_map.md) page and `sw/o1553_regs.h` from it.
 
 ## 4. Host port (HI-1)
 
@@ -125,10 +125,12 @@ open-logic-ft.
 
 ### 5.1 Arbitration and memory port
 
-Three requesters share the single port of `olo_ft_ram_sp_scrub`: the protocol engine, the host access and the
+Three requesters share the single port of `olo_ft_ram_sp_scrub`: the host access, the protocol engine and the
 initialisation, in this priority (`olo_base_arb_prio` with `Latency_g` = 0, combinational grant). The granted request
-drives `Addr`, `WrEna`, `WrData` and `RdEna` in the same cycle; `Mem_Req_Ready` is the grant of the protocol engine,
-so a request of the RT is accepted in the cycle it is presented (`MemWait` = 0; the RT budget allows 1). The scrubber
+drives `Addr`, `WrEna`, `WrData` and `RdEna` in the same cycle; `Mem_Req_Ready` is the grant of the protocol engine.
+The host access requests the memory for one cycle per access of the host, and `olo_axi_lite_slave` presents these
+accesses at least 3 cycles apart, so a request of the protocol engine waits at most one cycle (`MemWait` = 1, the wait
+the response time budget of the RT holds, RT architecture section 6.2) and never two requests in a row. The scrubber
 uses the cycles without a request.
 
 A read returns from the RAM `RamRdLatency_g` + `EccPipeline_g` cycles after it was accepted (`RdValid`); a shift
@@ -145,11 +147,18 @@ Mem_Rsp                                  valid  (L = RamRdLatency_g + EccPipelin
 
 ### 5.2 Host access
 
-The host access holds one memory access of the host: a write is taken from `Rb_Wr` (the slave has already answered
-it) and written when granted; a read is taken from `Rb_Rd` and answered with `Rb_RdValid` when its data returns. A
-further access of the slave while a write is still waiting waits behind it. Writes need `Rb_ByteEna` bits 1 and 0
-set (HI-HP-03); otherwise the access is dropped. With the protocol engine using at most 8 consecutive cycles (a
-record) and a few cycles per word event, the host waits a few cycles at most and is answered well within 64 cycles.
+The host access holds one access of the host and takes the memory in the next cycle:
+
+- A write is taken from `Rb_Wr`. The slave has already answered it and cannot hold it, so a write that waited behind
+  the protocol engine could be overwritten by the next one; with the first priority it is written in the cycle after
+  its arrival, before the slave can present the next access, whatever the protocol engine requests. Writes need
+  `Rb_ByteEna` bits 1 and 0 set (HI-HP-03); otherwise the access is dropped.
+- A read is taken from `Rb_Rd`, requested in the next cycle and answered with `Rb_RdValid` when its data returns,
+  `MemLatency` cycles later. The slave takes no further access until then, so the read always follows the write
+  before it.
+
+A host read is answered `MemLatency` + 3 cycles after the read address handshake (6 cycles at `MemLatency` = 3), far
+within 64 cycles and the read time-out of 128 cycles.
 
 ### 5.3 Initialisation
 

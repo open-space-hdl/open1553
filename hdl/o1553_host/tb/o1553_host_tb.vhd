@@ -1,0 +1,1212 @@
+---------------------------------------------------------------------------------------------------
+-- Copyright (c) 2026 by Julian Schneider
+-- Authors: Julian Schneider
+---------------------------------------------------------------------------------------------------
+
+---------------------------------------------------------------------------------------------------
+-- Description
+---------------------------------------------------------------------------------------------------
+-- Testbench of o1553_host: the test cases TC-HI-01 to TC-HI-13 of the verification plan. The host is
+-- the UVVM AXI4-Lite VVC, the protocol engine the requester model of the harness; expected register
+-- values come from the register description and the architecture, the memory content from the
+-- reference model of the testbench package.
+--
+-- Documentation: hdl/o1553_host/docs/verification_plan.md
+
+---------------------------------------------------------------------------------------------------
+-- Libraries
+---------------------------------------------------------------------------------------------------
+library ieee;
+    use ieee.std_logic_1164.all;
+    use ieee.numeric_std.all;
+    use ieee.math_real.all;
+
+library uvvm_util;
+    context uvvm_util.uvvm_util_context;
+
+library uvvm_vvc_framework;
+    use uvvm_vvc_framework.ti_vvc_framework_support_pkg.all;
+
+library bitvis_vip_axilite;
+    context bitvis_vip_axilite.vvc_context;
+
+library vunit_lib;
+    context vunit_lib.vunit_run_context;
+
+library work;
+    use work.o1553_tb_pkg.all;
+    use work.o1553_regs_pkg.all;
+    use work.o1553_host_tb_pkg.all;
+    use work.o1553_host_tb_var_pkg.all;
+
+---------------------------------------------------------------------------------------------------
+-- Entity
+---------------------------------------------------------------------------------------------------
+entity o1553_host_tb is
+    generic (
+        runner_cfg      : string;
+        ClkFreqHz_g     : positive := 100_000_000;
+        RamRdLatency_g  : positive := 1;
+        EccPipeline_g   : natural  := 1;
+        ScrubPeriodUs_g : natural  := 0
+    );
+end entity;
+
+---------------------------------------------------------------------------------------------------
+-- Architecture
+---------------------------------------------------------------------------------------------------
+architecture sim of o1553_host_tb is
+
+    constant Period_c  : time := 1 sec / ClkFreqHz_g;
+    -- From the specification and the architecture, computed from the generics
+    constant MemLat_c  : positive := RamRdLatency_g + EccPipeline_g + 1;
+    constant Tick_c    : positive := ClkFreqHz_g / 1_000_000;
+    constant Resp6_c   : natural  := 6 * (ClkFreqHz_g / 1_000_000);
+    constant Timeout_c : positive := 128;
+    constant Axi_c     : natural  := 1;
+    constant Win_c     : natural  := 16#8000#;
+    -- Reset values (architecture section 3.3)
+    constant IdValue_c : std_logic_vector(31 downto 0) := x"15530001";
+    constant CtrlRst_c : std_logic_vector(31 downto 0) := x"000F033F";
+    -- Writable bits of the RW registers
+    constant CtrlMsk_c : std_logic_vector(31 downto 0) := x"000F033F";
+    -- Interrupt flags (architecture section 3.3)
+    constant FRecord_c : natural := 0;
+    constant FLogOvf_c : natural := 1;
+    constant FEccSec_c : natural := 7;
+    constant FEccDed_c : natural := 8;
+    constant FScrub_c  : natural := 9;
+
+begin
+
+    test_runner_watchdog(runner, 400 ms);
+
+    i_th : entity work.o1553_host_th
+        generic map (
+            ClkFreqHz_g     => ClkFreqHz_g,
+            RamRdLatency_g  => RamRdLatency_g,
+            EccPipeline_g   => EccPipeline_g,
+            ScrubPeriodUs_g => ScrubPeriodUs_g
+        );
+
+    p_main : process is
+        variable Seed1_v : positive := 11;
+        variable Seed2_v : positive := 29;
+        variable Rd_v    : std_logic_vector(31 downto 0);
+        variable Rd2_v   : std_logic_vector(31 downto 0);
+        variable Exp_v   : std_logic_vector(31 downto 0);
+        variable Cnt_v   : natural;
+        variable Cnt2_v  : natural;
+        variable N_v     : natural;
+        variable T_v     : time;
+        variable T2_v    : time;
+        variable D16_v   : std_logic_vector(15 downto 0);
+        variable Ded_v   : std_logic;
+
+        -- Cycles of the clock
+        procedure clk (n : natural) is
+        begin
+
+            for i in 1 to n loop
+                wait until rising_edge(TbClk);
+            end loop;
+
+        end procedure;
+
+        procedure seqNote (msg : string) is
+        begin
+            if now mod 1 ns /= 0 ns then
+                wait for 1 ns - now mod 1 ns;
+            end if;
+            log(ID_SEQUENCER, msg);
+        end procedure;
+
+        procedure rnd (
+            lo     : natural;
+            hi     : natural;
+            result : out natural) is
+            variable R_v : real;
+        begin
+            uniform(Seed1_v, Seed2_v, R_v);
+            result := lo + integer(floor(R_v * real(hi - lo + 1)));
+            if result > hi then
+                result := hi;
+            end if;
+        end procedure;
+
+        procedure rnd16 (d : out std_logic_vector(15 downto 0)) is
+            variable N_v : natural;
+        begin
+            rnd(0, 65535, N_v);
+            d := std_logic_vector(to_unsigned(N_v, 16));
+        end procedure;
+
+        -- Host port: an access completes before the procedure returns
+        procedure regWrite (
+            addr : natural;
+            data : std_logic_vector(31 downto 0);
+            strb : std_logic_vector(3 downto 0) := "1111") is
+        begin
+            axilite_write(AXILITE_VVCT, Axi_c, to_unsigned(addr, 16), data, strb,
+                          "write 0x" & to_hstring(to_unsigned(addr, 16)));
+            await_completion(AXILITE_VVCT, Axi_c, 10 ms);
+            -- The register file takes the write in the cycle after the response
+            clk(2);
+        end procedure;
+
+        procedure regRead (
+            addr : natural;
+            data : out std_logic_vector(31 downto 0)) is
+            variable Cmd_v : natural;
+            variable Res_v : bitvis_vip_axilite.vvc_cmd_pkg.t_vvc_result;
+        begin
+            axilite_read(AXILITE_VVCT, Axi_c, to_unsigned(addr, 16), "read 0x" & to_hstring(to_unsigned(addr, 16)));
+            Cmd_v := get_last_received_cmd_idx(AXILITE_VVCT, Axi_c);
+            await_completion(AXILITE_VVCT, Axi_c, 10 ms);
+            fetch_result(AXILITE_VVCT, Axi_c, Cmd_v, Res_v, "fetch");
+            data  := Res_v(31 downto 0);
+            clk(1);
+        end procedure;
+
+        procedure regCheck (
+            addr : natural;
+            data : std_logic_vector(31 downto 0);
+            msg  : string) is
+        begin
+            axilite_check(AXILITE_VVCT, Axi_c, to_unsigned(addr, 16), data, msg);
+            await_completion(AXILITE_VVCT, Axi_c, 10 ms);
+            -- The monitor of the host port has taken the response
+            clk(1);
+        end procedure;
+
+        -- Memory window, applied to the reference model
+        procedure memWrite (
+            addr : natural;
+            data : std_logic_vector(15 downto 0)) is
+        begin
+            regWrite(Win_c + 4 * addr, x"0000" & data);
+            TbRef_v.write(addr, data);
+        end procedure;
+
+        procedure memCheck (
+            addr : natural;
+            msg  : string) is
+        begin
+            regCheck(Win_c + 4 * addr, x"0000" & TbRef_v.read(addr), msg & ", word 0x" &
+                     to_hstring(to_unsigned(addr, 16)));
+        end procedure;
+
+        -- Read of the protocol engine through the requester model (checked there against the reference model)
+        procedure dirRead (
+            addr : natural;
+            data : out std_logic_vector(15 downto 0);
+            ded  : out std_logic) is
+            variable Ack_v : boolean;
+        begin
+            Ack_v      := TbDirAck;
+            TbDirAddr  <= addr;
+            TbDirWrite <= '0';
+            TbDirReq   <= not TbDirReq;
+            wait until TbDirAck /= Ack_v for 100 * Period_c;
+            check_value(TbDirAck /= Ack_v, ERROR, "response of the directed read");
+            data       := TbDirRspData;
+            ded        := TbDirRspDed;
+            -- The error events of the read reach the EDAC monitor and its outputs
+            clk(3);
+        end procedure;
+
+        -- Generated traffic of the requester model; Off waits until the requests are answered
+        procedure reqMode (
+            mode : TbReqMode_t;
+            lo   : natural := 0;
+            hi   : natural := TbMemWords_c - 1) is
+        begin
+            TbReqLo   <= lo;
+            TbReqHi   <= hi;
+            TbReqMode <= mode;
+            clk(2);
+            if mode = TbReqOff then
+                wait until TbReqIdle and TbReqOut = 0 for 1000 * Period_c;
+                check_value(TbReqIdle and TbReqOut = 0, ERROR, "requester model idle");
+            end if;
+        end procedure;
+
+        -- The protocol engine reads every word from lo to hi; the model compares with the reference model
+        procedure sweep (
+            lo  : natural;
+            hi  : natural;
+            msg : string) is
+            variable Rsp_v : natural;
+        begin
+            Rsp_v := TbReqRsp;
+            reqMode(TbReqSweep, lo, hi);
+            wait until TbReqIdle and TbReqOut = 0 for (hi - lo + 1000) * Period_c;
+            check_value(TbReqRsp - Rsp_v, hi - lo + 1, ERROR, msg & ": responses of the protocol sweep");
+            reqMode(TbReqOff);
+        end procedure;
+
+        -- Reset input for n cycles; returns when the initialisation is done; the reference model follows
+        procedure dutReset (n : natural := 5) is
+        begin
+            wait until rising_edge(TbClk);
+            TbRstIn <= '1';
+            clk(n);
+            TbRstIn <= '0';
+            wait until TbRst = '0' for 50 * Period_c;
+            check_value(TbRst, '0', ERROR, "reset released");
+            wait until TbInitDone = '1' for 9000 * Period_c;
+            check_value(TbInitDone, '1', ERROR, "initialisation done within 9000 cycles");
+            TbRef_v.init;
+        end procedure;
+
+        -- Error pattern for the next write of the buffer memory: codeword positions p1 and p2 (p2 = p1: one)
+        procedure injArm (
+            p1 : natural;
+            p2 : natural) is
+        begin
+            wait until rising_edge(TbClk);
+            TbErrInjFlip     <= (others => '0');
+            TbErrInjFlip(p1) <= '1';
+            TbErrInjFlip(p2) <= '1';
+            TbErrInjValid    <= '1';
+            wait until rising_edge(TbClk);
+            TbErrInjValid    <= '0';
+            TbErrInjFlip     <= (others => '0');
+        end procedure;
+
+        -- One-cycle pulse of a record event
+        procedure push (irq : std_logic) is
+        begin
+            wait until rising_edge(TbClk);
+            TbLogPush <= '1';
+            TbLogIrq  <= irq;
+            wait until rising_edge(TbClk);
+            TbLogPush <= '0';
+            TbLogIrq  <= '0';
+            clk(2);
+        end procedure;
+
+        -- Configuration outputs against the register images
+        procedure checkCfg (
+            ctrl : std_logic_vector(31 downto 0);
+            resp : std_logic_vector(15 downto 0);
+            term : std_logic_vector(3 downto 0);
+            vec  : std_logic_vector(15 downto 0);
+            bith : std_logic_vector(7 downto 0);
+            msg  : string) is
+        begin
+            check_value(TbCfgRtEn, ctrl(0), ERROR, msg & ": Cfg_RtEn");
+            check_value(TbCfgBcstEn, ctrl(1), ERROR, msg & ": Cfg_BcstEn");
+            check_value(TbCfgIllegalEn, ctrl(2), ERROR, msg & ": Cfg_IllegalEn");
+            check_value(TbCfgLogErrors, ctrl(3), ERROR, msg & ": Cfg_LogErrors");
+            check_value(TbCfgMonEn, ctrl(4), ERROR, msg & ": Cfg_MonEn");
+            check_value(TbCfgBusEn, ctrl(9 downto 8), ERROR, msg & ": Cfg_BusEn");
+            check_value(TbCfgWrapEn, ctrl(16), ERROR, msg & ": Cfg_WrapEn");
+            check_value(TbCfgTimeEn, ctrl(17), ERROR, msg & ": Cfg_TimeEn");
+            check_value(TbCfgFrameEn, ctrl(18), ERROR, msg & ": Cfg_FrameEn");
+            check_value(TbCfgHealthEn, ctrl(19), ERROR, msg & ": Cfg_HealthEn");
+            check_value(TbCfgRespTime, resp, ERROR, msg & ": Cfg_RespTime");
+            check_value(TbCfgServiceReq, term(0), ERROR, msg & ": Cfg_ServiceReq");
+            check_value(TbCfgBusy, term(1), ERROR, msg & ": Cfg_Busy");
+            check_value(TbCfgSubsysFlag, term(2), ERROR, msg & ": Cfg_SubsysFlag");
+            check_value(TbCfgTermFlag, term(3), ERROR, msg & ": Cfg_TermFlag");
+            check_value(TbCfgVector, vec, ERROR, msg & ": Cfg_Vector");
+            check_value(TbCfgBitHost, bith, ERROR, msg & ": Cfg_BitHost");
+            check_value(TbCfgBitClr, x"00", ERROR, msg & ": Cfg_BitClr idle");
+            check_value(TbCfgHealthSet, x"0000", ERROR, msg & ": Cfg_HealthSet idle");
+            check_value(TbCfgAddrCheck, '0', ERROR, msg & ": Cfg_AddrCheck idle");
+        end procedure;
+
+        -- Reset values of the registers (architecture section 3.3); the state inputs are 0
+        procedure checkResetRegs (msg : string) is
+        begin
+            regCheck(RegId_c, IdValue_c, msg & ": ID");
+            regCheck(RegControl_c, CtrlRst_c, msg & ": CONTROL");
+            regCheck(RegCommand_c, x"00000000", msg & ": COMMAND");
+            regCheck(RegRespTime_c, std_logic_vector(to_unsigned(Resp6_c, 32)), msg & ": RESP_TIME 6.0 us");
+            regCheck(RegTermCond_c, x"00000000", msg & ": TERM_COND");
+            regCheck(RegVector_c, x"00000000", msg & ": VECTOR");
+            regCheck(RegBit_c, x"00000000", msg & ": BIT");
+            regCheck(RegHealth_c, x"00000000", msg & ": HEALTH");
+            regCheck(RegLogWrIdx_c, x"00000000", msg & ": LOG_WR_IDX");
+            regCheck(RegLogRdIdx_c, x"00000000", msg & ": LOG_RD_IDX");
+            regCheck(RegIrqFlags_c, x"00000000", msg & ": IRQ_FLAGS");
+            regCheck(RegIrqEnable_c, x"00000000", msg & ": IRQ_ENABLE");
+            regCheck(RegSyncData_c, x"00000000", msg & ": SYNC_DATA");
+            regCheck(RegEccProtocol_c, x"00000000", msg & ": ECC_PROTOCOL");
+            regCheck(RegEccHost_c, x"00000000", msg & ": ECC_HOST");
+            regCheck(RegEccScrub_c, x"00000000", msg & ": ECC_SCRUB");
+            regCheck(RegCoreStatus_c, x"00000001", msg & ": CORE_STATUS.INIT_DONE");
+            checkCfg(CtrlRst_c, std_logic_vector(to_unsigned(Resp6_c, 16)), "0000", x"0000", x"00", msg);
+        end procedure;
+
+        -- Interrupt flags against an expected set
+        procedure checkFlags (
+            flags : std_logic_vector(9 downto 0);
+            msg   : string) is
+        begin
+            regCheck(RegIrqFlags_c, (31 downto 10 => '0') & flags, msg & ": IRQ_FLAGS");
+        end procedure;
+
+        -- Reads SCRUB_PASSES
+        procedure passes (result : out natural) is
+            variable D_v : std_logic_vector(31 downto 0);
+        begin
+            regRead(RegScrubPasses_c, D_v);
+            result := to_integer(unsigned(D_v(15 downto 0)));
+        end procedure;
+
+        -- Waits until SCRUB_PASSES has advanced by n, polling every 20 us
+        procedure waitPasses (
+            n   : natural;
+            msg : string) is
+            variable P0_v : natural;
+            variable P_v  : natural;
+            variable T0_v : time;
+        begin
+            passes(P0_v);
+            T0_v := now;
+            P_v  := P0_v;
+
+            while (P_v - P0_v) mod 65536 < n and now - T0_v < 50 ms loop
+                wait for 20 us;
+                passes(P_v);
+            end loop;
+
+            check_value((P_v - P0_v) mod 65536 >= n, ERROR, msg & ": " & to_string(n) & " scrub passes");
+        end procedure;
+
+        -- Host read with a double error: SLVERR by the read time-out of the host port (HI-HP-05)
+        procedure readDed (
+            addr : natural;
+            msg  : string) is
+        begin
+            shared_axilite_vvc_config(Axi_c).bfm_config.expected_response := SLVERR;
+            axilite_read(AXILITE_VVCT, Axi_c, to_unsigned(Win_c + 4 * addr, 16), msg);
+            await_completion(AXILITE_VVCT, Axi_c, 1 ms);
+            shared_axilite_vvc_config(Axi_c).bfm_config.expected_response := OKAY;
+            clk(1);
+            check_value(TbRdRespLast, "10", ERROR, msg & ": SLVERR");
+            check_value(TbRdLatLast >= Timeout_c and TbRdLatLast <= Timeout_c + 8, ERROR,
+                        msg & ": answered " & to_string(TbRdLatLast) & " cycles after the read, within " &
+                        "ReadTimeoutClks_g (" & to_string(Timeout_c) & ") + 8");
+        end procedure;
+
+        -- Register image read with the RW registers of TC-HI-02
+        type RegList_t is array (natural range <>) of natural;
+
+        type MaskList_t is array (natural range <>) of std_logic_vector(31 downto 0);
+
+        constant RwRegs_c : RegList_t  := (RegControl_c, RegRespTime_c, RegTermCond_c, RegVector_c, RegBit_c,
+                                           RegLogRdIdx_c, RegIrqEnable_c);
+        constant RwMask_c : MaskList_t := (CtrlMsk_c, x"0000FFFF", x"0000000F", x"0000FFFF", x"0000FF00",
+                                           x"000000FF", x"000003FF");
+        constant RoRegs_c : RegList_t  := (RegId_c, RegRtAddress_c, RegRtStatus_c, RegRtLastCmd_c, RegRtFrame_c,
+                                           RegTxInUse_c, RegBusStatus_c, RegCoreStatus_c, RegLogWrIdx_c,
+                                           RegSyncData_c, RegEccProtocol_c, RegEccHost_c, RegEccScrub_c);
+        constant NoRegs_c : RegList_t  := (16#0064#, 16#0068#, 16#00FC#, 16#0100#, 16#1000#, 16#4000#, 16#7FFC#);
+
+        variable Snap_v : MaskList_t(0 to 6);
+
+        procedure snapshot is
+        begin
+
+            for i in RwRegs_c'range loop
+                regRead(RwRegs_c(i), Snap_v(i));
+            end loop;
+
+        end procedure;
+
+        procedure checkSnapshot (msg : string) is
+        begin
+
+            for i in RwRegs_c'range loop
+                regCheck(RwRegs_c(i), Snap_v(i), msg & ": register 0x" & to_hstring(to_unsigned(RwRegs_c(i), 16)));
+            end loop;
+
+        end procedure;
+
+    -- Comment for the style checker: subprograms above, statements below
+    begin
+        test_runner_setup(runner, runner_cfg);
+        -- Only the aligned notes of the sequence: a log at a fraction of a nanosecond (16 MHz, 400 MHz) raises a
+        -- TB_WARNING
+        disable_log_msg(ALL_MESSAGES);
+        enable_log_msg(ID_SEQUENCER);
+        set_alert_stop_limit(ERROR, 0);
+        await_uvvm_initialization(VOID);
+        disable_log_msg(AXILITE_VVCT, Axi_c, ALL_MESSAGES);
+        seqNote("o1553_host_tb: " & to_string(ClkFreqHz_g / 1_000_000) & " MHz, MemLatency " &
+                to_string(MemLat_c) & ", scrub period " & to_string(ScrubPeriodUs_g) & " us");
+
+        while test_suite loop
+
+            if run("test_reset_init") then
+
+                -- TC-HI-01: accesses during the initialisation, reset values, initial memory content
+                wait until rising_edge(TbClk);
+                TbRstIn <= '1';
+                clk(5);
+                TbRstIn <= '0';
+                wait until TbRst = '0' for 50 * Period_c;
+                check_value(TbInitDone, '0', ERROR, "Mem_InitDone '0' after the reset");
+                -- The protocol engine reads (unchecked) while the memory is initialised
+                TbReqWrites <= false;
+                TbReqCheck  <= false;
+                reqMode(TbReqRt);
+                regCheck(RegCoreStatus_c, x"00000000", "CORE_STATUS.INIT_DONE during the initialisation");
+
+                -- Host accesses during the initialisation are answered; the write of the last word is overwritten by
+                -- the initialisation, which reaches that word last
+                for i in 0 to 19 loop
+                    regRead(Win_c + 4 * (i * 397), Rd_v);
+                end loop;
+
+                regWrite(Win_c + 4 * (TbMemWords_c - 1), x"0000ABCD");
+                check_value(TbInitDone, '0', ERROR, "host accesses issued during the initialisation");
+                wait until TbInitDone = '1' for 3 * TbMemWords_c * Period_c;
+                check_value(TbInitDone, '1', ERROR, "initialisation done");
+                reqMode(TbReqOff);
+                TbReqWrites <= true;
+                TbReqCheck  <= true;
+                check_value(TbCovProtInit, ERROR, "coverage: protocol request during the initialisation");
+                check_value(TbCovHostInit, ERROR, "coverage: host access during the initialisation");
+                check_value(TbCovProtHostInit, ERROR, "coverage: protocol request, host access and initialisation");
+                TbRef_v.init;
+                checkResetRegs("after the reset");
+
+                -- Initial content: default tables of the specification (section 6), 0 elsewhere, through the window
+                -- and through the protocol port
+                for blk in 0 to TbMemWords_c / 256 - 1 loop
+
+                    for i in blk * 256 to blk * 256 + 255 loop
+                        axilite_check(AXILITE_VVCT, Axi_c, to_unsigned(Win_c + 4 * i, 16), x"0000" & tbInitWord(i),
+                                      "initial content of word 0x" & to_hstring(to_unsigned(i, 16)));
+                    end loop;
+
+                    await_completion(AXILITE_VVCT, Axi_c, 10 ms);
+                end loop;
+
+                sweep(0, TbMemWords_c - 1, "initial content");
+
+            elsif run("test_registers") then
+
+                -- TC-HI-02: RW fields with walking ones and zeros and byte enables, RO fields, W1 fields, addresses
+                -- without a register
+                dutReset;
+
+                for r in RwRegs_c'range loop
+
+                    for b in 0 to 31 loop
+                        if RwMask_c(r)(b) = '1' then
+                            Exp_v    := (others => '0');
+                            Exp_v(b) := '1';
+                            regWrite(RwRegs_c(r), Exp_v);
+                            regCheck(RwRegs_c(r), Exp_v, "walking one, bit " & to_string(b));
+                            regWrite(RwRegs_c(r), not Exp_v);
+                            regCheck(RwRegs_c(r), RwMask_c(r) and not Exp_v, "walking zero, bit " & to_string(b));
+                        end if;
+                    end loop;
+
+                    -- Byte enables: only the enabled byte changes
+                    for k in 0 to 3 loop
+                        regWrite(RwRegs_c(r), x"00000000");
+                        Exp_v                         := (others => '0');
+                        Exp_v(8 * k + 7 downto 8 * k) := x"FF";
+                        regWrite(RwRegs_c(r), x"FFFFFFFF", std_logic_vector(to_unsigned(2 ** k, 4)));
+                        regCheck(RwRegs_c(r), RwMask_c(r) and Exp_v, "byte enable " & to_string(k));
+                        regWrite(RwRegs_c(r), x"00000000", std_logic_vector(to_unsigned(2 ** k, 4)));
+                        regCheck(RwRegs_c(r), x"00000000", "byte enable " & to_string(k) & " cleared");
+                    end loop;
+
+                end loop;
+
+                -- RO fields: a write changes nothing (state inputs at fixed values)
+                dutReset;
+                TbStatAddr       <= "10101";
+                TbStatAddrValid  <= '1';
+                TbStatStatusWord <= x"A5C3";
+                TbStatLastCmd    <= x"3C5A";
+                TbStatFrame      <= x"96";
+                TbStatTxInUse    <= '1';
+                TbStatTxInUseSa  <= "01101";
+                TbStatTxEn       <= "10";
+                clk(2);
+
+                for r in RoRegs_c'range loop
+                    regRead(RoRegs_c(r), Rd_v);
+                    regWrite(RoRegs_c(r), x"FFFFFFFF");
+                    regCheck(RoRegs_c(r), Rd_v, "read only register 0x" & to_hstring(to_unsigned(RoRegs_c(r), 16)));
+                end loop;
+
+                regRead(RegTimeTag_c, Rd_v);
+                regWrite(RegTimeTag_c, x"FFFFFFFF");
+                regRead(RegTimeTag_c, Rd2_v);
+                check_value(unsigned(Rd2_v) >= unsigned(Rd_v) and unsigned(Rd2_v) - unsigned(Rd_v) < 100, ERROR,
+                            "TIME_TAG not written");
+                passes(Cnt_v);
+                regWrite(RegScrubPasses_c, x"FFFFFFFF");
+                passes(Cnt2_v);
+                check_value((Cnt2_v - Cnt_v) mod 65536 < 10, ERROR, "SCRUB_PASSES not written");
+                -- W1: reads 0, one pulse of one cycle per written one
+                Cnt_v := TbAddrCheckCyc;
+                regWrite(RegCommand_c, x"FFFFFFFF");
+                regCheck(RegCommand_c, x"00000000", "COMMAND reads 0");
+                check_value(TbAddrCheckCyc - Cnt_v, 1, ERROR, "COMMAND.ADDR_CHECK: one pulse of one cycle");
+                -- Addresses without a register: read 0, writes without effect, no pulse
+                snapshot;
+                Cnt_v  := TbAddrCheckCyc;
+                Cnt2_v := TbBitClrCyc + TbHealthSetCyc;
+
+                for r in NoRegs_c'range loop
+                    regWrite(NoRegs_c(r), x"FFFFFFFF");
+                    regCheck(NoRegs_c(r), x"00000000", "no register at 0x" & to_hstring(to_unsigned(NoRegs_c(r), 16)));
+                end loop;
+
+                checkSnapshot("writes to addresses without a register");
+                check_value(TbAddrCheckCyc - Cnt_v + TbBitClrCyc + TbHealthSetCyc - Cnt2_v, 0, ERROR,
+                            "no command pulse from addresses without a register");
+
+            elsif run("test_configuration") then
+
+                -- TC-HI-03: every configuration field drives its output and only that output
+                dutReset;
+                checkCfg(CtrlRst_c, std_logic_vector(to_unsigned(Resp6_c, 16)), "0000", x"0000", x"00", "reset");
+
+                for b in 0 to 31 loop
+                    if CtrlMsk_c(b) = '1' then
+                        Exp_v    := CtrlRst_c;
+                        Exp_v(b) := not Exp_v(b);
+                        regWrite(RegControl_c, Exp_v);
+                        checkCfg(Exp_v, std_logic_vector(to_unsigned(Resp6_c, 16)), "0000", x"0000", x"00",
+                                 "CONTROL bit " & to_string(b));
+                    end if;
+                end loop;
+
+                regWrite(RegControl_c, CtrlRst_c);
+                regWrite(RegRespTime_c, x"FFFF5A3C");
+                checkCfg(CtrlRst_c, x"5A3C", "0000", x"0000", x"00", "RESP_TIME");
+                regWrite(RegRespTime_c, std_logic_vector(to_unsigned(Resp6_c, 32)));
+
+                for b in 0 to 3 loop
+                    Exp_v    := (others => '0');
+                    Exp_v(b) := '1';
+                    regWrite(RegTermCond_c, Exp_v);
+                    checkCfg(CtrlRst_c, std_logic_vector(to_unsigned(Resp6_c, 16)), Exp_v(3 downto 0), x"0000",
+                             x"00", "TERM_COND bit " & to_string(b));
+                end loop;
+
+                regWrite(RegTermCond_c, x"00000000");
+                regWrite(RegVector_c, x"0000C35A");
+                checkCfg(CtrlRst_c, std_logic_vector(to_unsigned(Resp6_c, 16)), "0000", x"C35A", x"00", "VECTOR");
+                regWrite(RegVector_c, x"00000000");
+
+                for b in 8 to 15 loop
+                    Exp_v    := (others => '0');
+                    Exp_v(b) := '1';
+                    regWrite(RegBit_c, Exp_v);
+                    checkCfg(CtrlRst_c, std_logic_vector(to_unsigned(Resp6_c, 16)), "0000", x"0000",
+                             Exp_v(15 downto 8), "BIT.HOST bit " & to_string(b));
+                end loop;
+
+            elsif run("test_status") then
+
+                -- TC-HI-04: every status field shows its input
+                dutReset;
+
+                for n in 0 to 19 loop
+                    if n = 0 then
+                        D16_v := x"0000";
+                    elsif n = 1 then
+                        D16_v := x"FFFF";
+                    else
+                        rnd16(D16_v);
+                    end if;
+                    TbStatAddr         <= D16_v(4 downto 0);
+                    TbStatAddrValid    <= D16_v(5);
+                    TbStatAddrErr      <= D16_v(7 downto 6);
+                    TbStatTfInhibit    <= D16_v(8);
+                    TbStatMsgActive    <= D16_v(9);
+                    TbStatTxInUse      <= D16_v(10);
+                    TbStatTxInUseBuf   <= D16_v(11);
+                    TbStatTxInUsePend  <= D16_v(12);
+                    TbStatTxInUseSa    <= D16_v(15 downto 11);
+                    TbStatTxEn         <= D16_v(1 downto 0);
+                    TbStatShutdown     <= D16_v(3 downto 2);
+                    TbStatFailSafe     <= D16_v(14 downto 13);
+                    TbStatFrame        <= D16_v(12 downto 5);
+                    TbStatStatusWord   <= D16_v;
+                    TbStatLastCmd      <= not D16_v;
+                    TbStatHealth       <= D16_v(7 downto 0) & D16_v(15 downto 8);
+                    TbStatBit          <= D16_v(3 downto 0) & D16_v(15 downto 4);
+                    clk(2);
+                    regCheck(RegRtAddress_c, x"00000" & '0' & TbStatAddrErr(1) & TbStatAddrErr(0) & TbStatAddrValid &
+                             "000" & TbStatAddr, "RT_ADDRESS");
+                    Exp_v              := (others => '0');
+                    Exp_v(15 downto 0) := TbStatStatusWord;
+                    Exp_v(16)          := TbStatTfInhibit;
+                    Exp_v(17)          := TbStatMsgActive;
+                    regCheck(RegRtStatus_c, Exp_v, "RT_STATUS");
+                    regCheck(RegRtLastCmd_c, x"0000" & TbStatLastCmd, "RT_LAST_CMD");
+                    regCheck(RegRtFrame_c, x"000000" & TbStatFrame, "RT_FRAME");
+                    regCheck(RegTxInUse_c, x"000000" & TbStatTxInUse & TbStatTxInUsePend & TbStatTxInUseBuf &
+                             TbStatTxInUseSa, "TX_IN_USE");
+                    regCheck(RegBusStatus_c, x"000000" & "00" & TbStatFailSafe & TbStatShutdown & TbStatTxEn,
+                             "BUS_STATUS");
+                    regCheck(RegBit_c, x"000000" & TbStatBit(7 downto 0), "BIT.FAULTS");
+                    regCheck(RegHealth_c, x"0000" & TbStatHealth, "HEALTH");
+                end loop;
+
+            elsif run("test_commands") then
+
+                -- TC-HI-05: command pulses of COMMAND, BIT and HEALTH
+                dutReset;
+                Cnt_v := TbAddrCheckPls;
+                N_v   := TbAddrCheckCyc;
+                regWrite(RegCommand_c, x"00000001");
+                check_value(TbAddrCheckPls - Cnt_v, 1, ERROR, "ADDR_CHECK: one pulse");
+                check_value(TbAddrCheckCyc - N_v, 1, ERROR, "ADDR_CHECK: of one cycle");
+                regWrite(RegCommand_c, x"00000000");
+                regWrite(RegCommand_c, x"00000001", "1110");
+                regWrite(RegCommand_c, x"00000002");
+                check_value(TbAddrCheckPls - Cnt_v, 1, ERROR, "ADDR_CHECK: no pulse for 0, a disabled byte, ECC_CLR");
+                -- BIT: W1C of FAULTS through Cfg_BitClr, RW of HOST
+                TbStatBit <= x"00FF";
+                clk(2);
+                regCheck(RegBit_c, x"000000FF", "BIT.FAULTS from the BIT word");
+                Cnt_v     := TbBitClrPls;
+                N_v       := TbBitClrCyc;
+                regWrite(RegBit_c, x"0000A5A5");
+                check_value(TbBitClrPls - Cnt_v, 1, ERROR, "BIT: one Cfg_BitClr pulse");
+                check_value(TbBitClrCyc - N_v, 1, ERROR, "BIT: of one cycle");
+                check_value(TbBitClrOr, x"A5", ERROR, "BIT: the written ones on Cfg_BitClr");
+                check_value(TbCfgBitHost, x"A5", ERROR, "BIT.HOST on Cfg_BitHost");
+                regWrite(RegBit_c, x"00003CFF", "0010");
+                check_value(TbBitClrPls - Cnt_v, 1, ERROR, "BIT: no pulse with byte 0 disabled");
+                check_value(TbCfgBitHost, x"3C", ERROR, "BIT.HOST with byte 1 enabled");
+                regCheck(RegBit_c, x"00003CFF", "BIT read");
+                -- HEALTH: W1S through Cfg_HealthSet, reads the health word
+                TbStatHealth <= x"BEEF";
+                clk(2);
+                regCheck(RegHealth_c, x"0000BEEF", "HEALTH reads the health word");
+                Cnt_v        := TbHealthSetPls;
+                N_v          := TbHealthSetCyc;
+                regWrite(RegHealth_c, x"FFFF1234");
+                check_value(TbHealthSetPls - Cnt_v, 1, ERROR, "HEALTH: one Cfg_HealthSet pulse");
+                check_value(TbHealthSetCyc - N_v, 1, ERROR, "HEALTH: of one cycle");
+                check_value(TbHealthSetOr, x"1234", ERROR, "HEALTH: the written ones");
+                regWrite(RegHealth_c, x"00008001", "0010");
+                check_value(TbHealthSetPls - Cnt_v, 2, ERROR, "HEALTH: pulse with byte 1 enabled");
+                check_value(TbHealthSetOr, x"9234", ERROR, "HEALTH: only the enabled byte");
+                regWrite(RegHealth_c, x"00000000");
+                check_value(TbHealthSetPls - Cnt_v, 2, ERROR, "HEALTH: no pulse for 0");
+
+            elsif run("test_memory_window") then
+
+                -- TC-HI-06: every word through the window, upper bits, byte enables, back to back, read after write
+                dutReset;
+
+                -- Pre-fill with a different pattern through the protocol port
+                for blk in 0 to TbMemWords_c / 256 - 1 loop
+
+                    for i in blk * 256 to blk * 256 + 255 loop
+                        TbDirAddr  <= i;
+                        TbDirWrite <= '1';
+                        TbDirData  <= tbPattern(i, 1);
+                        TbDirReq   <= not TbDirReq;
+                        wait until TbDirAck'event for 100 * Period_c;
+                    end loop;
+
+                end loop;
+
+                sweep(0, TbMemWords_c - 1, "pre-fill");
+
+                -- Writes of every word back to back, bits 31 to 16 set
+                for blk in 0 to TbMemWords_c / 256 - 1 loop
+
+                    for i in blk * 256 to blk * 256 + 255 loop
+                        axilite_write(AXILITE_VVCT, Axi_c, to_unsigned(Win_c + 4 * i, 16),
+                                      tbPattern(i, 3) & tbPattern(i, 2), "write");
+                        TbRef_v.write(i, tbPattern(i, 2));
+                    end loop;
+
+                    await_completion(AXILITE_VVCT, Axi_c, 10 ms);
+                end loop;
+
+                -- Reads of every word back to back: bits 31 to 16 are 0
+                for blk in 0 to TbMemWords_c / 256 - 1 loop
+
+                    for i in blk * 256 to blk * 256 + 255 loop
+                        axilite_check(AXILITE_VVCT, Axi_c, to_unsigned(Win_c + 4 * i, 16), x"0000" & tbPattern(i, 2),
+                                      "word 0x" & to_hstring(to_unsigned(i, 16)));
+                    end loop;
+
+                    await_completion(AXILITE_VVCT, Axi_c, 10 ms);
+                end loop;
+
+                sweep(0, TbMemWords_c - 1, "after the host writes");
+
+                -- Byte enables: a write needs bytes 1 and 0
+                for k in 0 to 15 loop
+                    N_v   := 16#1000# + 37 * k;
+                    D16_v := tbPattern(N_v, 4);
+                    regWrite(Win_c + 4 * N_v, x"FFFF" & D16_v, std_logic_vector(to_unsigned(k, 4)));
+                    if k mod 4 = 3 then
+                        TbRef_v.write(N_v, D16_v);
+                    end if;
+                    memCheck(N_v, "byte enables " & to_hstring(to_unsigned(k, 4)));
+                end loop;
+
+                -- Read right after a write of the same word
+                for k in 0 to 31 loop
+                    N_v := 16#0800# + 131 * k;
+                    memWrite(N_v, tbPattern(N_v, 5));
+                    memCheck(N_v, "read after write");
+                end loop;
+
+            elsif run("test_arbitration") then
+
+                -- TC-HI-07: the protocol engine in 0x0000 to 0x0FFF with the RT shapes, then runs of 16 requests
+                -- in 64 cycles, then a request in every cycle; the host back to back in 0x1000 to 0x1FFF (writes
+                -- into one half while reading the other, every fourth round only writes); every request of the
+                -- protocol engine accepted within one cycle (requester model), every host write in the memory
+                dutReset;
+                reqMode(TbReqRt, 0, 16#0FFF#);
+                TbRdLatClr <= not TbRdLatClr;
+
+                for round in 0 to 23 loop
+
+                    if round = 8 then
+                        reqMode(TbReqBurst, 0, 16#0FFF#);
+                    elsif round = 16 then
+                        -- Denser than any protocol engine: the host access still takes its cycle
+                        reqMode(TbReqHog, 0, 16#0FFF#);
+                    end if;
+
+                    for k in 0 to 63 loop
+                        rnd(0, 16#07FF#, N_v);
+                        N_v := 16#1000# + (round mod 2) * 16#0800# + N_v;
+                        axilite_write(AXILITE_VVCT, Axi_c, to_unsigned(Win_c + 4 * N_v, 16),
+                                      x"0000" & tbPattern(N_v, 10 + round), "host write");
+                        TbRef_v.write(N_v, tbPattern(N_v, 10 + round));
+                        if round > 0 and round mod 4 /= 3 then
+                            rnd(0, 16#07FF#, N_v);
+                            N_v := 16#1000# + ((round + 1) mod 2) * 16#0800# + N_v;
+                            axilite_check(AXILITE_VVCT, Axi_c, to_unsigned(Win_c + 4 * N_v, 16),
+                                          x"0000" & TbRef_v.read(N_v), "host read of word 0x" &
+                                          to_hstring(to_unsigned(N_v, 16)));
+                        end if;
+                    end loop;
+
+                    await_completion(AXILITE_VVCT, Axi_c, 10 ms);
+                end loop;
+
+                reqMode(TbReqOff);
+                seqNote("host reads: longest " & to_string(TbRdLatMax) & " cycles; protocol requests " &
+                        to_string(TbReqAcc) & ", " & to_string(TbReqWaits) & " of them waited, longest wait " &
+                        to_string(TbReqWaitMax) & " cycle");
+                check_value(TbRdLatMax <= 64, ERROR, "every host read answered within 64 cycles (" &
+                            to_string(TbRdLatMax) & ")");
+                check_value(TbReqWaitMax, 1, ERROR, "a protocol request waits at most one cycle, and some waited");
+                check_value(TbCovProtHost, ERROR, "coverage: protocol request with a host access in progress");
+                sweep(0, TbMemWords_c - 1, "content after the traffic");
+
+            elsif run("test_errors") then
+
+                -- TC-HI-08: single and double errors of the host and the protocol reads, scrubber, counters
+                dutReset;
+                regWrite(RegControl_c, CtrlRst_c and not x"00000020");
+                clk(50);
+                -- Single error in a data bit and in a parity bit, double error in data bits and in parity bits
+                injArm(tbDataPos(0), tbDataPos(0));
+                memWrite(16#1100#, x"1234");
+                TbRef_v.setErr(16#1100#, TbMemSingle);
+                injArm(1, 1);
+                memWrite(16#1101#, x"5678");
+                TbRef_v.setErr(16#1101#, TbMemSingle);
+                injArm(tbDataPos(0), tbDataPos(1));
+                memWrite(16#1102#, x"9ABC");
+                TbRef_v.setErr(16#1102#, TbMemDouble);
+                injArm(2, 4);
+                memWrite(16#1103#, x"DEF0");
+                TbRef_v.setErr(16#1103#, TbMemDouble);
+                memWrite(16#1105#, x"2468");
+                -- Single errors: corrected data, OKAY, counted per source
+                memCheck(16#1100#, "host read, single error in a data bit");
+                memCheck(16#1101#, "host read, single error in a parity bit");
+                regCheck(RegEccHost_c, x"00000002", "ECC_HOST: 2 single errors");
+                regCheck(RegEccHost_c, x"00000000", "ECC_HOST cleared by its read");
+                checkFlags("0010000000", "ECC_SEC");
+                regWrite(RegIrqFlags_c, x"00000080");
+                checkFlags("0000000000", "ECC_SEC cleared");
+                dirRead(16#1100#, D16_v, Ded_v);
+                dirRead(16#1101#, D16_v, Ded_v);
+                regCheck(RegEccProtocol_c, x"00000002", "ECC_PROTOCOL: 2 single errors");
+                regCheck(RegEccProtocol_c, x"00000000", "ECC_PROTOCOL cleared by its read");
+                checkFlags("0010000000", "ECC_SEC of the protocol reads");
+                regWrite(RegIrqFlags_c, x"00000080");
+                -- Double errors of host reads: SLVERR by the read time-out; the protocol engine keeps running
+                Cnt_v  := TbDedEvtPls;
+                N_v    := TbDedEvtCyc;
+                reqMode(TbReqRt, 0, 16#0FFF#);
+                Cnt2_v := TbReqAcc;
+                readDed(16#1102#, "host read, double error in data bits");
+                check_value(TbReqAcc > Cnt2_v + 4, ERROR, "protocol requests served during the read time-out");
+                memCheck(16#1105#, "host read after the time-out");
+                check_value(TbRdLatLast <= 64, ERROR, "next host read answered normally");
+                readDed(16#1103#, "host read, double error in parity bits");
+                reqMode(TbReqOff);
+                check_value(TbDedEvtPls - Cnt_v, 2, ERROR, "Ecc_DedEvent: one pulse per double error");
+                check_value(TbDedEvtCyc - N_v, 2, ERROR, "Ecc_DedEvent: one cycle each");
+                regCheck(RegEccHost_c, x"00020000", "ECC_HOST: 2 double errors");
+                checkFlags("0100000000", "ECC_DED");
+                regWrite(RegIrqFlags_c, x"00000100");
+                -- Double errors of protocol reads: flagged on Mem_Rsp_Ded (checked by the requester model)
+                dirRead(16#1102#, D16_v, Ded_v);
+                check_value(Ded_v, '1', ERROR, "Mem_Rsp_Ded, double error in data bits");
+                dirRead(16#1103#, D16_v, Ded_v);
+                check_value(Ded_v, '1', ERROR, "Mem_Rsp_Ded, double error in parity bits");
+                check_value(TbDedEvtPls - Cnt_v, 4, ERROR, "Ecc_DedEvent of the protocol reads");
+                regCheck(RegEccProtocol_c, x"00020000", "ECC_PROTOCOL: 2 double errors");
+                checkFlags("0100000000", "ECC_DED of the protocol reads");
+                regWrite(RegIrqFlags_c, x"00000100");
+                -- Scrubber: writes the single errors back, counts the double errors without writing them
+                regWrite(RegControl_c, CtrlRst_c);
+                waitPasses(2, "scrubber enabled");
+                regWrite(RegControl_c, CtrlRst_c and not x"00000020");
+                clk(50);
+                regRead(RegEccScrub_c, Rd_v);
+                check_value(Rd_v(15 downto 0), x"0002", ERROR, "ECC_SCRUB: the 2 single errors");
+                check_value(unsigned(Rd_v(31 downto 16)) >= 2, ERROR, "ECC_SCRUB: the double errors at least once");
+                TbRef_v.setErr(16#1100#, TbMemOk);
+                TbRef_v.setErr(16#1101#, TbMemOk);
+                memCheck(16#1100#, "after the scrubber");
+                memCheck(16#1101#, "after the scrubber");
+                regCheck(RegEccHost_c, x"00000000", "single errors written back by the scrubber");
+                dirRead(16#1102#, D16_v, Ded_v);
+                check_value(Ded_v, '1', ERROR, "double error not written back by the scrubber");
+                checkFlags("0110000000", "ECC_SEC and ECC_DED of the scrubber and the protocol read");
+                regWrite(RegIrqFlags_c, x"00000180");
+                -- SCRUB_EN = '0' stops the scrubber
+                passes(Cnt_v);
+                wait for 3 ms;
+                passes(Cnt2_v);
+                check_value(Cnt2_v, Cnt_v, ERROR, "no scrub pass with SCRUB_EN = '0'");
+                -- ECC_CLR clears every counter
+                dirRead(16#1102#, D16_v, Ded_v);
+                injArm(tbDataPos(15), tbDataPos(15));
+                memWrite(16#1104#, x"0F0F");
+                TbRef_v.setErr(16#1104#, TbMemSingle);
+                memCheck(16#1104#, "single error for ECC_CLR");
+                regWrite(RegControl_c, CtrlRst_c);
+                waitPasses(1, "scrub pass for ECC_CLR");
+                regWrite(RegControl_c, CtrlRst_c and not x"00000020");
+                clk(50);
+                regWrite(RegCommand_c, x"00000002");
+                regCheck(RegEccProtocol_c, x"00000000", "ECC_PROTOCOL cleared by ECC_CLR");
+                regCheck(RegEccHost_c, x"00000000", "ECC_HOST cleared by ECC_CLR");
+                regCheck(RegEccScrub_c, x"00000000", "ECC_SCRUB cleared by ECC_CLR");
+
+            elsif run("test_event_log") then
+
+                -- TC-HI-09: write index, read index, overflow, RECORD
+                dutReset;
+                check_value(TbLogWrIdx, x"00", ERROR, "Log_WrIdx after the reset");
+
+                for i in 1 to 254 loop
+                    push('0');
+                    check_value(to_integer(unsigned(TbLogWrIdx)), i, ERROR, "Log_WrIdx after push " & to_string(i));
+                end loop;
+
+                regCheck(RegLogWrIdx_c, x"000000FE", "LOG_WR_IDX");
+                -- Push with 254 unread records: no overflow
+                push('0');
+                checkFlags("0000000000", "no LOG_OVF with 254 unread records");
+                -- Push with 255 unread records: overflow, index wraps
+                push('0');
+                checkFlags("0000000010", "LOG_OVF with 255 unread records");
+                check_value(TbLogWrIdx, x"00", ERROR, "Log_WrIdx wraps at 256");
+                regCheck(RegLogWrIdx_c, x"00000000", "LOG_WR_IDX wraps at 256");
+                -- Read index of the host
+                regWrite(RegLogRdIdx_c, x"FFFFFF10");
+                regCheck(RegLogRdIdx_c, x"00000010", "LOG_RD_IDX");
+                regWrite(RegIrqFlags_c, x"00000002");
+
+                for i in 1 to 14 loop
+                    push('0');
+                end loop;
+
+                push('0');
+                checkFlags("0000000000", "no LOG_OVF with 254 unread records after the read index");
+                push('0');
+                checkFlags("0000000010", "LOG_OVF with 255 unread records after the read index");
+                regWrite(RegIrqFlags_c, x"00000002");
+                -- RECORD only for a push with Log_Irq
+                regWrite(RegLogRdIdx_c, x"00000000");
+                push('1');
+                checkFlags("0000000001", "RECORD for a push with Log_Irq");
+                regWrite(RegIrqFlags_c, x"00000001");
+                push('0');
+                checkFlags("0000000000", "no RECORD for a push without Log_Irq");
+
+            elsif run("test_interrupts") then
+
+                -- TC-HI-10: flags set by their events, cleared by a written one, set again in the cycle of the clear;
+                -- Irq with the enables; BIT on rising bits 7 to 0; SYNC_DATA
+                dutReset;
+
+                for f in 0 to 6 loop
+                    if f /= 1 then
+                        -- Set by the event
+                        wait until rising_edge(TbClk);
+
+                        case f is
+                            when 0 =>
+                                TbLogPush <= '1';
+                                TbLogIrq  <= '1';
+                            when 2 =>
+                                TbRtTimeSync <= '1';
+                            when 3 =>
+                                TbRtFrameSync <= '1';
+                            when 4 =>
+                                TbRtResetReq <= '1';
+                            when 5 =>
+                                TbRtSelfTest <= '1';
+                            when others =>
+                                TbStatBit(5) <= '1';
+                        end case;
+
+                        wait until rising_edge(TbClk);
+                        TbLogPush     <= '0';
+                        TbLogIrq      <= '0';
+                        TbRtTimeSync  <= '0';
+                        TbRtFrameSync <= '0';
+                        TbRtResetReq  <= '0';
+                        TbRtSelfTest  <= '0';
+                        clk(2);
+                        Exp_v         := (others => '0');
+                        Exp_v(f)      := '1';
+                        checkFlags(Exp_v(9 downto 0), "flag " & to_string(f) & " set");
+                        check_value(TbIrq, '0', ERROR, "flag " & to_string(f) & ": no Irq without its enable");
+                        regWrite(RegIrqEnable_c, x"000003FF" and not Exp_v);
+                        check_value(TbIrq, '0', ERROR, "flag " & to_string(f) & ": no Irq with the other enables");
+                        regWrite(RegIrqEnable_c, Exp_v);
+                        check_value(TbIrq, '1', ERROR, "flag " & to_string(f) & ": Irq with its enable");
+                        clk(20);
+                        check_value(TbIrq, '1', ERROR, "flag " & to_string(f) & ": Irq is a level");
+                        regWrite(RegIrqFlags_c, x"FFFFFFFF" and not Exp_v);
+                        checkFlags(Exp_v(9 downto 0), "flag " & to_string(f) & " kept by a written 0");
+                        regWrite(RegIrqFlags_c, Exp_v);
+                        checkFlags("0000000000", "flag " & to_string(f) & " cleared by a written 1");
+                        check_value(TbIrq, '0', ERROR, "flag " & to_string(f) & ": Irq after the clear");
+                        TbStatBit     <= x"0000";
+                        clk(2);
+
+                        -- Event one cycle before, in and one cycle after the cycle of the clear
+                        for ofs in -1 to 1 loop
+                            if f = 0 then
+                                -- The push also overflows the log: LOG_OVF in the same cycle
+                                regRead(RegLogWrIdx_c, Rd_v);
+                                regWrite(RegLogRdIdx_c, std_logic_vector(unsigned(Rd_v) + 1));
+                                Exp_v(FLogOvf_c) := '1';
+                            end if;
+                            TbEvAtWrOfs <= ofs;
+                            TbEvAtWr    <= f;
+                            regWrite(RegIrqFlags_c, Exp_v);
+                            TbEvAtWr    <= -1;
+                            if ofs = -1 then
+                                checkFlags("0000000000", "flag " & to_string(f) & ": event before the clear");
+                            else
+                                checkFlags(Exp_v(9 downto 0), "flag " & to_string(f) & ": event at offset " &
+                                           to_string(ofs) & " of the clear");
+                                regWrite(RegIrqFlags_c, Exp_v);
+                            end if;
+                            clk(2);
+                        end loop;
+
+                        regWrite(RegIrqEnable_c, x"00000000");
+                    end if;
+                end loop;
+
+                -- BIT: only a rising bit 7 to 0
+                TbStatBit <= x"0008";
+                clk(2);
+                checkFlags("0001000000", "BIT for a rising bit 3");
+                regWrite(RegIrqFlags_c, x"00000040");
+                TbStatBit <= x"0000";
+                clk(2);
+                TbStatBit <= x"1000";
+                clk(2);
+                checkFlags("0000000000", "no BIT for a falling bit 3 or a rising bit 12");
+                TbStatBit <= x"1080";
+                clk(2);
+                checkFlags("0001000000", "BIT for a rising bit 7");
+                regWrite(RegIrqFlags_c, x"00000040");
+                -- SYNC_DATA: the data word of the frame synchronisation
+                wait until rising_edge(TbClk);
+                TbRtSyncData  <= x"A5C3";
+                TbRtFrameSync <= '1';
+                wait until rising_edge(TbClk);
+                TbRtFrameSync <= '0';
+                TbRtSyncData  <= x"1111";
+                clk(2);
+                regCheck(RegSyncData_c, x"0000A5C3", "SYNC_DATA of the frame synchronisation");
+                -- Several flags: Irq while any enabled flag is set
+                regWrite(RegIrqFlags_c, x"000003FF");
+                push('1');
+                wait until rising_edge(TbClk);
+                TbRtTimeSync <= '1';
+                wait until rising_edge(TbClk);
+                TbRtTimeSync <= '0';
+                clk(2);
+                regWrite(RegIrqEnable_c, x"00000005");
+                check_value(TbIrq, '1', ERROR, "Irq with two enabled flags");
+                regWrite(RegIrqFlags_c, x"00000001");
+                check_value(TbIrq, '1', ERROR, "Irq with one enabled flag left");
+                regWrite(RegIrqFlags_c, x"00000004");
+                check_value(TbIrq, '0', ERROR, "no Irq without a flag");
+
+            elsif run("test_time_base") then
+
+                -- TC-HI-11: one tick per microsecond, time tag from 0 after the reset
+                wait until rising_edge(TbClk);
+                TbRstIn <= '1';
+                clk(5);
+                TbRstIn <= '0';
+                wait until TbRst = '0' for 50 * Period_c;
+                check_value(TbTimeTag, x"00000000", ERROR, "Time_Tag 0 after the reset");
+                wait until TbTimeTag'event for 2 us;
+                check_value(TbTimeTag, x"00000001", ERROR, "first microsecond");
+
+                -- Both changes come the same delta cycles after their clock edge: the time between them is exact
+                for i in 2 to 6 loop
+                    T_v := now;
+                    wait until TbTimeTag'event for 2 * Tick_c * Period_c;
+                    check_value(TbTimeTag, std_logic_vector(to_unsigned(i, 32)), ERROR, "Time_Tag advances by 1");
+                    check_value((now - T_v) / Period_c, Tick_c, ERROR, "one tick every " & to_string(Tick_c) &
+                                " cycles");
+                end loop;
+
+                -- Microseconds over 50 us, and TIME_TAG shows Time_Tag
+                wait until TbInitDone = '1' for 9000 * Period_c;
+                Rd2_v := TbTimeTag;
+                wait for 50 us;
+                Cnt_v :=to_integer(unsigned(TbTimeTag)) - to_integer(unsigned(Rd2_v));
+                check_value(Cnt_v >= 49 and Cnt_v <= 51, ERROR, "50 us counted as " & to_string(Cnt_v));
+                Rd2_v := TbTimeTag;
+                regRead(RegTimeTag_c, Rd_v);
+                check_value(unsigned(Rd_v) >= unsigned(Rd2_v) and unsigned(Rd_v) <= unsigned(Rd2_v) + 1, ERROR,
+                            "TIME_TAG shows Time_Tag");
+
+            elsif run("test_reset_input") then
+
+                -- TC-HI-12: reset pulses of one cycle, shorter than a cycle and long
+                for kind in 0 to 2 loop
+                    if kind = 0 then
+                        dutReset;
+                    end if;
+                    -- State that differs from the reset values
+                    regWrite(RegControl_c, x"00000000");
+                    regWrite(RegRespTime_c, x"00001234");
+                    regWrite(RegTermCond_c, x"0000000F");
+                    regWrite(RegVector_c, x"00005555");
+                    regWrite(RegBit_c, x"0000AA00");
+                    regWrite(RegLogRdIdx_c, x"00000033");
+                    regWrite(RegIrqEnable_c, x"000003FF");
+                    push('1');
+                    push('1');
+                    wait until rising_edge(TbClk);
+                    TbRtSyncData  <= x"7777";
+                    TbRtFrameSync <= '1';
+                    wait until rising_edge(TbClk);
+                    TbRtFrameSync <= '0';
+                    memWrite(16#0104#, x"1234");
+                    memWrite(16#1234#, x"4321");
+                    wait for 20 us;
+                    check_value(TbIrq, '1', ERROR, "Irq before the reset");
+                    -- Reset pulse
+                    wait until rising_edge(TbClk);
+                    T_v := now;
+                    if kind = 0 then
+                        TbRstIn <= '1';
+                        wait until rising_edge(TbClk);
+                        TbRstIn <= '0';
+                    elsif kind = 1 then
+                        wait for Period_c / 4;
+                        TbRstIn <= '1';
+                        wait for Period_c / 4;
+                        TbRstIn <= '0';
+                    else
+                        TbRstIn <= '1';
+                        clk(50);
+                        check_value(TbRst, '1', ERROR, "Rst while RstIn is asserted");
+                        TbRstIn <= '0';
+                    end if;
+                    T2_v := now;
+                    if TbRst /= '1' then
+                        wait until TbRst = '1' for 10 * Period_c;
+                    end if;
+                    check_value(TbRst, '1', ERROR, "Rst asserted, pulse kind " & to_string(kind));
+                    wait until TbRst = '0' for 20 * Period_c;
+                    check_value(TbRst, '0', ERROR, "Rst released, pulse kind " & to_string(kind));
+                    check_value((now - T2_v) / Period_c >= 3 and (now - T2_v) / Period_c <= 10, ERROR,
+                                "Rst released " & to_string((now - T2_v) / Period_c) &
+                                " cycles after RstIn, after the synchroniser");
+                    check_value(TbInitDone, '0', ERROR, "initialisation restarted");
+                    check_value(TbLogWrIdx, x"00", ERROR, "Log_WrIdx after the reset");
+                    check_value(TbIrq, '0', ERROR, "Irq after the reset");
+                    check_value(unsigned(TbTimeTag) <= 1, ERROR, "Time_Tag after the reset");
+                    wait until TbInitDone = '1' for 9000 * Period_c;
+                    TbRef_v.init;
+                    checkResetRegs("after reset pulse kind " & to_string(kind));
+                    memCheck(16#0104#, "table word initialised again");
+                    memCheck(16#1234#, "buffer word initialised again");
+                end loop;
+
+            elsif run("test_scrub_pacer") then
+
+                -- TC-HI-13 (configuration p1): one scrub pass per period; an overrun sets SCRUB_OVR
+                dutReset;
+                passes(Cnt_v);
+
+                while true loop
+                    wait for 10 us;
+                    passes(Cnt2_v);
+                    exit when Cnt2_v /= Cnt_v or now > 10 ms;
+                end loop;
+
+                T_v := now;
+
+                for i in 1 to 3 loop
+                    Cnt_v := Cnt2_v;
+
+                    while true loop
+                        wait for 10 us;
+                        passes(Cnt2_v);
+                        exit when Cnt2_v /= Cnt_v or now > 20 ms;
+                    end loop;
+
+                    check_value(Cnt2_v, (Cnt_v + 1) mod 65536, ERROR, "one pass per period");
+                    T2_v := now - T_v;
+                    check_value(T2_v >= 0.95 ms and T2_v <= 1.05 ms, ERROR,
+                                "pass period " & to_string(T2_v / 1 us) & " us, ScrubPeriod_g 1 ms");
+                    T_v  := now;
+                end loop;
+
+                checkFlags("0000000000", "no SCRUB_OVR");
+                -- The protocol engine takes every cycle: the pass cannot complete within its period
+                reqMode(TbReqHog);
+                wait for 2.5 ms;
+                reqMode(TbReqOff);
+                checkFlags("1000000000", "SCRUB_OVR after a pass held back beyond its period");
+
+            end if;
+
+        end loop;
+
+        seqNote("end of the test sequence");
+        o1553TestEnd(runner);
+        wait;
+    end process;
+
+end architecture;

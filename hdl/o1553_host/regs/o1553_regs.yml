@@ -1,0 +1,208 @@
+# ---------------------------------------------------------------------------------------------------
+# Copyright (c) 2026 by Julian Schneider
+# Authors: Julian Schneider
+# ---------------------------------------------------------------------------------------------------
+# Register map of Open1553: the single description from which tools/regmap.py generates the VHDL package
+# hdl/o1553_host/src/o1553_regs_pkg.vhd, the documentation hdl/o1553_host/docs/register_map.md and the C
+# header sw/o1553_regs.h.
+#
+# Byte addresses of 32-bit registers on the AXI4-Lite port (16-bit address; 0x8000 and above is the memory
+# window). Access per field:
+#   RO   read only
+#   RW   read and write
+#   W1   write one: command, reads as zero
+#   W1C  write one to clear (a flag of the host interface, or a bit kept by the RT)
+#   W1S  write one to set a bit kept by the RT; reads its state
+#   RC   read only; the read clears the counters
+# A reset value written as text depends on generics; status fields have none.
+
+id: 0x15530001
+
+registers:
+  - name: ID
+    offset: 0x0000
+    description: Identification of the core and version of the register map
+    fields:
+      - {name: VERSION, bits: "15:0", access: RO, reset: 0x0001, description: "Version of the register map: 0.1"}
+      - {name: IDENT, bits: "31:16", access: RO, reset: 0x1553, description: Identification of Open1553}
+
+  - name: CONTROL
+    offset: 0x0004
+    description: Configuration of the RT, the codec and the buffer memory
+    fields:
+      - {name: RT_EN, bits: "0", access: RW, reset: 1, description: "RT enabled (Cfg_RtEn)"}
+      - {name: BCST_EN, bits: "1", access: RW, reset: 1, description: "Broadcast commands accepted (Cfg_BcstEn)"}
+      - {name: ILLEGAL_EN, bits: "2", access: RW, reset: 1, description: "Illegal command tables used (Cfg_IllegalEn)"}
+      - {name: LOG_ERRORS, bits: "3", access: RW, reset: 1, description: "Records of messages that end with an error (Cfg_LogErrors)"}
+      - {name: MON_EN, bits: "4", access: RW, reset: 1, description: "Loopback monitor of the codec (Cfg_MonEn)"}
+      - {name: SCRUB_EN, bits: "5", access: RW, reset: 1, description: Scrubber of the buffer memory enabled}
+      - {name: BUS_EN, bits: "9:8", access: RW, reset: 3, description: "Bus B (9) and bus A (8) enabled (Cfg_BusEn)"}
+      - {name: WRAP_EN, bits: "16", access: RW, reset: 1, description: "Data wrap-around on subaddress 30 (Cfg_WrapEn)"}
+      - {name: TIME_EN, bits: "17", access: RW, reset: 1, description: "Time message on subaddress 29 (Cfg_TimeEn)"}
+      - {name: FRAME_EN, bits: "18", access: RW, reset: 1, description: "Frame number in subaddress 1 transmit word 1 (Cfg_FrameEn)"}
+      - {name: HEALTH_EN, bits: "19", access: RW, reset: 1, description: "RT health word in subaddress 1 (Cfg_HealthEn)"}
+
+  - name: COMMAND
+    offset: 0x0008
+    description: Commands
+    fields:
+      - {name: ADDR_CHECK, bits: "0", access: W1, reset: 0, description: "Validate the address straps again (Cfg_AddrCheck)"}
+      - {name: ECC_CLR, bits: "1", access: W1, reset: 0, description: Clear all error counters}
+
+  - name: RESP_TIME
+    offset: 0x000C
+    description: Response time of the RT in clock cycles at the ports
+    fields:
+      - {name: RESP_TIME, bits: "15:0", access: RW, reset: "6.0 us in cycles", description: "Response time (Cfg_RespTime), bounded by the RT to rtRespMin to 12.0 us"}
+
+  - name: TERM_COND
+    offset: 0x0010
+    description: Status word conditions of the host
+    fields:
+      - {name: SERVICE_REQ, bits: "0", access: RW, reset: 0, description: "Service request (Cfg_ServiceReq)"}
+      - {name: BUSY, bits: "1", access: RW, reset: 0, description: "Busy (Cfg_Busy)"}
+      - {name: SUBSYS_FLAG, bits: "2", access: RW, reset: 0, description: "Subsystem flag (Cfg_SubsysFlag)"}
+      - {name: TERM_FLAG, bits: "3", access: RW, reset: 0, description: "Terminal flag condition of the host (Cfg_TermFlag)"}
+
+  - name: VECTOR
+    offset: 0x0014
+    description: Vector word of mode code 16
+    fields:
+      - {name: VECTOR, bits: "15:0", access: RW, reset: 0, description: "Vector word (Cfg_Vector)"}
+
+  - name: BIT
+    offset: 0x0018
+    description: BIT word of the RT
+    fields:
+      - {name: FAULTS, bits: "7:0", access: W1C, description: "Latched fault indications of the RT (RT architecture section 3.4); write one to clear (Cfg_BitClr)"}
+      - {name: HOST, bits: "15:8", access: RW, reset: 0, description: "BIT bits of the host (Cfg_BitHost)"}
+
+  - name: HEALTH
+    offset: 0x001C
+    description: RT health word
+    fields:
+      - {name: HEALTH, bits: "15:0", access: W1S, description: "Health word of the RT; write one to set a bit (Cfg_HealthSet)"}
+
+  - name: RT_ADDRESS
+    offset: 0x0020
+    description: Validated address of the RT
+    fields:
+      - {name: ADDR, bits: "4:0", access: RO, description: Validated address}
+      - {name: VALID, bits: "8", access: RO, description: Address valid}
+      - {name: PARITY_ERR, bits: "9", access: RO, description: Parity error of the straps}
+      - {name: ADDR_31, bits: "10", access: RO, description: Address 31 on the straps}
+
+  - name: RT_STATUS
+    offset: 0x0024
+    description: State of the RT
+    fields:
+      - {name: STATUS_WORD, bits: "15:0", access: RO, description: Current status word}
+      - {name: TF_INHIBIT, bits: "16", access: RO, description: Terminal flag inhibited (mode code 6)}
+      - {name: MSG_ACTIVE, bits: "17", access: RO, description: A message is in progress}
+
+  - name: RT_LAST_CMD
+    offset: 0x0028
+    description: Last command word of the RT
+    fields:
+      - {name: LAST_CMD, bits: "15:0", access: RO, description: Last command word}
+
+  - name: RT_FRAME
+    offset: 0x002C
+    description: Frame number of the last frame synchronisation
+    fields:
+      - {name: FRAME, bits: "7:0", access: RO, description: Frame number}
+
+  - name: TX_IN_USE
+    offset: 0x0030
+    description: Transmit buffer in use (D9)
+    fields:
+      - {name: SA, bits: "4:0", access: RO, description: Subaddress in use}
+      - {name: BUF, bits: "5", access: RO, description: Buffer in use (valid when PENDING is 0)}
+      - {name: PENDING, bits: "6", access: RO, description: Buffer not yet known (control word not yet read)}
+      - {name: IN_USE, bits: "7", access: RO, description: A transmit buffer is in use}
+
+  - name: BUS_STATUS
+    offset: 0x0034
+    description: Transmitter state of both buses
+    fields:
+      - {name: TX_EN, bits: "1:0", access: RO, description: Transmitter enabled (bit 1 bus B)}
+      - {name: SHUTDOWN, bits: "3:2", access: RO, description: Transmitter shut down by mode code (bit 3 bus B)}
+      - {name: FAIL_SAFE, bits: "5:4", access: RO, description: Fail-safe state (bit 5 bus B)}
+
+  - name: CORE_STATUS
+    offset: 0x0038
+    description: State of the core
+    fields:
+      - {name: INIT_DONE, bits: "0", access: RO, description: Buffer memory initialised}
+
+  - name: TIME_TAG
+    offset: 0x003C
+    description: Time tag
+    fields:
+      - {name: TIME_TAG, bits: "31:0", access: RO, description: Microseconds since the reset}
+
+  - name: LOG_WR_IDX
+    offset: 0x0040
+    description: Write index of the event log
+    fields:
+      - {name: WR_IDX, bits: "7:0", access: RO, description: Index of the next record}
+
+  - name: LOG_RD_IDX
+    offset: 0x0044
+    description: Read index of the event log, kept by the host
+    fields:
+      - {name: RD_IDX, bits: "7:0", access: RW, reset: 0, description: Index of the next record the host reads}
+
+  - name: IRQ_FLAGS
+    offset: 0x0048
+    description: Interrupt flags
+    fields:
+      - {name: RECORD, bits: "0", access: W1C, reset: 0, description: A record that requests an interrupt was written}
+      - {name: LOG_OVF, bits: "1", access: W1C, reset: 0, description: A record was written while 255 records were unread}
+      - {name: TIME_SYNC, bits: "2", access: W1C, reset: 0, description: Mode code 1 (synchronize)}
+      - {name: FRAME_SYNC, bits: "3", access: W1C, reset: 0, description: Mode code 17 (synchronize with data word)}
+      - {name: RESET_REQ, bits: "4", access: W1C, reset: 0, description: Mode code 8 (reset remote terminal)}
+      - {name: SELF_TEST, bits: "5", access: W1C, reset: 0, description: Mode code 3 (initiate self test)}
+      - {name: BIT, bits: "6", access: W1C, reset: 0, description: A bit of BIT.FAULTS was set}
+      - {name: ECC_SEC, bits: "7", access: W1C, reset: 0, description: A single error was corrected}
+      - {name: ECC_DED, bits: "8", access: W1C, reset: 0, description: A double error was detected}
+      - {name: SCRUB_OVR, bits: "9", access: W1C, reset: 0, description: A scrub pass overran its period}
+
+  - name: IRQ_ENABLE
+    offset: 0x004C
+    description: Interrupt enables, one per flag of IRQ_FLAGS
+    fields:
+      - {name: ENABLE, bits: "9:0", access: RW, reset: 0, description: Enable of the flag with the same bit}
+
+  - name: SYNC_DATA
+    offset: 0x0050
+    description: Data word of the last frame synchronisation
+    fields:
+      - {name: SYNC_DATA, bits: "15:0", access: RO, description: Data word of the last mode code 17}
+
+  - name: ECC_PROTOCOL
+    offset: 0x0054
+    description: Errors of the protocol reads
+    fields:
+      - {name: SEC, bits: "15:0", access: RC, description: Single errors, saturating}
+      - {name: DED, bits: "31:16", access: RC, description: Double errors, saturating}
+
+  - name: ECC_HOST
+    offset: 0x0058
+    description: Errors of the host reads
+    fields:
+      - {name: SEC, bits: "15:0", access: RC, description: Single errors, saturating}
+      - {name: DED, bits: "31:16", access: RC, description: Double errors, saturating}
+
+  - name: ECC_SCRUB
+    offset: 0x005C
+    description: Errors found by the scrubber
+    fields:
+      - {name: SEC, bits: "15:0", access: RC, description: Single errors, saturating}
+      - {name: DED, bits: "31:16", access: RC, description: Double errors, saturating}
+
+  - name: SCRUB_PASSES
+    offset: 0x0060
+    description: Completed scrub passes
+    fields:
+      - {name: PASSES, bits: "15:0", access: RO, description: Completed passes, modulo 65536}

@@ -2,15 +2,16 @@
 # Copyright (c) 2026 by Julian Schneider
 # Authors: Julian Schneider
 # ---------------------------------------------------------------------------------------------------
-"""Synthesis check of Open1553 with GHDL: elaborates and synthesises o1553_codec and o1553_rt at the ends of the clock
-range and at the nominal clock with every synchroniser length (o1553_rt also at both ends of its memory latency), and
-checks that clock frequencies outside the rule CD-CF-01 stop with the message of the core.
+"""Synthesis check of Open1553 with GHDL: elaborates and synthesises o1553_codec, o1553_rt and o1553_host at the ends of
+the clock range and at the nominal clock with every synchroniser length (o1553_rt also at both ends of its memory
+latency, o1553_host at both ends of its memory latency and with the scrub pacer), and checks that clock frequencies
+outside the rule CD-CF-01 and a scrub period below 1 ms stop with the message of the core.
 
 Usage: python lint/synth_check.py [-j N]
-Uses the libraries compiled by the regression runner (run `python run.py --compile` first). The real generic ClkFreq_g
-is set through the wrappers lint/<top>_synth.vhd (integer Hz), since GHDL cannot override a real generic. The
-netlists go to vunit_out/synth_check. Exit code 0 when every configuration synthesises without error and without
-inferred latch, and every frequency outside the rule fails with its message. This is a technology-independent check
+Uses the libraries compiled by the regression runner (run `python run.py --compile` first). The real generics ClkFreq_g
+and ScrubPeriod_g are set through the wrappers lint/<top>_synth.vhd (integer Hz and us), since GHDL cannot override a
+real generic. The netlists go to vunit_out/synth_check. Exit code 0 when every configuration synthesises without error
+and without inferred latch, and every configuration outside the rules fails with its message. This is a technology-independent check
 of synthesizability; resources and timing need the FPGA tools.
 """
 
@@ -25,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 LIBS = ROOT / "vunit_out" / "ghdl" / "libraries"
 OUT = ROOT / "vunit_out" / "synth_check"
 CLK_MSG = "ClkFreq_g must be an integer multiple of 2 MHz from 16 MHz to 400 MHz"
+SCRUB_MSG = "ScrubPeriod_g must be 0.0 or at least 1.0e-3 s"
 
 
 def configs():
@@ -41,6 +43,16 @@ def configs():
     cfg += [("o1553_rt", {"ClkFreqHz_g": "100000000", "SyncStages_g": "2", "MemLatency_g": str(m)}, None)
             for m in (1, 8)]
     cfg += [("o1553_rt", {"ClkFreqHz_g": "125000000", "SyncStages_g": "2", "MemLatency_g": "3"}, CLK_MSG)]
+
+    def host(f, lat, ecc, scrub):
+        return {"ClkFreqHz_g": str(f), "RamRdLatency_g": str(lat), "EccPipeline_g": str(ecc),
+                "ScrubPeriodUs_g": str(scrub)}
+
+    cfg += [("o1553_host", host(f, 1, 1, 0), None) for f in (16_000_000, 100_000_000, 400_000_000)]
+    cfg += [("o1553_host", host(100_000_000, lat, ecc, 0), None) for lat, ecc in ((1, 0), (4, 2))]
+    cfg += [("o1553_host", host(100_000_000, 1, 1, 1000), None)]
+    cfg += [("o1553_host", host(125_000_000, 1, 1, 0), CLK_MSG)]
+    cfg += [("o1553_host", host(100_000_000, 1, 1, 999), SCRUB_MSG)]
     return cfg
 
 

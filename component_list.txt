@@ -1,3 +1,4 @@
 # Open1553 modules in dependency order (compiled into the library open1553 by run.py)
 hdl/o1553_codec
+hdl/o1553_host
 hdl/o1553_rt
