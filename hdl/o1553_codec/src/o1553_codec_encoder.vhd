@@ -87,7 +87,6 @@ architecture rtl of o1553_codec_encoder is
         WordOff    : std_logic;
         Done       : std_logic;
         Result     : std_logic_vector(1 downto 0);
-        DoneSupp   : std_logic;
         WDone      : std_logic;
         WSync      : std_logic;
         WData      : std_logic_vector(15 downto 0);
@@ -169,9 +168,8 @@ begin
                             v.NxtValid := '0';
                             v.WordOff  := '0';
                         else
-                            v.State    := Idle_s;
-                            v.Done     := '1';
-                            v.DoneSupp := v.Suppressed;
+                            v.State := Idle_s;
+                            v.Done  := '1';
                             if r.Underrun = '1' then
                                 v.Result := TxResultUnderrun_c;
                             else
@@ -191,7 +189,6 @@ begin
                     v.Done     := '1';
                     v.WDone    := '0';
                     v.Result   := TxResultAborted_c;
-                    v.DoneSupp := v.Suppressed;
                     Rdy_v      := '0';
                 end if;
 
@@ -220,12 +217,16 @@ begin
         end if;
     end process;
 
-    Enc_Active    <= '1' when r.State = Send_s else '0';
-    Enc_Bus       <= r.TxBus;
-    Tx_Busy       <= '1' when r.State = Send_s else '0';
-    Tx_Done       <= r.Done;
-    Tx_Result     <= r.Result;
-    Tx_Suppressed <= r.DoneSupp;
+    Enc_Active <= '1' when r.State = Send_s else '0';
+    Enc_Bus    <= r.TxBus;
+    Tx_Busy    <= '1' when r.State = Send_s else '0';
+    Tx_Done    <= r.Done;
+    Tx_Result  <= r.Result;
+    -- Suppression as a level (CD-IF-03): during a transmission the outputs of its bus idle in a cycle so far, this
+    -- cycle included; with Tx_Done the same for the whole transmission; '1' otherwise (no transmission on the bus)
+    Tx_Suppressed <= r.Suppressed or Enc_TxOff when r.State = Send_s else
+                     r.Suppressed when r.Done = '1' else
+                     '1';
     Word_Done     <= r.WDone;
     Word_Sync     <= r.WSync;
     Word_Data     <= r.WData;
@@ -244,7 +245,6 @@ begin
                 r.Underrun   <= '0';
                 r.Done       <= '0';
                 r.Result     <= TxResultComplete_c;
-                r.DoneSupp   <= '0';
                 r.WDone      <= '0';
                 r.Sync       <= '0';
                 r.Bits       <= (others => '0');

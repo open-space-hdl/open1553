@@ -40,6 +40,8 @@ package o1553_codec_tb_pkg is
     signal TbSdSet    : std_logic_vector(1 downto 0)  := "00";
     signal TbSdClr    : std_logic_vector(1 downto 0)  := "00";
     signal TbFsClr    : std_logic_vector(1 downto 0)  := "00";
+    -- Both receiver outputs of a bus forced to '1' (a faulty transceiver), ORed with the outputs of the model
+    signal TbRxBoth   : std_logic_vector(1 downto 0) := "00";
 
     -- Outputs of the codec, driven through the harness
     signal TbBusTxP   : std_logic_vector(1 downto 0);

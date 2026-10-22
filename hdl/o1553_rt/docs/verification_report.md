@@ -2,17 +2,18 @@
 
 ## 1. Test results
 
-Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 98b93c2 (the RTL of develop 6bec348 and
-the testbench of this report): `python run.py -p 2 --xunit-xml results.xml`, 121 tests of the repository, 121 passed,
-0 skipped; the tests of `o1553_rt_tb` below. The checks of the testbench in section 7 ran with the testbench of
-d1239fb; 98b93c2 adds only the measurement of the request pattern (section 3).
+Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 0380f24: `python run.py -p 2 --xunit-xml
+results.xml`, 201 tests of the repository, 201 passed, 0 skipped; the tests of `o1553_rt_tb` below. The timing of
+section 3 was measured in a run of the RT tests on the same commit. The checks of the testbench in section 7 ran in
+two parts: the first table with the RTL of 6bec348 and the testbench of d1239fb, the faults of the code coverage
+review with the RTL and the testbench of 87a8123.
 
 The QuestaSim regression, with code coverage and in the optimised run without it, runs for the release of the core;
 its results and the code coverage go to `docs/coverage.md` (section 6).
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
-| `o1553_rt_tb` | 61 (21 test cases in `c100`; 8 of them also in `c16`, `c16_s4`, `c400`, `c100_l1` and `c100_l8`) | 61 |
+| `o1553_rt_tb` | 65 (21 test cases in `c100`; 8 of them also in `c16`, `c16_s4`, `c400`, `c100_l1` and `c100_l8`; TC-RT-11 and TC-RT-18 also in `c100_l1` and `c100_l8`) | 65 |
 
 ## 2. Summary
 
@@ -41,6 +42,11 @@ Findings of the verification and their resolution:
 | Review of the RTL: `Stat_TxInUse` came several cycles after the read of the control word | From the start of the lookup, with `Stat_TxInUsePend` (RT-BF-02, TC-RT-04) |
 | Review of the RTL: an RT to RT transfer without a first data word was reported as word count too low | RT to RT time-out (TC-RT-09) |
 | Four faults of the RTL passed every test (section 7): the RT to RT limit 58.0 us, the RT to RT time-out without status word, a mode code of a message superseded in its presentation cycle, a job request in the cycle of a new lookup | Test points 56.5 us and 57.5 us and a new record required (TC-RT-09); commands at the presentation cycle of a mode code (TC-RT-11); response time under load compared exactly with the same command without other jobs (TC-RT-05) |
+| The code coverage review (QuestaSim, statements and branches) found reachable items that no test exercised, among them the results of a lookup and of a data job of a superseded message, the RT to RT time-out decided by the sum, mode code 8 illegal or with a double error in its table entry, mode codes 20 and 21 with T/R = '1', the broadcast health reset and a receive command without data words | A test for each (TC-RT-02, TC-RT-07, TC-RT-09, TC-RT-11, TC-RT-12, TC-RT-15 to TC-RT-18, TC-RT-21); the cycle sweeps of TC-RT-11 and TC-RT-18 run in all three memory latencies, and in each sweep of TC-RT-11 against the lookup, the transmit fetch and the data job the memory read log at the port shows a stale response |
+| A receive message whose data job read a double error in its receive status word registered that result in the cycle before the lookup of a superseding command reached the buffer access; the sequencer took the double error for the new receive message (message error, not published), `MemLatency_g` + 4 cycles after data word 0 in all three memory latencies (TC-RT-11 cycle sweep) | The sequencer ignores the result of a data job in the cycle after a new lookup started, as that of a superseded lookup (architecture section 6.2). The double error read for the superseded message marks neither message and is still reported through `Ecc_DedEvent`: BIT bit 4 and the terminal flag of the next status word (TC-RT-11, TC-CORE-10) |
+| Record bit 6 (status word sent) was '1' for a message ended during a transmission on a shut-down bus: the codec reported the suppression only with `Tx_Done` | `Tx_Suppressed` is a level (`o1553_codec`, CD-IF-03); bit 6 is sampled when the message ends (TC-RT-11) |
+| `Cfg_LogErrors` and `Tx_Suppressed` were read only inside a procedure of the sequencer, so QuestaSim left them out of the sensitivity of `process (all)` | Both are parameters of the procedure |
+| Five faults of the coverage review passed their new tests at first (section 7) | The checks were strengthened; one of them found the double error of a superseded data job above |
 
 ## 3. Measured timing
 
@@ -48,11 +54,11 @@ Measured at the ports in every check of the test cases, in clock cycles relative
 
 | Quantity | Requirement | Measured |
 | --- | --- | --- |
-| Response time: mid-sync crossing of the status word after the reference crossing of the last word | `Cfg_RespTime` (bounded) +/- 1 cycle (RT-TM-01) | +0.50 to +1.00 cycles at 100 and 400 MHz, +0.06 to +0.98 cycles at 16 MHz (1315 responses) |
+| Response time: mid-sync crossing of the status word after the reference crossing of the last word | `Cfg_RespTime` (bounded) +/- 1 cycle (RT-TM-01) | +0.50 to +1.00 cycles at 100 and 400 MHz, +0.04 to +0.98 cycles at 16 MHz (1692 responses) |
 | Indications of mode codes 1, 3 and 17 after the reference crossing | `Cfg_RespTime` - 3`H` - 2 cycles +/- 1 (RT-TM-04) | +0.50 to +1.00 cycles at 100 and 400 MHz, +0.06 to +0.74 cycles at 16 MHz |
 | Indication of mode code 8 | first cycle after the end of the status word (RT-TM-04) | in that cycle |
 | Response time at `rtRespMin` with a wait cycle on every memory request, the lookup during the publication and the record of the message before | the same response time as without other jobs (section 6.2 of the architecture) | 0 cycles difference at 11 offsets of the command, in every configuration |
-| Word count too low: `Log_Push` of the record after the event of the last word | 21.0 us (RT-DV-02) | 21.0 us + 12.5 cycles (the record written in between) |
+| Word count too low: `Log_Push` of the record after the event of the last word | 21.0 us (RT-DV-02) | 21.0 us + 12.5 cycles at 100 and 400 MHz, + 12.66 to 12.74 cycles at 16 MHz (the record written in between) |
 | RT to RT without status word: `Log_Push` of the record after the event of the receive command | 76 us (architecture section 5.3) | 76 us + 11.5 cycles |
 
 The word event comes between 0.5 cycle before and one cycle after `rxLatency` (`o1553_codec`); the measured spread of
@@ -64,13 +70,13 @@ the response time is that of the event. At 100 MHz and 400 MHz the words of the 
 
 Request pattern on the memory port, a measured property: while the memory model inserts no wait cycle, every
 request is accepted in its cycle, and the model records the requests of the RT in every test case of every
-configuration (61 runs, every message format, superseding commands, records, publications and the ECSS
+configuration (65 runs, every message format, superseding commands, records, publications and the ECSS
 services):
 
 | Quantity | Measured |
 | --- | --- |
-| Longest run of requests in consecutive cycles | 10: the two reads of a lookup followed by the 8 writes of an event record (`test_broadcast`, `test_rt_to_rt`, `test_superseding`, `test_short_message`) |
-| Most requests in any 64 consecutive cycles | 11 (`c100`: `test_broadcast`, `test_rt_to_rt`, `test_superseding`, `test_ecss_services`, `test_event_log`); 10 in the other configurations |
+| Longest run of requests in consecutive cycles | 10, for example the two reads of a lookup followed by the 8 writes of an event record (`test_broadcast`, `test_rt_to_rt`, `test_superseding`, `test_disable`, `test_short_message`) |
+| Most requests in any 64 consecutive cycles | 13 in `c100`, `c100_l1` and `c100_l8` (`test_superseding`: the cycle sweeps of a new command against the reads in flight of the message before); 11 in other test cases of these configurations (`test_broadcast`, `test_rt_to_rt`, `test_disable`, `test_ecss_services`, `test_event_log`); 10 in `c16`, `c16_s4` and `c400` |
 
 The host interface takes the memory for one cycle per host access, so a request of the RT waits at most one cycle
 whatever this pattern (`o1553_host`, HI-MEM-02); the figures describe the load of the RT, not a condition of the host
@@ -88,7 +94,7 @@ Every bin of the coverpoints of the verification plan (section 5) is reached, an
 | `MODE_CODE` | Mode codes 0 to 21 with their T/R bit (TC-RT-06), reserved mode codes legal and illegal and the wrong T/R bit (TC-RT-06, TC-RT-12) |
 | `MESSAGE_ERROR` | Error codes 1 to 5 (TC-RT-10), 6 and 7 (TC-RT-09) |
 | `COMMAND_AT_DATA_POSITION` | Contiguous, not contiguous at 2.6 us and 4.0 us on the same bus, on the other bus (TC-RT-21) |
-| `SUPERSEDE_STATE` | Receiving, waiting for the response time, status word, data words, RT to RT wait, presentation cycle (TC-RT-11) |
+| `SUPERSEDE_STATE` | Receiving, waiting for the response time, status word, data words, RT to RT wait, presentation cycle; the reads in flight of the lookup, the transmit fetch, the data job and the publication of the old message (TC-RT-11) |
 | `RESPONSE_TIME` | Below the minimum, `rtRespMin`, 6.0 us, 12.0 us, above the maximum (TC-RT-05 in all configurations) |
 | `BUS` | Every format on both buses (the test cases alternate the bus) |
 
@@ -98,7 +104,7 @@ Every bin of the coverpoints of the verification plan (section 5) is reached, an
 | --- | --- | --- | --- |
 | `ClkFreq_g` | 16 MHz to 400 MHz, integer multiples of 2 MHz | 16, 100, 400 MHz | 16, 100, 400 MHz; 125 MHz stops with the message of CD-CF-01 |
 | `SyncStages_g` | 2 to 4 | 2, 4 | 2, 3, 4 |
-| `MemLatency_g` | 1 to 8 | 1, 3, 8 | 1, 3, 8 |
+| `MemLatency_g` | 1 to 8 | 1, 3, 8: the 8 test cases of every configuration, TC-RT-11 and TC-RT-18 (cycle sweeps against the reads in flight) | 1, 3, 8 |
 
 ## 6. Code coverage
 
@@ -206,6 +212,37 @@ those run for the fault.
 | Package | rtDecision without the wait cycles | TC-RT-05 (c16, c16_s4) |
 | Top level | Double error events of the EDAC monitor ignored | TC-RT-17 |
 | Top level | Frame number from the upper byte | TC-RT-06 |
+
+The faults of the code coverage review ran with the RTL and the testbench of 87a8123; a fault of TC-RT-11 counts as
+detected only when the test fails in all three memory latencies:
+
+| Block | Fault | Failing test case |
+| --- | --- | --- |
+| Buffer access | Lookup reads of a superseded message not marked stale | TC-RT-11 (`c100`, `c100_l1`, `c100_l8`) |
+| Buffer access | Data reads of a superseded message not marked stale | TC-RT-11 (`c100`, `c100_l1`, `c100_l8`) |
+| Buffer access | Transmit word read after a double error of the receive status word not marked | TC-RT-17 |
+| Sequencer | Lookup result in the cycle after a new lookup started taken | TC-RT-11 (`c100`, `c100_l1`, `c100_l8`) |
+| Sequencer | Double error of a data job in the cycle after a new lookup started taken for the new message | TC-RT-11 (`c100`, `c100_l1`, `c100_l8`) |
+| Sequencer | Record bit 6 with the suppression only at `Tx_Done` | TC-RT-11 |
+| Sequencer | Failed publication sets the message error bit after a new command | TC-RT-11 |
+| Sequencer | Broadcast health reset without the health service | TC-RT-15 |
+| Sequencer | Mode code executed with a double error in its table entry | TC-RT-17 |
+| Sequencer | Mode codes 20 and 21 with T/R = '1' executed | TC-RT-12 |
+| Sequencer | Broadcast mode code 8 resets with a double error in its table entry | TC-RT-07 |
+| Sequencer | Addressed mode code 8 resets when illegal | TC-RT-07 |
+| Sequencer | Record of a failed publication also with `Cfg_LogErrors` = '0' | TC-RT-16 |
+| Sequencer | RT to RT time-out by the sum not checked | TC-RT-09 |
+| Sequencer | Data word and invalid word accepted in place of the status word of the other terminal | TC-RT-09 |
+| Sequencer | RT to RT transmit command with subaddress 0 accepted | TC-RT-09 |
+| Sequencer | Command after a receive command without data words skipped | TC-RT-21 |
+| Sequencer | No word timer after a receive command without data words | TC-RT-21 |
+| Sequencer | Word consumed by a message on bus B taken as a new command | TC-RT-21 |
+| Address input | Address validated during the settling time | TC-RT-02 |
+| Top level | Double error events of the EDAC monitor not in BIT bit 4 | TC-RT-11 (`c100`, `c100_l1`, `c100_l8`), TC-CORE-10 |
+
+Five of these faults (data reads not marked stale, broadcast mode code 8 with a double error, subaddress 0, the
+command after a receive command without data words, the word timer) passed the first version of their tests; the
+checks were strengthened until each fails.
 
 The recovery branches of the state machines (`when others`) cannot be reached through the ports and are not in the
 table.

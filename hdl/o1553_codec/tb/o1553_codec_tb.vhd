@@ -406,6 +406,24 @@ begin
             Bit0_v     := Bit0_v or not data;
         end procedure;
 
+        -- Tx_Suppressed at every clock edge until tEnd (CD-IF-03)
+        procedure checkSupp (
+            tEnd : time;
+            exp  : std_logic;
+            msg  : string) is
+            variable Bad_v : natural := 0;
+        begin
+
+            while now < tEnd loop
+                wait until rising_edge(TbClk);
+                if TbTxSupp /= exp then
+                    Bad_v := Bad_v + 1;
+                end if;
+            end loop;
+
+            check_value(Bad_v, 0, ERROR, msg & ": clock edges with Tx_Suppressed /= " & to_string(exp));
+        end procedure;
+
         -- Model word with a fault
         impure function faultWord (
             sync  : std_logic;
@@ -851,6 +869,52 @@ begin
 
                 check_value(TbEv_v.rxGet(0, 14).Data, x"A500", ERROR, "data bits decoded before the early end");
 
+                -- A sync followed by an idle line, of both types: error "sync"
+                for s in 0 to 1 loop
+                    S_v := '1' when s = 1 else '0';
+                    M_v := TbEv_v.rxCount(0);
+                    TbBus_v.txPush(0, faultWord(S_v, x"A5A5", 10 us, TbFaultShort, 0, 0 ns));
+                    TbBus_v.txPush(0, tbWord('0', x"0F20", 10 us));
+                    waitModel(0);
+                    checkCount(0, M_v + 2, "sync of type " & to_string(S_v) & " followed by an idle line");
+                    checkRx(0, M_v, S_v, x"A5A5", RxErrSync_c, "sync followed by an idle line");
+                    checkRx(0, M_v + 1, '0', x"0F20", RxErrNone_c, "valid word after the sync alone");
+                end loop;
+
+                -- Check time (CD-DE-08): the boundary crossing behind the parity bit '1' of 0xA5A5, then a crossing
+                -- of class Q2 before the check time (the first half of the next command sync shortened to 0.9 us,
+                -- 1.4 us after the reference crossing): the word ends valid at the check time
+                M_v  := TbEv_v.rxCount(0);
+                TbBus_v.txPush(0, tbWord('1', x"A5A5", 10 us));
+                TbBus_v.txPush(0, faultWord('1', x"3C3C", 0 ns, TbFaultSyncFirst, 0, 0.9 us));
+                TbBus_v.txPush(0, tbWord('0', x"0F21", 10 us));
+                waitModel(0);
+                N_v  := TbEv_v.rxCount(0);
+                L1_v := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 3);
+                checkRx(0, M_v, '1', x"A5A5", RxErrNone_c, "word with a Q2 crossing after its boundary crossing");
+                Dt_v := TbEv_v.rxGet(0, M_v).T - L1_v.TRef;
+                check_value(Dt_v >= RxLat_c * Period_c - Period_c / 2 and Dt_v <= (RxLat_c + 1) * Period_c, ERROR,
+                            "event at the check time: " & to_string(Dt_v) & " after the reference crossing");
+                check_value(N_v - M_v, 3, ERROR, "the word, one error for the shortened sync, the next word");
+                if N_v - M_v = 3 then
+                    check_value(TbEv_v.rxGet(0, M_v + 1).Err /= RxErrNone_c, ERROR, "shortened sync: an error");
+                end if;
+                checkRx(0, N_v - 1, '0', x"0F21", RxErrNone_c, "valid word after the shortened sync");
+
+                -- A parity error ended by the sync of the next word before the check time (the first half of the
+                -- command sync merged with the second half of the parity bit '0', mid-sync crossing 1.4 us after the
+                -- reference crossing): error "parity", the next word decoded
+                M_v  := TbEv_v.rxCount(0);
+                TbBus_v.txPush(0, faultWord('1', x"A5A5", 10 us, TbFaultParity, 0, 0 ns));
+                TbBus_v.txPush(0, faultWord('1', x"6B6B", 0 ns, TbFaultSyncFirst, 0, 0.9 us));
+                waitModel(0);
+                L1_v := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 2);
+                L2_v := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 1);
+                check_value(abs (L2_v.TMidSync - L1_v.TRef - 1.4 us) <= 1 ps, ERROR, "stimulus of the early sync");
+                checkCount(0, M_v + 2, "parity error ended by an early sync");
+                checkRx(0, M_v, '1', x"A5A5", RxErrParity_c, "parity error ended by an early sync");
+                checkRx(0, M_v + 1, '1', x"6B6B", RxErrNone_c, "word after the early sync");
+
             elsif run("test_decode_no_sync") then
                 log(ID_LOG_HDR, "TC-CD-11 Manchester bits without a sync");
                 doReset;
@@ -1112,18 +1176,35 @@ begin
                 check_value(TbEv_v.txGet(X_v + 1).Supp, '0', ERROR, "bus B transmits");
                 check_value(TbBus_v.rxCount(1), M_v + 1, ERROR, "word on bus B");
                 -- Shutdown during a transmission: the bus goes idle at once; the override during the rest of the
-                -- transmission does not resume it
+                -- transmission does not resume it. Tx_Suppressed as a level (CD-IF-03): '1' without a transmission,
+                -- '0' while bus B is driven, '1' from the cycle of the shutdown to the end, Tx_Done included
                 X_v     := TbEv_v.txCount;
                 K_v     := TbBus_v.txnCount(1);
+                clk(1);
+                check_value(TbTxSupp, '1', ERROR, "no transmission: Tx_Suppressed '1'");
                 txSend(Words_v(0 to 0), 1, TV_v, E1_v);
+                checkSupp(E1_v + 5 us, '0', "bus B driven");
                 wait until rising_edge(TbClk) and now >= E1_v + 5 us;
                 TbSdSet <= "10";
                 wait until rising_edge(TbClk);
                 TbSdSet <= "00";
                 wait until rising_edge(TbClk);
+                check_value(TbTxSupp, '1', ERROR, "Tx_Suppressed in the cycle after the shutdown");
                 wait for Period_c / 4;
                 check_value(TbBusTxInh(1), '1', ERROR, "bus B off after the shutdown");
                 pulse(TbSdClr, "10");
+                N_v     := 0;
+
+                loop
+                    wait until rising_edge(TbClk);
+                    if TbTxSupp /= '1' then
+                        N_v := N_v + 1;
+                    end if;
+                    exit when TbTxDone = '1' or now > E1_v + 40 us;
+                end loop;
+
+                check_value(N_v, 0, ERROR, "clock edges with Tx_Suppressed '0' from the shutdown to Tx_Done");
+                checkSupp(now + 2 us, '1', "after the cut transmission");
                 waitTxDone(X_v + 1, 40 us);
                 wait for 1 us;
                 check_value(TbEv_v.txGet(X_v).Supp, '1', ERROR, "transmission cut by the shutdown");
@@ -1131,7 +1212,7 @@ begin
                 pulse(TbSdClr, "11");
                 clk(2);
                 check_value(TbStatShut, "00", ERROR, "override of both shutdowns");
-                M_v     := TbBus_v.rxCount(0);
+                M_v := TbBus_v.rxCount(0);
                 txSend(Words_v(0 to 0), 0, TV_v, E1_v);
                 wait for 25 us;
                 check_value(TbBus_v.rxCount(0), M_v + 1, ERROR, "bus A transmits again");
@@ -1362,6 +1443,37 @@ begin
                 end loop;
 
                 TbCfgMonEn <= '1';
+                -- A word of another source while the monitor waits for the own word (the echo off): no own word, the
+                -- loopback error at the deadline. The other word starts 0.2 us after the transmission, its mid-sync
+                -- crossing lies outside the own-transmission window, its sync error is reported within the deadline
+                TbBus_v.setEcho(0, false, 400 ns);
+                M_v         := TbEv_v.monCount(0);
+                N_v         := TbEv_v.rxCount(0);
+                X_v         := TbEv_v.txCount;
+                Words_v(0)  := (Sync => '1',
+                                Data => x"4B4B");
+                txSend(Words_v(0 to 0), 0, TV_v, E1_v);
+                TS_v        := TV_v + TxLat_c * Period_c + Word_c;
+                W_v         := faultWord('1', x"0000", 0 ns, TbFaultSyncHalf, 0, 0.5 us);
+                W_v.StartAt := TS_v + 0.2 us;
+                TbBus_v.txPush(0, W_v);
+                waitTxDone(X_v + 1, 40 us);
+                waitModel(0);
+                wait for 10 us;
+                check_value(TbEv_v.rxCount(0) - N_v, 1, ERROR, "one word event of the other source");
+                if TbEv_v.rxCount(0) > N_v then
+                    Ev_v := TbEv_v.rxGet(0, N_v);
+                    check_value(Ev_v.Err, RxErrSync_c, ERROR, "word of the other source: sync error");
+                    check_value(Ev_v.Own, '0', ERROR, "word of the other source: not own");
+                    check_value(Ev_v.T < TS_v + 4 us, ERROR, "word of the other source within the deadline");
+                end if;
+                check_value(TbEv_v.monCount(0) - M_v, 1, ERROR, "one loopback error with the other word");
+                if TbEv_v.monCount(0) > M_v then
+                    Dt_v := TbEv_v.monGet(0, M_v) - (TS_v + 4 us);
+                    check_value(Dt_v >= -2 * Period_c and Dt_v <= 3 * Period_c, ERROR,
+                                "missing own word reported at the deadline, not at the other word");
+                end if;
+                TbBus_v.setEcho(0, true, 400 ns);
                 -- Suppressed words and a cut word give no loopback error
                 M_v        := TbEv_v.monCount(0);
                 pulse(TbSdSet, "01");
@@ -1453,6 +1565,33 @@ begin
                 waitModel(0);
                 checkAct(0, K_v, TS_v + 1 us, TS_v + 1 us + 50 ns + 2 * Period_c, "pulse of 50 ns plus two periods");
                 check_value(TbEv_v.actCount(0) - K_v, 2, ERROR, "edges of Rx_Active");
+                -- Both receiver outputs '1' (CD-DE-01): the zero state, no activity and no word; a word between two
+                -- such periods is decoded as on an idle line
+                K_v         := TbEv_v.actCount(0);
+                M_v         := TbEv_v.rxCount(0);
+                TbRxBoth    <= "01";
+                wait for 5 us;
+                TbRxBoth    <= "00";
+                wait for 2 us;
+                check_value(TbEv_v.actCount(0), K_v, ERROR, "no activity while both receiver outputs are '1'");
+                check_value(TbEv_v.rxCount(0), M_v, ERROR, "no word event while both receiver outputs are '1'");
+                TS_v        := now + 6 us;
+                W_v         := tbWord('1', x"9C3A");
+                W_v.StartAt := TS_v;
+                TbBus_v.txPush(0, W_v);
+                TbRxBoth    <= "01";
+                wait for TS_v - 1 us - now;
+                TbRxBoth    <= "00";
+                wait for Word_c + 1.5 us;
+                TbRxBoth    <= "01";
+                wait for 5 us;
+                TbRxBoth    <= "00";
+                waitModel(0);
+                L1_v        := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 1);
+                checkAct(0, K_v, L1_v.TStart, L1_v.TEnd, "word between periods with both outputs '1'");
+                check_value(TbEv_v.actCount(0) - K_v, 2, ERROR, "edges of Rx_Active");
+                checkCount(0, M_v + 1, "word between periods with both outputs '1'");
+                checkRx(0, M_v, '1', x"9C3A", RxErrNone_c, "word between periods with both outputs '1'");
                 -- Bus B disabled during a word: no activity from then on, and none while it is disabled
                 K_v         := TbEv_v.actCount(1);
                 TS_v        := now + 5 us;

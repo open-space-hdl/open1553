@@ -2,8 +2,8 @@
 
 ## 1. Test results
 
-Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 3b890d8: `python run.py -p 2 --xunit-xml
-results.xml`, 197 tests of the repository, 197 passed, 0 skipped; the tests of `o1553_core_tb` below.
+Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 87a8123: `python run.py -p 2 --xunit-xml
+results.xml`, 201 tests of the repository, 201 passed, 0 skipped; the tests of `o1553_core_tb` below.
 
 The QuestaSim regression, with code coverage and in the optimised run without it, runs for the release of the core;
 its results and the code coverage go to `docs/coverage.md` (section 6).
@@ -26,6 +26,7 @@ Findings of the verification and their resolution:
 | --- | --- |
 | Nine faults of the connections passed every test of the first round (section 7): the line activity of the buses swapped, the contiguity of the words, the abort of a transmission, the suppressed status word, the time tag of the records, two status conditions swapped, the frame and the health service swapped, the records of errors always enabled, the buffer and pending bits of `TX_IN_USE` swapped | TC-CORE-02: word count too high, data words not contiguous (gap 0.6 us), the time tag of the records, broadcast mode commands; TC-CORE-05: each status condition alone, `LOG_ERRORS`; TC-CORE-06: `TX_IN_USE` of buffer 1, the record of a message on a shut-down bus; TC-CORE-11: the frame and the health service alone; TC-CORE-12: a transmission aborted by a command on the other bus; TC-CORE-04: illegal commands at `rtRespMin` under host traffic |
 | A double error in a receive status word or a message count stays: the RT reads these words before it writes them and stops at the double error, so every later message to the subaddress ends with error code 10 or 14 and sets the terminal flag, and the host was not to write them (D9) | The host repairs the descriptor while the subaddress is illegal and no message uses it, with the publication bound of the RT (CORE-FT-04, user guide section 7); TC-CORE-10 checks the persistence, that an illegal command reads no word of the descriptor, and the publication with the message count 1 after the repair |
+| A double error read by the data job of a message that a new command supersedes reached the new receive message in one clock cycle (found in `o1553_rt`, TC-RT-11) | The RT ignores that result (`o1553_rt` architecture, section 6.2); the double error is still reported: TC-CORE-10 sweeps the new command over the data job and checks that whenever `ECC_PROTOCOL` counts the double error, `ECC_DED`, BIT word bit 4 and the terminal flag of the next status word are set, and that the new message is published without the message error (CORE-FT-02) |
 | The order of reads and writes at the host port: `olo_axi_lite_slave` serves a waiting read before a waiting write, so a master that issues reads continuously can delay its writes (TC-CORE-04 with the AXI4-Lite VVC, which runs its read and write channels independently) | A property of the host port, stated in the notes for the user guide (`o1553_host` architecture, section 9); a processor that issues its accesses in program order is not affected |
 
 Defects of the testbench found while bringing it up, all corrected before the runs of this report: data words of a

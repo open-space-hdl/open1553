@@ -94,6 +94,10 @@ architecture sim of o1553_rt_th is
     signal MemRspVal  : std_logic                     := '0';
     signal MemRspData : std_logic_vector(15 downto 0) := (others => '0');
     signal MemRspDed  : std_logic                     := '0';
+    -- Double error event as the EDAC monitor of the core gives it: every read answered with a double error,
+    -- also of a superseded message, and the event of the test sequence
+    signal EccDedEvt  : std_logic;
+    signal MemDedEvt  : std_logic := '0';
     -- Event log, indications
     signal LogPush    : std_logic;
     signal LogIrq     : std_logic;
@@ -114,6 +118,8 @@ begin
         TbClk <= '1';
         wait for Period_c - Period_c / 2;
     end process;
+
+    EccDedEvt <= TbEccDed or MemDedEvt;
 
     i_dut : entity work.o1553_rt
         generic map (
@@ -185,7 +191,7 @@ begin
             Cfg_HealthEn     => TbCfgHealthEn,
             Cfg_HealthSet    => TbCfgHealthSet,
             Cfg_AddrCheck    => TbCfgAddrCheck,
-            Ecc_DedEvent     => TbEccDed,
+            Ecc_DedEvent     => EccDedEvt,
             Stat_Addr        => TbStatAddr,
             Stat_AddrValid   => TbStatAddrValid,
             Stat_AddrErr     => TbStatAddrErr,
@@ -321,6 +327,7 @@ begin
             MemRspVal  <= Pipe_v(0).Valid;
             MemRspData <= Pipe_v(0).Data;
             MemRspDed  <= Pipe_v(0).Ded;
+            MemDedEvt  <= Pipe_v(0).Valid and Pipe_v(0).Ded;
 
             -- Request pattern without wait cycles: every request is accepted in its cycle
             if TbMem_v.getWait = TbWaitNone and TbRst = '0' then
