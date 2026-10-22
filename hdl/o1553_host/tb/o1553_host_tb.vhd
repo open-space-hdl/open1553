@@ -247,6 +247,7 @@ begin
 
         -- Reset input for n cycles; returns when the initialisation is done; the reference model follows
         procedure dutReset (n : natural := 5) is
+            variable T0_v : time;
         begin
             wait until rising_edge(TbClk);
             TbRstIn <= '1';
@@ -254,8 +255,10 @@ begin
             TbRstIn <= '0';
             wait until TbRst = '0' for 50 * Period_c;
             check_value(TbRst, '0', ERROR, "reset released");
+            T0_v    := now;
             wait until TbInitDone = '1' for 9000 * Period_c;
             check_value(TbInitDone, '1', ERROR, "initialisation done within 9000 cycles");
+            seqNote("initialisation: " & to_string((now - T0_v) / Period_c) & " cycles after the reset");
             TbRef_v.init;
         end procedure;
 
@@ -390,6 +393,7 @@ begin
             check_value(TbRdLatLast >= Timeout_c and TbRdLatLast <= Timeout_c + 8, ERROR,
                         msg & ": answered " & to_string(TbRdLatLast) & " cycles after the read, within " &
                         "ReadTimeoutClks_g (" & to_string(Timeout_c) & ") + 8");
+            seqNote(msg & ": SLVERR " & to_string(TbRdLatLast) & " cycles after the read address handshake");
         end procedure;
 
         -- Register image read with the RW registers of TC-HI-02
@@ -566,6 +570,8 @@ begin
                 checkSnapshot("writes to addresses without a register");
                 check_value(TbAddrCheckCyc - Cnt_v + TbBitClrCyc + TbHealthSetCyc - Cnt2_v, 0, ERROR,
                             "no command pulse from addresses without a register");
+                -- Register accesses leave the buffer memory unchanged
+                sweep(0, TbMemWords_c - 1, "memory after the register accesses");
 
             elsif run("test_configuration") then
 
@@ -664,6 +670,8 @@ begin
                 Cnt_v := TbAddrCheckPls;
                 N_v   := TbAddrCheckCyc;
                 regWrite(RegCommand_c, x"00000001");
+                -- A pulse held beyond one cycle shows in the count of the cycles
+                clk(5);
                 check_value(TbAddrCheckPls - Cnt_v, 1, ERROR, "ADDR_CHECK: one pulse");
                 check_value(TbAddrCheckCyc - N_v, 1, ERROR, "ADDR_CHECK: of one cycle");
                 regWrite(RegCommand_c, x"00000000");
@@ -677,6 +685,8 @@ begin
                 Cnt_v     := TbBitClrPls;
                 N_v       := TbBitClrCyc;
                 regWrite(RegBit_c, x"0000A5A5");
+                -- A pulse held beyond one cycle shows in the count of the cycles
+                clk(5);
                 check_value(TbBitClrPls - Cnt_v, 1, ERROR, "BIT: one Cfg_BitClr pulse");
                 check_value(TbBitClrCyc - N_v, 1, ERROR, "BIT: of one cycle");
                 check_value(TbBitClrOr, x"A5", ERROR, "BIT: the written ones on Cfg_BitClr");
@@ -692,6 +702,8 @@ begin
                 Cnt_v        := TbHealthSetPls;
                 N_v          := TbHealthSetCyc;
                 regWrite(RegHealth_c, x"FFFF1234");
+                -- A pulse held beyond one cycle shows in the count of the cycles
+                clk(5);
                 check_value(TbHealthSetPls - Cnt_v, 1, ERROR, "HEALTH: one Cfg_HealthSet pulse");
                 check_value(TbHealthSetCyc - N_v, 1, ERROR, "HEALTH: of one cycle");
                 check_value(TbHealthSetOr, x"1234", ERROR, "HEALTH: the written ones");
@@ -705,6 +717,7 @@ begin
 
                 -- TC-HI-06: every word through the window, upper bits, byte enables, back to back, read after write
                 dutReset;
+                snapshot;
 
                 -- Pre-fill with a different pattern through the protocol port
                 for blk in 0 to TbMemWords_c / 256 - 1 loop
@@ -745,6 +758,10 @@ begin
                 end loop;
 
                 sweep(0, TbMemWords_c - 1, "after the host writes");
+                -- Window accesses leave the registers unchanged
+                checkSnapshot("registers after the window accesses");
+                check_value(TbAddrCheckCyc + TbBitClrCyc + TbHealthSetCyc, 0, ERROR,
+                            "no command pulse from window accesses");
 
                 -- Byte enables: a write needs bytes 1 and 0
                 for k in 0 to 15 loop
@@ -1190,6 +1207,7 @@ begin
                     T2_v := now - T_v;
                     check_value(T2_v >= 0.95 ms and T2_v <= 1.05 ms, ERROR,
                                 "pass period " & to_string(T2_v / 1 us) & " us, ScrubPeriod_g 1 ms");
+                    seqNote("scrub pass period " & to_string(T2_v / 1 us) & " us (polled every 10 us)");
                     T_v  := now;
                 end loop;
 
