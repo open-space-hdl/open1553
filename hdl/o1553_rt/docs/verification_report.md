@@ -2,14 +2,14 @@
 
 ## 1. Test results
 
-Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 0380f24: `python run.py -p 2 --xunit-xml
-results.xml`, 201 tests of the repository, 201 passed, 0 skipped; the tests of `o1553_rt_tb` below. The timing of
-section 3 was measured in a run of the RT tests on the same commit. The checks of the testbench in section 7 ran in
-two parts: the first table with the RTL of 6bec348 and the testbench of d1239fb, the faults of the code coverage
-review with the RTL and the testbench of 87a8123.
+Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 0380f24, whose sources and testbenches
+are those of release 0.1.0 (0358bc8): `python run.py -p 2 --xunit-xml results.xml`, 201 tests of the repository,
+201 passed, 0 skipped; the tests of `o1553_rt_tb` below. The timing of section 3 was measured in a run of the RT
+tests on the same commit. The checks of the testbench in section 7 ran on 0358bc8: 92 of 92 faults of the first
+table and 21 of 21 faults of the code coverage review detected.
 
-The QuestaSim regression, with code coverage and in the optimised run without it, runs for the release of the core;
-its results and the code coverage go to `docs/coverage.md` (section 6).
+The QuestaSim regression of release 0.1.0 (0358bc8) passes with code coverage and in the optimised run without it,
+201 of 201 tests each, 0 skipped; section 6 gives the code coverage.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
@@ -108,9 +108,9 @@ Every bin of the coverpoints of the verification plan (section 5) is reached, an
 
 ## 6. Code coverage
 
-Statement, branch and state machine coverage is collected with QuestaSim for the release of the core and reported in
-`docs/coverage.md`, with a justification for every miss. The recovery branches of the state machines are marked as
-excluded (`coverage off`), since they cannot be reached through the ports.
+Statement, branch and state machine coverage of release 0.1.0 is collected with QuestaSim and reported in
+[docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss. The recovery branches
+of the state machines are marked as excluded (`coverage off`), since they cannot be reached through the ports.
 
 ## 7. Checks of the testbench
 
@@ -213,8 +213,8 @@ those run for the fault.
 | Top level | Double error events of the EDAC monitor ignored | TC-RT-17 |
 | Top level | Frame number from the upper byte | TC-RT-06 |
 
-The faults of the code coverage review ran with the RTL and the testbench of 87a8123; a fault of TC-RT-11 counts as
-detected only when the test fails in all three memory latencies:
+Faults of the code coverage review; a fault of TC-RT-11 counts as detected only when the test fails in all three
+memory latencies:
 
 | Block | Fault | Failing test case |
 | --- | --- | --- |
