@@ -124,3 +124,21 @@ lower bound of 2000 us, ticks every few frames), so that a test simulates millis
 
 Every requirement of the specification is covered by the test cases of section 3; `python tools/compliance.py`
 lists the test cases per requirement and per clause in [the compliance matrix](../../../docs/compliance.md).
+
+## 8. Tests of the remote terminal model
+
+The remote terminal model (`tb/o1553_tb_rt.vhd` with `tb/o1553_tb_rt_pkg.vhd`) has its own testbench,
+`tb/o1553_tb_rt_tb.vhd` with the harness `tb/o1553_tb_rt_th.vhd`. The verified `o1553_codec` sends the messages of
+a bus controller that the test sequence gives it; the bus model logs the words of the model with their times, and the
+codec decodes them on the other side. The expected words, times and data come from MIL-STD-1553B and the
+configuration of the model.
+
+| # | Test | Checks |
+| --- | --- | --- |
+| 1 | `test_receive` | Receive commands with 1, 2 and 32 data words on both buses: one status word with the command sync, its mid-sync crossing exactly the response time after the reference crossing of the last word (8 us, 4 us and 12 us), valid in the codec; the data words in the buffer of the subaddress; the message log; no answer of a terminal that is not present |
+| 2 | `test_transmit` | Transmit commands with 1 and 32 data words on both buses: status word and the data words of the transmit buffer, contiguous, valid in the codec; data wrap-around on subaddress 30; busy: status word only |
+| 3 | `test_mode_codes` | Mode code 2 with service request, subsystem flag and terminal flag; 16 (vector word), 18 (the command word before it), 19 (BIT word), 17 (data word logged); 0 with and without the acceptance bit; reserved mode code 9 and mode code 17 with T/R = '1': message error bit, kept by mode code 2, reset by the next valid command; 4 and 5 (no answer on the shut-down bus, answer after the override); 6 and 7 (terminal flag inhibited from the next status word, and back); 8 (shutdown cleared) |
+| 4 | `test_broadcast` | Broadcast receive message: no answer, the data in every terminal with broadcast, not in one without; the broadcast command received bit in mode code 2, kept by mode code 2, reset by the next valid command; broadcast mode code 1 sets it, broadcast mode code 2 (not allowed in broadcast) sets it with the message error bit |
+| 5 | `test_rt_to_rt` | RT to RT transfer: status and 5 data words of the transmitting terminal 10 us after the transmit command, status of the receiving terminal 6 us after the last data word, the data in its buffer, the message log; first data word 55 us after the receive command answered, 60 us not (RT to RT time-out of MIL 30.9, message error bit); transmitting terminal absent or one data word short: no status word of the receiver; broadcast RT to RT: only the transmitting terminal answers, the receiver sets the broadcast command received bit |
+| 6 | `test_faults` | Every fault of `TbRtFault_t`: no response (once, and persistent), response times of 2.5 us and 40 us, another address in the status word, an invalid status word and data word (decoded with an error by the codec), the other sync type on the status word and on a data word, one data word too few and too many, a gap of 2 us before data word 2 (not contiguous in the codec), status word only, illegal command |
+| 7 | `test_bc_errors` | Errors in the words of the bus controller: a receive message one data word short and one word long, a transmit command followed by a data word, a mode code 17 whose data word has the command sync: no answer, the error in the message log, the message error bit in the next mode code 2 |
