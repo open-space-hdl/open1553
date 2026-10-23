@@ -1,0 +1,126 @@
+# o1553_bc: Verification Plan
+
+## 1. Overview
+
+The BC is verified through its ports and through the bus. The harness connects `o1553_bc` to the verified
+`o1553_codec`, so that every message is sent and answered as line states and every time is measured at the codec
+ports. The far ends are models written from the standards and the specifications, independently of the RTL:
+
+- The bus model of `tb/` logs every word the BC sends with its mid-sync and reference crossings, measures gaps,
+  frame periods and start times, and sends words with any timing and every fault of `o1553_codec` TC-CD-10.
+- A remote terminal model in `tb/` (new for this module) answers the commands it reads from the log of the bus model
+  for up to 31 addresses, from the message formats of MIL 4.3.3.6, the response time of MIL 4.3.3.8 and the status
+  word of MIL 4.3.3.5.3, not from the RTL of `o1553_rt`. It keeps a buffer per address and subaddress (data
+  wrap-around on subaddress 30), sets the status bits that the test asks for (message error, busy, service request,
+  subsystem flag, terminal flag, dynamic bus control acceptance, reserved bits) and injects, per address or per
+  message: no response, a response time from 2 to 40 us, a status word of another address, an invalid status or data
+  word (each word error of the bus model), one data word too few or too many, a gap before a data word, a status word
+  only. It answers on the bus of the command and checks the words it receives: command and data words, contiguity,
+  word count.
+- A memory model on the memory port answers reads after `MemLatency_g` cycles, holds requests back for 0 or 1 cycles
+  at random (host accesses), injects single and double errors at chosen addresses, and checks every write of the BC
+  against the ownership rules of BC-PR-04 (no write to a host word of a descriptor, a frame table entry, a slot, a
+  transmit buffer or a published receive buffer) and every message count write against the publication order of
+  BC-DX-02: a forbidden write is an error in every test. The test sequence writes the bus profile and reads the
+  results through the model (the host role).
+- A tick generator drives `Bc_TimeTick` with programmable period, jitter, pulse width, missing and early ticks.
+- The configuration inputs and the commands are driven by the test sequence; the state outputs, the events,
+  `Bc_FrameSync`, `Bc_FrameNum`, `Fs_Clr` and `Log_Push` are logged with their clock cycle.
+
+Expected words, times, memory contents and results are computed from the stimulus, the specification and the memory
+formats, not from the RTL. `rxLatency`, `txLatency`, `H` and the worst-case duration of a message are computed in the
+bench from the generics with the formulas of the architecture.
+
+## 2. Test configuration
+
+| Testbench | Harness | DUT and environment |
+| --- | --- | --- |
+| `o1553_bc_tb` | `o1553_bc_th` | `o1553_bc` with `o1553_codec`; the bus model and the RT model on both buses; the memory model; the tick generator; drivers of the configuration inputs and commands; logs of the state outputs, events, frame start outputs and records |
+
+| VUnit configuration | `ClkFreq_g`, `SyncStages_g`, `MemLatency_g`, `AllowOpenProfile_g` | Purpose |
+| --- | --- | --- |
+| `c100` | 100 MHz, 2, 3, false | Nominal; all tests |
+| `c16` | 16 MHz, 2, 3, false | Lowest clock: gap budget, latch walk |
+| `c16_s4` | 16 MHz, 4, 3, false | Largest `rxLatency` against the word count check |
+| `c400` | 400 MHz, 2, 3, false | Highest clock: largest timers and counters |
+| `c100_l1`, `c100_l8` | 100 MHz, 2, 1 and 8, false | Range of `MemLatency_g` |
+| `c100_open` | 100 MHz, 2, 3, true | Open profile |
+
+The tests marked "all" run in every configuration except `c100_open`, those marked "latency" in `c100`, `c100_l1`
+and `c100_l8`, `test_profile` also in `c100_open`, the others in `c100`. Every test runs under a VUnit watchdog, and
+every wait has a time-out. Frame durations of the tests are scaled down where the requirement allows it (`D` at the
+lower bound of 2000 us, ticks every few frames), so that a test simulates milliseconds, not seconds.
+
+## 3. Test cases
+
+| Test ID | Description | Requirements |
+| --- | --- | --- |
+| `test_reset_state` (TC-BC-01) | After the reset: inactive, no word presented, no memory request, no record, state outputs at their reset values; the start command refused with the RT enabled, with an RT message in progress and before `Mem_InitDone` (event "start refused", still inactive); accepted otherwise; configuration inputs marked "start" changed while active have no effect until the next start, `Cfg_BcRtBus` and `Cfg_BcFrameRsvd` act at once (all) | BC-RO-01, BC-RO-02, BC-IF-04, BC-IF-05, BC-IF-11, BC-FR-09, BC-EV-04, BC-FT-05 |
+| `test_role_protection` (TC-BC-02) | `ErrInj_RoleFlip` while inactive: stays inactive, event "role error", copies complementary again in the next cycle; while active between messages, while transmitting (transmission aborted within the word, no further command), while waiting for a response and during the latch walk: inactive at once, no word after the abort, no further memory request, all state machines idle, event; a new start works afterwards | BC-RO-04, BC-IF-10, BC-RO-02, BC-FT-05 |
+| `test_stop` (TC-BC-03) | Stop command between frames, while waiting for a timed start, while transmitting (the message completes) and while waiting for a response (it completes or times out): inactive after the message, result written, event "stopped"; a restart begins a new frame cycle | BC-RO-03, BC-EV-03 |
+| `test_frames_no_sync` (TC-BC-04) | N = 1, 8 and 256 with `D` = 2000 us and 3000 us: mid-sync to mid-sync of consecutive frame synchronization messages exactly `D` (to the cycle), numbers 0 to N-1 modulo N, command word 0xFBF1, data word with `Cfg_BcFrameRsvd` and the number; `Bc_FrameSync` `txLatency` + 3`H` cycles before the frame start, `Bc_FrameNum` valid with it; the bus from bit 31 of `Cfg_BcRtBus`, switched while running; `D` below 2000 us taken as 2000, N = 0 as 1, N above 256 as 256 (all) | BC-FR-01, BC-FR-04, BC-FR-06, BC-FR-07, BC-FR-08, BC-FR-09, BC-IF-09, BC-EV-03 |
+| `test_frames_time_sync` (TC-BC-05) | Ticks from `Bc_TimeTick` (pulse widths of 2 cycles and of 1 ms) and from `Cmd_BcTick`: time synchronization message (command word 0xFFE1, no data word) presented `Cfg_BcTsDelay` after the tick to the cycle, for 0, 1000 and 5000 us; frames 1 to N-1 every `D`, the last frame ending at the next tick, numbers 0, 1, ..., N-1; N = 2 and 8; frames from number 1 before the first tick; with a message in progress at the tick and `Cfg_BcTsDelay` = 0: the time synchronization message after it and the gap, event "late"; no message of the old cycle after the tick; ticks ignored without time synchronization (all) | BC-FR-02, BC-FR-03, BC-FR-05, BC-TK-01, BC-TK-02, BC-TK-03, BC-IF-08 |
+| `test_tick_faults` (TC-BC-06) | Missing tick: the last frame ends `Cfg_BcTickTimeout` after the previous tick (and not before `D` after its start when the time-out is shorter), frames continue with numbers N, N+1 and the lists of index modulo N, one event per missing tick, the next tick starts frame 0 again; early tick in frame 2 of 8: cycle cut, event, frame 0 after the delay; a second tick before the time synchronization message of the first: ignored, event | BC-TK-04, BC-TK-05, BC-FT-03 |
+| `test_bc_to_rt` (TC-BC-07) | Receive commands with 1, 2, 31 and 32 data words to subaddresses 1, 15 and 30 on bus A, bus B and the bus of `Cfg_BcRtBus`: the RT model receives the data of the latched buffer, contiguous; status word in word 9, result code 0, bus, buffer, word count, message count, frame count; broadcast receive messages to subaddress 29: no status expected, the next message after the gap (all) | BC-MF-01, BC-MF-07, BC-MF-08, BC-DX-01, BC-DX-03, BC-IF-02, BC-PR-03 |
+| `test_rt_to_bc` (TC-BC-08) | Transmit commands with 1, 2, 31 and 32 data words: data in the buffer that was not published, then published (result bit 6), message count and frame count in this order, successive messages alternate the buffers; transmit mode codes 16 (with the condition), 18 and 19: the data word in buffer word 0; the host reads with the sequence lock while the same descriptor is executed in every frame (all) | BC-MF-02, BC-MF-05, BC-DX-02, BC-RV-06, BC-IF-01 |
+| `test_rt_to_rt` (TC-BC-09) | MIL profile: RT to RT transfers with 1 and 32 data words: both command words contiguous, both status words in words 9 and 10, the observed data published; broadcast RT to RT: only the transmitting RT's status; the receiving RT silent: no response (code 1) with word 9 set; the transmitting RT silent: no response, word 10 = 0 | BC-MF-03, BC-MF-07 |
+| `test_mode_commands` (TC-BC-10) | MIL profile: mode codes 0 to 8 with T/R = '1', 16, 18 and 19 (data word received), 17, 20 and 21 (word 2 sent), each addressed and, where Table I allows it, in broadcast; on subaddress 0 and 31; mode code 0 answered with the dynamic bus control acceptance bit: the BC ends after the message, event "stopped", result written; answered without it: the BC continues | BC-MF-04, BC-MF-05, BC-MF-06, BC-MF-10, BC-RV-07 |
+| `test_timing` (TC-BC-11) | Gap: next command mid-sync exactly `Cfg_BcGap` after the reference crossing of the last word, for a last word sent by the BC and one received, for 4.0, 6.0 and 20.0 us; `Cfg_BcGap` below 4.0 us taken as 4.0 us. Time-out at 14.0, 18.0, 22.0 and 30.0 us: a status word whose mid-sync crossing is 1 cycle before the time-out accepted, 1 cycle after it no response; no activity at all: no response decided `Cfg_BcTimeout` - 3`H` + `SyncStages_g` + `F` + 2 cycles after the reference crossing; a late status word: no response, the next command after the idle line and the gap; `Cfg_BcTimeout` below 14.0 us taken as 14.0 us (all) | BC-TM-01, BC-TM-02, BC-TM-03, BC-FT-03 |
+| `test_response_errors` (TC-BC-12) | Status word with each word error of the codec, with the data sync, of another address, an own echoed word never taken as the status; data words with each word error, the command sync, not contiguous, one too few (timer, 21.0 us) and one too many (line check, 2.0 us); a status word only with the message error bit and with busy: no word count error, nothing published, event "busy"; each exception bit alone: exception flag, data published when complete; the status table written only for valid status words of the commanded RT; after an error the next command waits for the idle line (all) | BC-RV-01, BC-RV-02, BC-RV-03, BC-RV-04, BC-RV-05, BC-RV-06, BC-TM-05, BC-PR-05, BC-EV-03 |
+| `test_no_retry` (TC-BC-13) | A message without response, with a word count error and with an invalid status word: not repeated in the frame; executed once again in the next frame that has the slot | BC-MF-09 |
+| `test_slots` (TC-BC-14) | Timed slots at 100, 500 and 1999 us minus the latch window: mid-sync crossing of the command exactly the start time after the frame start; a timed slot reached late (the message before it overruns its start): started after the gap, result bit 13, event "late"; skipped slots (condition false, on demand without request) before a timed slot: its start unchanged; untimed slots back to back at the gap; a frame whose table entry is not valid: only the synchronization message; no message after the last slot; a list without a last flag: 256 slots, event "list end missing" (all) | BC-SL-01, BC-SL-02, BC-SL-05, BC-SL-07, BC-PR-01, BC-PR-02, BC-FT-03 |
+| `test_conditions` (TC-BC-15) | Service request condition: mode code 16 after a status word with the service request bit in the slot before (same RT, same frame) and from the status table of an earlier frame: sent; without the bit: skipped, descriptor words unchanged. On demand: a request count incremented during frame S: sent once in frame S+1, not in S, done count updated, not sent again until the next request; two requests in one frame: one message | BC-SL-03, BC-SL-04, BC-SL-05 |
+| `test_latch` (TC-BC-16) | The host writes the free buffer and switches the selection of three descriptors of one frame during frame S, before their slots: frame S sends the old data of all three, frame S+1 the new data of all three; a switch during the latch window of frame S: from frame S+2; 256 slots in the next frame's list at `Cfg_BcLatchTime` = 200 us: latch complete before the frame start; at 20 us: the frame starts late, event "late", the next frame on its nominal time (all) | BC-LA-01, BC-LA-02, BC-LA-03, BC-DX-04, BC-FR-08 |
+| `test_frame_guard` (TC-BC-17) | Messages whose worst-case end lies 1 us before and 1 us after the start of the latch window, for each format and with `Cfg_BcTimeout` and `Cfg_BcGap` at their bounds and at 30 us: the first sent, the second not sent (code 10, event), the frame synchronization message of the next frame on time; the bus model keeps the line of the bus active: the message waits and is not sent at its latest start (code 12); the line active until the latch window at a frame start: frame without messages, event "late", the next frame on time (all) | BC-SL-06, BC-TM-04, BC-FR-08, BC-FT-03 |
+| `test_profile` (TC-BC-18) | ECSS profile: one message per refusal rule of architecture section 7 not sent (code 11, event, record), and its allowed counterpart sent; MIL profile: its refusals, and the formats and mode codes ECSS refuses sent; `Cfg_BcProfile` = "10" and "11" act as ECSS with `AllowOpenProfile_g` = false; in `c100_open`: "10" sends reserved mode codes, a broadcast transmit command and a mode code with the wrong T/R bit with the formats of architecture section 6.2 | BC-PC-01, BC-PC-02, BC-PC-03, BC-PC-04, BC-PC-05, BC-MF-10, BC-CF-02 |
+| `test_time_message` (TC-BC-19) | Time messages to subaddress 29, in broadcast and to one RT, with fine octets 0 to 3 and word counts 3, 4 and 5: sent; a word count that does not match the P-field and a non-zero upper byte of word 0: refused; with time synchronization and N = 8: in frames 0 to 6 at least 10 ms after frame 0 sent, in frame 7 and 9 ms after frame 0 refused; before the first tick in frame 1: sent; without time synchronization: no window | BC-TD-01, BC-TD-02, BC-TD-03 |
+| `test_event_log` (TC-BC-20) | Records for descriptors with the record enable, for errors and not-sent messages with `Cfg_LogErrors` = '1' only; every field, the time tag at the presentation of the command, the frame number, bit 15 = '1'; written at `Log_WrIdx`, `Log_Push` after the last word, `Log_Irq` from the interrupt enable; every event of BC-EV-03 with its cause; a next message starts while the record of the message before is written (all) | BC-EV-01, BC-EV-02, BC-EV-03, BC-EV-04, BC-IF-06, BC-IF-07 |
+| `test_memory_errors` (TC-BC-21) | Double error in a frame table entry: frame without messages; in a slot, in each host word of a descriptor and in its control word at the latch: not sent, code 9, event; in transmit data word k: k data words on the bus, code 9; in the message count read: not published, code 14; single errors: corrected data used (latency) | BC-FT-01, BC-FT-02, BC-DX-02 |
+| `test_transmitter` (TC-BC-22) | Bus disabled, shut down and cut by the fail-safe timer (`Stat_TxEn` = '0'): messages on that bus not sent (code 8), messages on the other bus sent; a transmission that ends after an underrun or an abort: code 8; `Cmd_BcFsClr` per bus: `Fs_Clr` of that bus only | BC-FT-04, BC-IF-03 |
+| `test_ownership` (TC-BC-23) | Back-to-back receive publications of one descriptor while the host reads its buffers with the sequence lock and slowed reads: every read consistent or retried, both occur; the memory model finds no forbidden write in this and every other test; a mutation that writes word 3 of a descriptor fails this test | BC-PR-04, BC-DX-02 |
+| `test_wrap_around` (TC-BC-24) | Data wrap-around: a BC to RT message to subaddress 30 and an RT to BC message from subaddress 30 with the same word count (1, 17, 32) in one frame: the received words equal the sent words | BC-DX-05 |
+| `lint/synth_check.py` | Elaboration and synthesis of `o1553_bc` at 16, 100 and 400 MHz, with `SyncStages_g` 2 to 4, `MemLatency_g` 1 and 8 and `AllowOpenProfile_g` false and true, without latches; a clock frequency the codec does not accept stops with its message | BC-CF-01 |
+
+## 4. Negative tests
+
+| Check | Proven by |
+| --- | --- |
+| Role copies (BC-RO-04) | TC-BC-02 |
+| Start conditions (BC-RO-01) | TC-BC-01 |
+| No-response time-out and its early decision (BC-TM-02, BC-TM-03) | TC-BC-11 |
+| Response validation (BC-RV-01 to BC-RV-03, BC-TM-05) | TC-BC-12 |
+| Frame guard and line busy (BC-SL-06, BC-TM-04) | TC-BC-17 |
+| Profile check and time message rules (BC-PC-02, BC-PC-03, BC-TD-02, BC-TD-03) | TC-BC-18, TC-BC-19 |
+| Latch (BC-LA-02) | TC-BC-16: data switched during a frame must not appear in it |
+| Double errors (BC-FT-01, BC-FT-02) | TC-BC-21 |
+| Ownership of the memory words (BC-PR-04) | Memory model in every test; TC-BC-23 with a mutation |
+| Tick faults (BC-TK-04, BC-TK-05) | TC-BC-06 |
+| List end (BC-PR-02) | TC-BC-14 |
+
+## 5. Functional coverage
+
+| Coverpoint | Requirements | Bins | Goal |
+| --- | --- | --- | --- |
+| `FORMAT` | BC-MF-01 to BC-MF-07 | BC to RT, RT to BC, RT to RT, mode without data, mode transmit, mode receive, each addressed and in broadcast where defined | 100 % |
+| `WORD_COUNT` | BC-MF-01, BC-MF-02 | 1, 2 to 16, 17 to 31, 32 | 100 % |
+| `MODE_CODE` | BC-MF-04 to BC-MF-06, BC-PC-02, BC-PC-03 | 0 to 21 per profile, reserved, wrong T/R | 100 % |
+| `RESULT_CODE` | BC-RV-01 to BC-RV-07, BC-SL-06, BC-TM-04, BC-PC-05, BC-FT-01, BC-FT-04 | codes 0 to 14 | 100 % |
+| `SLOT_KIND` | BC-SL-01 to BC-SL-05 | untimed, timed, timed late, skipped by condition, skipped on demand, on demand sent | 100 % |
+| `FRAME_MODE` | BC-FR-01, BC-FR-02 | without and with time synchronization; N = 1, 2, 8, 256 | 100 % |
+| `TICK` | BC-TK-01 to BC-TK-05 | port, command, on time, early, missing, ignored | 100 % |
+| `RESPONSE_TIME` | BC-TM-02 | 4.0 to 12.0 us, just before the time-out, just after it, none | 100 % |
+| `BUS` | BC-MF-08 | every format on bus A and on bus B; selection A, B, by RT | 100 % |
+
+## 6. Generic coverage
+
+| Generic | Declared range | Simulated | Synthesised |
+| --- | --- | --- | --- |
+| `ClkFreq_g` | 16 MHz to 400 MHz, multiples of 2 MHz | 16, 100, 400 MHz | 16, 100, 400 MHz |
+| `SyncStages_g` | 2 to 4 | 2, 4 | 2, 3, 4 |
+| `MemLatency_g` | 1 to 8 | 1, 3, 8 | 1, 8 |
+| `AllowOpenProfile_g` | false, true | false, true | false, true |
+
+## 7. Traceability
+
+Every requirement of the specification is covered by the test cases of section 3; `python tools/compliance.py`
+lists the test cases per requirement and per clause in [the compliance matrix](../../../docs/compliance.md).

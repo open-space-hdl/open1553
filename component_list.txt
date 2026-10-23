@@ -2,4 +2,5 @@
 hdl/o1553_codec
 hdl/o1553_host
 hdl/o1553_rt
+hdl/o1553_bc
 hdl/o1553_core
