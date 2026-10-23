@@ -17,23 +17,23 @@ section 6 of the architecture.
 | Clause | Title | Owner | Requirements | Test cases | Status |
 | --- | --- | --- | --- | --- | --- |
 | 4.1 | Test and operating requirements | Out of scope (target qualification) | - | - | Out of scope |
-| 4.2 | Data bus operation | RT-1 | CD-BS-01, CD-EN-10, RT-SU-04 | TC-CD-01, TC-CD-02, TC-CD-15, TC-RT-11 | Partly verified; planned (phase b) |
+| 4.2 | Data bus operation | RT-1 | BC-MF-08, CD-BS-01, CD-EN-10, RT-SU-04 | TC-BC-07, TC-CD-01, TC-CD-02, TC-CD-15, TC-RT-11 | Partly verified; planned (phase b) |
 | 4.3.1 | Data form | RT-2 | RT-MC-14, RT-SV-04 | TC-RT-12, TC-RT-15 | Verified |
 | 4.3.2 | Bit priority | CD-2 | CD-DE-05, CD-EN-03 | TC-CD-02, TC-CD-06 | Verified |
 | 4.3.3.1 | Modulation | CD-2 | CD-EN-01, CD-IF-01 | TC-CD-01, TC-CD-02 | Verified |
 | 4.3.3.2 | Data code | CD-2 | CD-DE-05, CD-EN-01 | TC-CD-02, TC-CD-06 | Verified |
 | 4.3.3.3 | Transmission bit rate | CD-2 | CD-CF-01, CD-DE-03, CD-EN-02 | TC-CD-02, TC-CD-08, synth_check | Verified |
 | 4.3.3.4 | Word size | CD-2 | CD-EN-03 | TC-CD-02 | Verified |
-| 4.3.3.5 | Word formats | CD-2 | CD-BS-02, CD-BS-03, CD-DE-04, CD-DE-05, CD-EN-03, CD-EN-04, CD-IF-02, CORE-FT-01, CORE-FT-02, CORE-FT-04, CORE-RT-03, HI-ECC-02, HI-RF-02, RT-CV-01, RT-CV-02, RT-DV-06, RT-IF-03, RT-IF-07, RT-IL-02, RT-MC-01, RT-MC-02, RT-MC-03, RT-MC-04, RT-MC-05, RT-MC-06, RT-MC-07, RT-MC-08, RT-MC-09, RT-MC-10, RT-MC-11, RT-MC-12, RT-MC-13, RT-MC-14, RT-MC-15, RT-MF-10, RT-ST-01, RT-ST-02, RT-ST-03, RT-ST-04, RT-ST-05, RT-ST-06, RT-ST-07, RT-ST-08, RT-TM-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-14, TC-CD-15, TC-CD-16, TC-CD-19, TC-CORE-05, TC-CORE-10, TC-CORE-11, TC-CORE-12, TC-HI-03, TC-HI-05, TC-HI-08, TC-RT-01, TC-RT-03, TC-RT-06, TC-RT-07, TC-RT-08, TC-RT-10, TC-RT-12, TC-RT-13, TC-RT-18, TC-RT-21 | Verified |
-| 4.3.3.5.1 | Command word | RT-1 | CD-BS-02, CD-BS-03, CD-DE-04, CD-EN-03, CD-EN-04, RT-CV-01, RT-CV-02, RT-IF-03, RT-IF-07, RT-IL-02, RT-MC-01, RT-MC-02, RT-MC-03, RT-MC-04, RT-MC-05, RT-MC-06, RT-MC-07, RT-MC-08, RT-MC-09, RT-MC-10, RT-MC-11, RT-MC-12, RT-MC-13, RT-MC-14, RT-MC-15, RT-ST-06, RT-ST-07, RT-TM-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-14, TC-CD-15, TC-CD-16, TC-CD-19, TC-RT-01, TC-RT-03, TC-RT-06, TC-RT-07, TC-RT-12, TC-RT-13, TC-RT-18 | Verified |
+| 4.3.3.5 | Word formats | CD-2 | BC-RV-07, CD-BS-02, CD-BS-03, CD-DE-04, CD-DE-05, CD-EN-03, CD-EN-04, CD-IF-02, CORE-FT-01, CORE-FT-02, CORE-FT-04, CORE-RT-03, HI-ECC-02, HI-RF-02, RT-CV-01, RT-CV-02, RT-DV-06, RT-IF-03, RT-IF-07, RT-IL-02, RT-MC-01, RT-MC-02, RT-MC-03, RT-MC-04, RT-MC-05, RT-MC-06, RT-MC-07, RT-MC-08, RT-MC-09, RT-MC-10, RT-MC-11, RT-MC-12, RT-MC-13, RT-MC-14, RT-MC-15, RT-MF-10, RT-ST-01, RT-ST-02, RT-ST-03, RT-ST-04, RT-ST-05, RT-ST-06, RT-ST-07, RT-ST-08, RT-TM-04 | TC-BC-10, TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-14, TC-CD-15, TC-CD-16, TC-CD-19, TC-CORE-05, TC-CORE-10, TC-CORE-11, TC-CORE-12, TC-HI-03, TC-HI-05, TC-HI-08, TC-RT-01, TC-RT-03, TC-RT-06, TC-RT-07, TC-RT-08, TC-RT-10, TC-RT-12, TC-RT-13, TC-RT-18, TC-RT-21 | Partly verified; planned (phase b) |
+| 4.3.3.5.1 | Command word | RT-1 | BC-RV-07, CD-BS-02, CD-BS-03, CD-DE-04, CD-EN-03, CD-EN-04, RT-CV-01, RT-CV-02, RT-IF-03, RT-IF-07, RT-IL-02, RT-MC-01, RT-MC-02, RT-MC-03, RT-MC-04, RT-MC-05, RT-MC-06, RT-MC-07, RT-MC-08, RT-MC-09, RT-MC-10, RT-MC-11, RT-MC-12, RT-MC-13, RT-MC-14, RT-MC-15, RT-ST-06, RT-ST-07, RT-TM-04 | TC-BC-10, TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-14, TC-CD-15, TC-CD-16, TC-CD-19, TC-RT-01, TC-RT-03, TC-RT-06, TC-RT-07, TC-RT-12, TC-RT-13, TC-RT-18 | Partly verified; planned (phase b) |
 | 4.3.3.5.1.1 | Sync | CD-2 | CD-DE-04, CD-EN-04 | TC-CD-02, TC-CD-06, TC-CD-08, TC-CD-19 | Verified |
 | 4.3.3.5.1.2 | Remote terminal address | RT-1 | RT-CV-01 | TC-RT-01, TC-RT-18 | Verified |
 | 4.3.3.5.1.3 | Transmit/receive | RT-1 | RT-CV-02 | TC-RT-03, TC-RT-06 | Verified |
 | 4.3.3.5.1.4 | Subaddress/mode | RT-1 | RT-CV-02 | TC-RT-03, TC-RT-06 | Verified |
 | 4.3.3.5.1.5 | Data word count/mode code | RT-1 | RT-CV-02 | TC-RT-03, TC-RT-06 | Verified |
 | 4.3.3.5.1.6 | Parity | CD-2 | CD-EN-03 | TC-CD-02 | Verified |
-| 4.3.3.5.1.7 | Optional mode control | RT-3 | CD-BS-02, CD-BS-03, RT-CV-02, RT-IF-03, RT-IF-07, RT-IL-02, RT-MC-01, RT-MC-02, RT-MC-03, RT-MC-04, RT-MC-05, RT-MC-06, RT-MC-07, RT-MC-08, RT-MC-09, RT-MC-10, RT-MC-11, RT-MC-12, RT-MC-13, RT-MC-14, RT-MC-15, RT-ST-06, RT-ST-07, RT-TM-04 | TC-CD-14, TC-CD-15, TC-CD-16, TC-RT-03, TC-RT-06, TC-RT-07, TC-RT-12, TC-RT-13 | Verified |
-| 4.3.3.5.1.7.1 | Dynamic bus control | RT-3 (I7) | RT-MC-02 | TC-RT-06 | Verified |
+| 4.3.3.5.1.7 | Optional mode control | RT-3 | BC-RV-07, CD-BS-02, CD-BS-03, RT-CV-02, RT-IF-03, RT-IF-07, RT-IL-02, RT-MC-01, RT-MC-02, RT-MC-03, RT-MC-04, RT-MC-05, RT-MC-06, RT-MC-07, RT-MC-08, RT-MC-09, RT-MC-10, RT-MC-11, RT-MC-12, RT-MC-13, RT-MC-14, RT-MC-15, RT-ST-06, RT-ST-07, RT-TM-04 | TC-BC-10, TC-CD-14, TC-CD-15, TC-CD-16, TC-RT-03, TC-RT-06, TC-RT-07, TC-RT-12, TC-RT-13 | Partly verified; planned (phase b) |
+| 4.3.3.5.1.7.1 | Dynamic bus control | RT-3 (I7) | BC-RV-07, RT-MC-02 | TC-BC-10, TC-RT-06 | Partly verified; planned (phase b) |
 | 4.3.3.5.1.7.2 | Synchronize (without data word) | RT-3 | RT-IF-07, RT-MC-03, RT-TM-04 | TC-RT-06, TC-RT-07 | Verified |
 | 4.3.3.5.1.7.3 | Transmit status word | RT-3 | RT-MC-04 | TC-RT-06, TC-RT-13 | Verified |
 | 4.3.3.5.1.7.4 | Initiate self test | RT-3 (I6) | RT-MC-05 | TC-RT-06 | Verified |
@@ -68,25 +68,25 @@ section 6 of the architecture.
 | 4.3.3.5.3.11 | Terminal flag bit | RT-2 | CORE-FT-01, CORE-FT-02, CORE-FT-04, HI-ECC-02, RT-ST-01, RT-ST-03, RT-ST-08 | TC-CORE-10, TC-HI-08, TC-RT-10, TC-RT-13 | Verified |
 | 4.3.3.5.3.12 | Parity bit | RT-2 | CD-EN-03, RT-ST-01 | TC-CD-02, TC-RT-13 | Verified |
 | 4.3.3.5.4 | Status word reset | RT-2 (I10) | RT-ST-02 | TC-RT-13 | Verified |
-| 4.3.3.6 | Message formats | RT-1 | CD-DE-09, CD-EN-05, CORE-RT-01, RT-IF-02, RT-IL-02, RT-MF-01, RT-MF-02, RT-MF-03, RT-MF-04, RT-MF-05, RT-MF-06, RT-MF-07, RT-MF-08, RT-MF-09, RT-MF-10, RT-TM-02 | TC-CD-03, TC-CD-12, TC-CORE-01, TC-CORE-02, TC-CORE-03, TC-CORE-12, TC-RT-03, TC-RT-04, TC-RT-06, TC-RT-08, TC-RT-09, TC-RT-12 | Partly verified; planned (phase b) |
-| 4.3.3.6.1 | Bus controller to remote terminal transfers | RT-1 | RT-MF-01 | TC-RT-03 | Partly verified; planned (phase b) |
-| 4.3.3.6.2 | Remote terminal to bus controller transfers | RT-1 | RT-MF-02, RT-TM-02 | TC-RT-03, TC-RT-04 | Partly verified; planned (phase b) |
-| 4.3.3.6.3 | Remote terminal to remote terminal transfers | RT-1 (I1) | RT-MF-03, RT-MF-04 | TC-RT-04, TC-RT-09 | Partly verified; planned (phase b) |
-| 4.3.3.6.4 | Mode command without data word | RT-1 | RT-MF-05 | TC-RT-06 | Partly verified; planned (phase b) |
-| 4.3.3.6.5 | Mode command with data word (transmit) | RT-1 | RT-MF-06, RT-TM-02 | TC-RT-03, TC-RT-04, TC-RT-06 | Partly verified; planned (phase b) |
-| 4.3.3.6.6 | Mode command with data word (receive) | RT-1 | RT-MF-07 | TC-RT-06 | Partly verified; planned (phase b) |
-| 4.3.3.6.7 | Optional broadcast command | RT-1 (I2) | RT-IL-02, RT-MF-08, RT-MF-09, RT-MF-10 | TC-RT-08, TC-RT-12 | Partly verified; planned (phase b) |
-| 4.3.3.6.7.1 | Bus controller to remote terminal(s) transfer (broadcast) | RT-1 | RT-MF-08, RT-MF-10 | TC-RT-08 | Partly verified; planned (phase b) |
-| 4.3.3.6.7.2 | Remote terminal to remote terminal(s) transfers (broadcast) | RT-1 | RT-MF-08, RT-MF-10 | TC-RT-08 | Partly verified; planned (phase b) |
-| 4.3.3.6.7.3 | Mode command without data word (broadcast) | RT-1 | RT-MF-09, RT-MF-10 | TC-RT-08 | Partly verified; planned (phase b) |
-| 4.3.3.6.7.4 | Mode command with data word (broadcast) | RT-1 | RT-MF-09, RT-MF-10 | TC-RT-08 | Partly verified; planned (phase b) |
-| 4.3.3.7 | Intermessage gap | BC-2 | CD-DE-09, CD-DE-10 | TC-CD-12, TC-CD-15, TC-CD-17 | Partly verified; planned (phase b) |
+| 4.3.3.6 | Message formats | RT-1 | BC-IF-02, BC-MF-01, BC-MF-02, BC-MF-03, BC-MF-04, BC-MF-05, BC-MF-06, BC-MF-07, CD-DE-09, CD-EN-05, CORE-RT-01, RT-IF-02, RT-IL-02, RT-MF-01, RT-MF-02, RT-MF-03, RT-MF-04, RT-MF-05, RT-MF-06, RT-MF-07, RT-MF-08, RT-MF-09, RT-MF-10, RT-TM-02 | TC-BC-07, TC-BC-08, TC-BC-09, TC-BC-10, TC-CD-03, TC-CD-12, TC-CORE-01, TC-CORE-02, TC-CORE-03, TC-CORE-12, TC-RT-03, TC-RT-04, TC-RT-06, TC-RT-08, TC-RT-09, TC-RT-12 | Partly verified; planned (phase b) |
+| 4.3.3.6.1 | Bus controller to remote terminal transfers | RT-1 | BC-MF-01, RT-MF-01 | TC-BC-07, TC-RT-03 | Partly verified; planned (phase b) |
+| 4.3.3.6.2 | Remote terminal to bus controller transfers | RT-1 | BC-MF-02, RT-MF-02, RT-TM-02 | TC-BC-08, TC-RT-03, TC-RT-04 | Partly verified; planned (phase b) |
+| 4.3.3.6.3 | Remote terminal to remote terminal transfers | RT-1 (I1) | BC-MF-03, RT-MF-03, RT-MF-04 | TC-BC-09, TC-RT-04, TC-RT-09 | Partly verified; planned (phase b) |
+| 4.3.3.6.4 | Mode command without data word | RT-1 | BC-MF-04, RT-MF-05 | TC-BC-10, TC-RT-06 | Partly verified; planned (phase b) |
+| 4.3.3.6.5 | Mode command with data word (transmit) | RT-1 | BC-MF-05, RT-MF-06, RT-TM-02 | TC-BC-08, TC-BC-10, TC-RT-03, TC-RT-04, TC-RT-06 | Partly verified; planned (phase b) |
+| 4.3.3.6.6 | Mode command with data word (receive) | RT-1 | BC-MF-06, RT-MF-07 | TC-BC-10, TC-RT-06 | Partly verified; planned (phase b) |
+| 4.3.3.6.7 | Optional broadcast command | RT-1 (I2) | BC-MF-07, RT-IL-02, RT-MF-08, RT-MF-09, RT-MF-10 | TC-BC-07, TC-BC-09, TC-RT-08, TC-RT-12 | Partly verified; planned (phase b) |
+| 4.3.3.6.7.1 | Bus controller to remote terminal(s) transfer (broadcast) | RT-1 | BC-MF-07, RT-MF-08, RT-MF-10 | TC-BC-07, TC-BC-09, TC-RT-08 | Partly verified; planned (phase b) |
+| 4.3.3.6.7.2 | Remote terminal to remote terminal(s) transfers (broadcast) | RT-1 | BC-MF-07, RT-MF-08, RT-MF-10 | TC-BC-07, TC-BC-09, TC-RT-08 | Partly verified; planned (phase b) |
+| 4.3.3.6.7.3 | Mode command without data word (broadcast) | RT-1 | BC-MF-07, RT-MF-09, RT-MF-10 | TC-BC-07, TC-BC-09, TC-RT-08 | Partly verified; planned (phase b) |
+| 4.3.3.6.7.4 | Mode command with data word (broadcast) | RT-1 | BC-MF-07, RT-MF-09, RT-MF-10 | TC-BC-07, TC-BC-09, TC-RT-08 | Partly verified; planned (phase b) |
+| 4.3.3.7 | Intermessage gap | BC-2 | BC-TM-01, BC-TM-04, CD-DE-09, CD-DE-10 | TC-BC-11, TC-BC-17, TC-CD-12, TC-CD-15, TC-CD-17 | Partly verified; planned (phase b) |
 | 4.3.3.8 | Response time | RT-1 | CD-DE-08, CD-DE-10, CD-EN-06, CORE-RT-02, RT-TM-01 | TC-CD-03, TC-CD-04, TC-CD-07, TC-CD-10, TC-CD-15, TC-CD-17, TC-CORE-04, TC-RT-05 | Verified |
-| 4.3.3.9 | Minimum no-response time-out | RT-1 | CD-DE-08 | TC-CD-07, TC-CD-10 | Partly verified; planned (phase b) |
+| 4.3.3.9 | Minimum no-response time-out | RT-1 | BC-TM-02, BC-TM-03, CD-DE-08 | TC-BC-11, TC-CD-07, TC-CD-10 | Partly verified; planned (phase b) |
 | 4.4.1.1 | Word validation | CD-3 | CD-DE-06, CD-DE-07, CD-DE-11, CD-IF-04, RT-DV-01, RT-IF-01 | TC-CD-06, TC-CD-10, TC-CD-11, TC-CD-12, TC-CD-13, TC-CD-19, TC-RT-03, TC-RT-10, TC-RT-21 | Verified |
-| 4.4.1.2 | Transmission continuity | CD-3 | CD-DE-07, CD-DE-09, RT-DV-01, RT-IF-01 | TC-CD-10, TC-CD-12, TC-CD-19, TC-RT-03, TC-RT-10, TC-RT-21 | Verified |
-| 4.4.1.3 | Terminal fail-safe | CD-4 | CD-BS-02, CD-FS-01, CD-FS-02, CD-FS-03, RT-CV-03, RT-IF-03 | TC-CD-14, TC-CD-15, TC-CD-16, TC-RT-06, TC-RT-20 | Verified |
-| 4.4.2 | Bus controller operation | BC-2 | - | - | Planned (phase b) |
+| 4.4.1.2 | Transmission continuity | CD-3 | BC-RV-02, BC-TM-05, CD-DE-07, CD-DE-09, RT-DV-01, RT-IF-01 | TC-BC-12, TC-CD-10, TC-CD-12, TC-CD-19, TC-RT-03, TC-RT-10, TC-RT-21 | Partly verified; planned (phase b) |
+| 4.4.1.3 | Terminal fail-safe | CD-4 | BC-FT-04, BC-IF-03, CD-BS-02, CD-FS-01, CD-FS-02, CD-FS-03, RT-CV-03, RT-IF-03 | TC-BC-22, TC-CD-14, TC-CD-15, TC-CD-16, TC-RT-06, TC-RT-20 | Partly verified; planned (phase b) |
+| 4.4.2 | Bus controller operation | BC-2 | BC-IF-01, BC-IF-11, BC-PR-05, BC-RO-01, BC-RO-02, BC-RO-04, BC-RV-01, BC-TM-04 | TC-BC-01, TC-BC-02, TC-BC-08, TC-BC-12, TC-BC-17 | Planned (phase b) |
 | 4.4.3.1 | Operation | RT-1 | RT-CV-01, RT-CV-04 | TC-RT-01, TC-RT-12, TC-RT-18 | Verified |
 | 4.4.3.2 | Superseding valid commands | RT-1 | RT-DV-02, RT-SU-01, RT-SU-02, RT-TM-03 | TC-RT-09, TC-RT-10, TC-RT-11, TC-RT-21 | Verified |
 | 4.4.3.3 | Invalid commands | RT-1 | RT-CV-01 | TC-RT-01, TC-RT-18 | Verified |
@@ -101,22 +101,22 @@ section 6 of the architecture.
 | 4.5.2.1.2.4, 4.5.2.2.2.4 | Noise rejection | CD-3 (word validation) | CD-DE-02 | TC-CD-09 | Interface verified; target hardware |
 | 4.6.1 | Electrical isolation | Out of scope (transceiver and board) | - | - | Out of scope |
 | 4.6.2 | Single event failures | Out of scope (bus routing) | - | - | Out of scope |
-| 4.6.3 | Dual standby redundant data bus | CD-6 | CD-BS-01, CD-DE-12, CD-EN-08, CD-EN-10, CD-IF-01, CORE-RT-01, RT-SU-01, RT-SU-03, RT-SU-04, RT-SU-05 | TC-CD-01, TC-CD-02, TC-CD-05, TC-CD-13, TC-CD-14, TC-CD-15, TC-CORE-01, TC-CORE-02, TC-CORE-03, TC-CORE-12, TC-RT-04, TC-RT-11, TC-RT-21 | Verified |
-| 4.6.3.1 | Data bus activity | CD-6 | CD-BS-01, CD-EN-10, RT-SU-04 | TC-CD-01, TC-CD-02, TC-CD-15, TC-RT-11 | Verified |
+| 4.6.3 | Dual standby redundant data bus | CD-6 | BC-FR-07, BC-MF-08, CD-BS-01, CD-DE-12, CD-EN-08, CD-EN-10, CD-IF-01, CORE-RT-01, RT-SU-01, RT-SU-03, RT-SU-04, RT-SU-05 | TC-BC-04, TC-BC-07, TC-CD-01, TC-CD-02, TC-CD-05, TC-CD-13, TC-CD-14, TC-CD-15, TC-CORE-01, TC-CORE-02, TC-CORE-03, TC-CORE-12, TC-RT-04, TC-RT-11, TC-RT-21 | Partly verified; planned (phase b) |
+| 4.6.3.1 | Data bus activity | CD-6 | BC-FR-07, BC-MF-08, CD-BS-01, CD-EN-10, RT-SU-04 | TC-BC-04, TC-BC-07, TC-CD-01, TC-CD-02, TC-CD-15, TC-RT-11 | Partly verified; planned (phase b) |
 | 4.6.3.2 | Superseding valid commands | RT-1 | CD-DE-12, CD-EN-08, RT-SU-01, RT-SU-03 | TC-CD-05, TC-CD-13, TC-CD-14, TC-RT-11, TC-RT-21 | Verified |
 | 30.1, 30.2 | Option selection, application | Not a requirement on a terminal (they select the options of 30.3 to 30.10) | - | - | Out of scope |
 | 30.3 | Unique address | RT-5 (I12) | CORE-RT-06, RT-AD-01, RT-AD-02, RT-AD-03, RT-CV-01, RT-FT-04, RT-IF-08 | TC-CORE-07, TC-RT-01, TC-RT-02, TC-RT-18 | Verified |
 | 30.4.1 | Subaddress/mode | RT-1 | RT-CV-02 | TC-RT-03, TC-RT-06 | Partly verified; planned (phase b) |
 | 30.4.2.1 | Remote terminal required mode codes | RT-3 | RT-MC-04, RT-MC-06, RT-MC-08 | TC-RT-06, TC-RT-07, TC-RT-13 | Verified |
-| 30.4.2.2 | Bus controller required mode codes | BC-2 | - | - | Planned (phase b) |
+| 30.4.2.2 | Bus controller required mode codes | BC-2 | BC-MF-10, BC-PC-03 | TC-BC-10, TC-BC-18 | Planned (phase b) |
 | 30.4.3 | Reset remote terminal | RT-3 (I4) | RT-MC-08 | TC-RT-06, TC-RT-07 | Verified |
 | 30.4.4 | Initiate RT self test | RT-3 (I6) | HI-EV-03, RT-MC-05 | TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-06 | Verified |
 | 30.5.1 | Information content | RT-2 | CORE-RT-04, HI-MEM-04, HI-RF-05, RT-ST-09 | TC-CORE-01, TC-CORE-06, TC-CORE-12, TC-HI-01, TC-HI-04, TC-RT-01 | Verified |
 | 30.5.2 | Status bit requirements | RT-2 | RT-ST-01 | TC-RT-13 | Verified |
 | 30.5.3 | Busy bit | RT-2 (I9) | HI-RF-02, RT-ST-05 | TC-HI-03, TC-HI-05, TC-RT-13 | Verified |
-| 30.6 | Broadcast | RT-1 (I2) | CORE-RT-01, RT-IL-02, RT-MF-08 | TC-CORE-01, TC-CORE-02, TC-CORE-03, TC-CORE-12, TC-RT-08, TC-RT-12 | Partly verified; planned (phase b) |
+| 30.6 | Broadcast | RT-1 (I2) | BC-PC-02, BC-PC-03, CORE-RT-01, RT-IL-02, RT-MF-08 | TC-BC-18, TC-CORE-01, TC-CORE-02, TC-CORE-03, TC-CORE-12, TC-RT-08, TC-RT-12 | Partly verified; planned (phase b) |
 | 30.7 | Data wrap-around | RT-4 | RT-BF-03 | TC-RT-14 | Verified |
-| 30.8 | Message formats | RT-1 (I1) | CORE-RT-01, RT-MF-03, RT-MF-04 | TC-CORE-01, TC-CORE-02, TC-CORE-03, TC-CORE-12, TC-RT-04, TC-RT-09 | Partly verified; planned (phase b) |
+| 30.8 | Message formats | RT-1 (I1) | BC-MF-03, BC-MF-10, BC-PC-03, CORE-RT-01, RT-MF-03, RT-MF-04 | TC-BC-09, TC-BC-10, TC-BC-18, TC-CORE-01, TC-CORE-02, TC-CORE-03, TC-CORE-12, TC-RT-04, TC-RT-09 | Partly verified; planned (phase b) |
 | 30.9 | RT to RT validation | RT-1 | RT-DV-04, RT-DV-05, RT-MF-03 | TC-RT-09 | Verified |
 | 30.10 | Electrical characteristics | Out of scope (harness and connectors) | - | - | Out of scope |
 
@@ -133,36 +133,36 @@ section 6 of the architecture.
 | 5.6a | Transmission method | CD-2 | CD-EN-02, CD-IF-01 | TC-CD-01, TC-CD-02 | Verified |
 | 6.1a | Applicability matrix of the data link layer | User guide (conformance) | - | - | User guide |
 | 6.2.1.1a | Data word formats | RT-2 | RT-CV-02, RT-ST-01 | TC-RT-03, TC-RT-06, TC-RT-13 | Verified |
-| 6.2.1.2.1a | Mode commands on subaddress 31 | BC-2 | - | - | Planned (phase b) |
+| 6.2.1.2.1a | Mode commands on subaddress 31 | BC-2 | BC-FR-04, BC-MF-10, BC-PC-02 | TC-BC-04, TC-BC-10, TC-BC-18 | Planned (phase b) |
 | 6.2.1.2.1b | Mode code usage | RT-3 | RT-MC-04, RT-MC-11 | TC-RT-06, TC-RT-13 | Partly verified; planned (phase b) |
 | 6.2.1.2.2 | Mode code 8 | RT-3 (I4) | RT-MC-08 | TC-RT-06, TC-RT-07 | Verified |
-| 6.2.1.2.3a | Mode code 16 only after a service request | BC-2 | - | - | Planned (phase b) |
+| 6.2.1.2.3a | Mode code 16 only after a service request | BC-2 | BC-PC-02, BC-SL-03 | TC-BC-15, TC-BC-18 | Planned (phase b) |
 | 6.2.1.2.3b | Content of the vector word | RT-3 | HI-RF-02, RT-MC-09 | TC-HI-03, TC-HI-05, TC-RT-06 | Verified |
-| 6.2.1.2.4a | Non-recommended mode codes not issued | BC-2 | - | - | Planned (phase b) |
+| 6.2.1.2.4a | Non-recommended mode codes not issued | BC-2 | BC-PC-01, BC-PC-02, BC-PC-05 | TC-BC-18 | Planned (phase b) |
 | 6.2.1.2.4b | Reaction to non-recommended mode codes | RT-3 (I5, I6) | RT-MC-02, RT-MC-05, RT-MC-12, RT-MC-13 | TC-RT-06, TC-RT-13 | Verified |
-| 6.2.1.2.5 | Terminal status word | RT-2 | RT-ST-01, RT-ST-03 | TC-RT-10, TC-RT-13 | Partly verified; planned (phase b) |
-| 6.2.2a | Messages, BC response time-out, no RT to RT | RT-1 (I1) | RT-MF-01, RT-MF-02 | TC-RT-03, TC-RT-04 | Partly verified; planned (phase b) |
-| 6.3a | Terminal operation | RT-1 | RT-CV-01, RT-SU-01 | TC-RT-01, TC-RT-11, TC-RT-18, TC-RT-21 | Partly verified; planned (phases b, c) |
-| 6.4a to d | Subaddress usage | RT-4 (I8) | RT-BF-03, RT-SV-01, RT-SV-05 | TC-RT-14, TC-RT-15 | Verified |
-| 6.5a | No automatic retries | BC-2 | - | - | Planned (phase b) |
-| 7.1.1a | TimeData primitive | RT-6 (deliver) | HI-EV-03, RT-EV-02, RT-SV-02 | TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-11, TC-RT-15, TC-RT-16 | Partly verified; planned (phase b) |
+| 6.2.1.2.5 | Terminal status word | RT-2 | BC-EV-03, BC-RV-03, BC-RV-04, BC-RV-05, RT-ST-01, RT-ST-03 | TC-BC-03, TC-BC-04, TC-BC-12, TC-BC-20, TC-RT-10, TC-RT-13 | Partly verified; planned (phase b) |
+| 6.2.2a | Messages, BC response time-out, no RT to RT | RT-1 (I1) | BC-PC-02, BC-TM-02, RT-MF-01, RT-MF-02 | TC-BC-11, TC-BC-18, TC-RT-03, TC-RT-04 | Partly verified; planned (phase b) |
+| 6.3a | Terminal operation | RT-1 | BC-RV-01, BC-RV-02, RT-CV-01, RT-SU-01 | TC-BC-12, TC-RT-01, TC-RT-11, TC-RT-18, TC-RT-21 | Partly verified; planned (phases b, c) |
+| 6.4a to d | Subaddress usage | RT-4 (I8) | BC-PC-02, RT-BF-03, RT-SV-01, RT-SV-05 | TC-BC-18, TC-RT-14, TC-RT-15 | Partly verified; planned (phase b) |
+| 6.5a | No automatic retries | BC-2 | BC-MF-09 | TC-BC-13 | Planned (phase b) |
+| 7.1.1a | TimeData primitive | RT-6 (deliver) | BC-TD-01, HI-EV-03, RT-EV-02, RT-SV-02 | TC-BC-19, TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-11, TC-RT-15, TC-RT-16 | Partly verified; planned (phase b) |
 | 7.1.2a | TimeSynchronize primitive | RT-6 (deliver) | HI-EV-03, RT-EV-02, RT-IF-07, RT-SV-03 | TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-06, TC-RT-11, TC-RT-15, TC-RT-16 | Partly verified; planned (phase b) |
-| 7.2.1a | CommunicationSynchronize primitive | RT-6 (deliver) | HI-EV-03, RT-EV-02, RT-IF-07, RT-SV-03 | TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-06, TC-RT-11, TC-RT-15, TC-RT-16 | Partly verified; planned (phase b) |
-| 7.3.1a, b, 7.3.2a | Set Data service primitives | BC-2 | - | - | Planned (phase b) |
-| 7.4.1a, b, 7.4.2a | Get Data service primitives | BC-2 | - | - | Planned (phase b) |
+| 7.2.1a | CommunicationSynchronize primitive | RT-6 (deliver) | BC-EV-03, BC-EV-04, BC-FR-06, BC-IF-09, HI-EV-03, RT-EV-02, RT-IF-07, RT-SV-03 | TC-BC-01, TC-BC-03, TC-BC-04, TC-BC-12, TC-BC-20, TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-06, TC-RT-11, TC-RT-15, TC-RT-16 | Partly verified; planned (phase b) |
+| 7.3.1a, b, 7.3.2a | Set Data service primitives | BC-2 | BC-DX-03, BC-EV-02, BC-LA-02, BC-SL-04 | TC-BC-07, TC-BC-15, TC-BC-16, TC-BC-20 | Planned (phase b) |
+| 7.4.1a, b, 7.4.2a | Get Data service primitives | BC-2 | BC-DX-03, BC-EV-02, BC-SL-04 | TC-BC-07, TC-BC-15, TC-BC-20 | Planned (phase b) |
 | 7.5.1a | Data block transfer primitive | DB-1 | - | - | Planned (phase d) |
-| 8.2.1.1a to e | Time message, BC | BC-3 | - | - | Planned (phase b) |
+| 8.2.1.1a to e | Time message, BC | BC-3 | BC-TD-01, BC-TD-02, BC-TD-03, BC-TK-03 | TC-BC-05, TC-BC-19 | Planned (phase b) |
 | 8.2.1.2a to e | Time message, RT | RT-6 (I13) | RT-SV-01, RT-SV-02 | TC-RT-15 | Verified |
-| 8.2.2.1a to g | Time synchronization, BC | BC-1 | - | - | Planned (phase b) |
+| 8.2.2.1a to g | Time synchronization, BC | BC-1 | BC-FR-05, BC-IF-08, BC-SL-06, BC-TK-01, BC-TK-02, BC-TK-05 | TC-BC-05, TC-BC-06, TC-BC-17 | Planned (phase b) |
 | 8.2.2.2a to c | Time synchronization, RT | RT-6 | CORE-RT-05, RT-MC-03, RT-SV-03, RT-TM-04 | TC-CORE-06, TC-CORE-13, TC-RT-06, TC-RT-07, TC-RT-15 | Verified |
 | 8.2.2.2d | Order of time message and time synchronization | Out of scope (host application) | - | - | Out of scope |
-| 8.3.1.1a to l | Communication frames with time synchronization, BC | BC-1 | - | - | Planned (phase b) |
+| 8.3.1.1a to l | Communication frames with time synchronization, BC | BC-1 | BC-FR-02, BC-FR-03, BC-FR-04, BC-FR-05, BC-FR-06, BC-FR-09, BC-IF-09, BC-SL-01, BC-SL-06, BC-TK-04 | TC-BC-01, TC-BC-04, TC-BC-05, TC-BC-06, TC-BC-14, TC-BC-17 | Planned (phase b) |
 | 8.3.1.2a, b | Communication frames with time synchronization, RT | RT-6 | HI-EV-05, RT-MC-10, RT-SV-03, RT-SV-04, RT-TM-04 | TC-HI-10, TC-RT-06, TC-RT-07, TC-RT-15 | Verified |
-| 8.3.2.1a to h | Communication frames without time synchronization, BC | BC-1 | - | - | Planned (phase b) |
+| 8.3.2.1a to h | Communication frames without time synchronization, BC | BC-1 | BC-FR-01, BC-FR-04, BC-FR-06, BC-FR-08, BC-FR-09, BC-IF-09, BC-SL-01 | TC-BC-01, TC-BC-04, TC-BC-14, TC-BC-16, TC-BC-17 | Planned (phase b) |
 | 8.3.2.2a, b | Communication frames without time synchronization, RT | RT-6 | HI-EV-05, RT-MC-10, RT-SV-03, RT-SV-04, RT-TM-04 | TC-HI-10, TC-RT-06, TC-RT-07, TC-RT-15 | Verified |
-| 8.3.3a to c | Accurate message transfer | BC-1 | - | - | Planned (phase b) |
-| 8.4.1a to d | Set Data, BC | BC-2 | - | - | Planned (phase b) |
-| 8.5.1a to d | Get Data, BC | BC-2 | - | - | Planned (phase b) |
+| 8.3.3a to c | Accurate message transfer | BC-1 | BC-PR-01, BC-PR-02, BC-SL-02, BC-SL-05, BC-SL-07 | TC-BC-14, TC-BC-15 | Planned (phase b) |
+| 8.4.1a to d | Set Data, BC | BC-2 | BC-DX-01, BC-DX-03, BC-DX-04, BC-EV-01, BC-LA-01, BC-LA-02, BC-LA-03, BC-MF-01, BC-PR-03, BC-RV-04, BC-SL-06 | TC-BC-07, TC-BC-12, TC-BC-16, TC-BC-17, TC-BC-20 | Planned (phase b) |
+| 8.5.1a to d | Get Data, BC | BC-2 | BC-DX-02, BC-DX-03, BC-DX-04, BC-EV-01, BC-LA-01, BC-MF-02, BC-PR-03, BC-RV-04, BC-RV-06, BC-SL-06 | TC-BC-07, TC-BC-08, TC-BC-12, TC-BC-16, TC-BC-17, TC-BC-20, TC-BC-21, TC-BC-23 | Planned (phase b) |
 | 8.5.2a | Get Data, refresh of RT output buffers | RT-4 (D9, publication) | CORE-BO-01, RT-BF-01 | TC-CORE-08, TC-RT-03, TC-RT-19 | Verified |
 | 8.6.1.1a to r | Data distribution, BC | DB-2 | - | - | Planned (phase d) |
 | 8.6.1.2a to f | Data distribution, RT | DB-1 | - | - | Planned (phase d) |
@@ -173,11 +173,11 @@ section 6 of the architecture.
 | 8.7.2a to d | RT health data word | RT-6 (I3) | HI-RF-04, RT-SV-05 | TC-HI-05, TC-RT-15 | Verified |
 | 8.7.3a to h | Terminal configuration commands | RT-6 (I3, I14) | HI-EV-03, RT-SV-05, RT-SV-06 | TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-15 | Verified |
 | 8.7.4a, b | Data wrap-around, RT | RT-4 | RT-BF-03 | TC-RT-14 | Verified |
-| 8.7.4c | Data wrap-around, BC | BC-2 | - | - | Planned (phase b) |
+| 8.7.4c | Data wrap-around, BC | BC-2 | BC-DX-05 | TC-BC-24 | Planned (phase b) |
 | 9.1a, 9.2a, 9.3a, b | Test and verification of the data bus system | Out of scope (project); the verification of the core follows section 9 | - | - | Out of scope |
 
-Clauses: interface verified; target hardware 1; out of scope 12; partly verified 25; planned 22; user guide 2; verified
-92.
+Clauses: interface verified; target hardware 1; out of scope 12; partly verified 34; planned 22; user guide 2; verified
+83.
 
 ## 3. Requirements
 
@@ -185,9 +185,10 @@ Requirements of the module specifications and the test cases that verify them.
 
 | Module | Requirements | Verified by a test case | Without a test case |
 | --- | --- | --- | --- |
+| `o1553_bc` | 90 | 90 | in specification |
 | `o1553_codec` | 39 | 39 | - |
 | `o1553_core` | 19 | 19 | - |
 | `o1553_host` | 35 | 35 | - |
 | `o1553_rt` | 88 | 88 | - |
 
-Requirements: 181; of tested modules without a test case: 0; test cases of the plans not run by a testbench: 0.
+Requirements: 271; of tested modules without a test case: 0; test cases of the plans not run by a testbench: 0.

@@ -199,7 +199,9 @@ selector (CD-6) steers the encoder to the bus of the command and holds the other
 | RT address | `Rt_Addr(4:0)`, `Rt_AddrParity` | a | Address straps and their parity bit (\[ECSS\] 5.5.2, D17) |
 | RT indications | `Rt_TimeSync`, `Rt_FrameSync`, `Rt_SyncData(15:0)`, `Rt_ResetReq`, `Rt_SelfTestReq` | a | One-cycle pulses at a fixed delay after the reference crossing of the mode command (D19) |
 | ECC injection | `ErrInj_BitFlip`, `ErrInj_Valid` | a | Error injection into the buffer memory (`olo_ft_ram_sp_scrub` semantics) |
-| BC time input | `Bc_TimeTick` | b | Time synchronization event of the on-board time master (\[ECSS\] 8.2.2.1c) |
+| BC time input | `Bc_TimeTick` | b | Time synchronization event of the on-board time master (\[ECSS\] 8.2.2.1c), asynchronous |
+| BC frame start | `Bc_FrameSync`, `Bc_FrameNum(7:0)` | b | One-cycle pulse a fixed number of cycles before the synchronization message of each frame, with the frame number (D22) |
+| Role injection | `ErrInj_RoleFlip` | b | Test input: inverts the complement copy of the role state (D20); a system ties it to '0' |
 
 ### Generics
 
@@ -210,6 +212,7 @@ selector (CD-6) steers the encoder to the bus of the command and holds the other
 | `SyncStages_g` | 2 to 4 | 2 | a | Synchroniser stages of the receiver inputs and the address straps |
 | `RamRdLatency_g`, `EccPipeline_g` | 1 to 4, 0 to 2 | 1, 1 | a | Read latency of the RAM and pipeline stages of the ECC decoder of the buffer memory, for the timing of the target technology |
 | `IncludeBc_g`, `IncludeBm_g` | boolean | false | b, c | Include the bus controller, the bus monitor |
+| `AllowOpenProfile_g` | boolean | false | b | The open profile of the bus controller can be selected (D25) |
 | `IncludeDbt_g` | boolean | false | d | Include the data block transfer engines |
 
 ### Architecture decisions
@@ -235,6 +238,13 @@ selector (CD-6) steers the encoder to the bus of the command and holds the other
 | D17 | The RT address is read from the straps through `olo_intf_sync` and validated with odd parity when the reset ends and when the host requests it; an address with wrong parity or the address 31 makes the RT silent and is reported in a status register and by an interrupt flag | \[MIL\] 30.3 (address from an external connector, validated at power-up, no single point failure gives a false address, no response with an invalid address), \[ECSS\] 5.5.2 |
 | D18 | Time base: a 1 us tick from `Clk` (integer division) drives a 32-bit time tag counter and every protocol timer in microseconds; timers that need finer resolution count `Clk` cycles | One reference for event records, time-outs and the BC schedule |
 | D19 | The RT signals the synchronize mode commands (with and without data word), reset remote terminal and initiate self test as one-cycle pulses on ports, at a fixed delay after the reference crossing of the command (or of its data word), in addition to the event records and interrupts | A time slave or a subsystem reset needs no software in the path; the jitter is one clock cycle (\[ECSS\] 8.2.2.2b, c) |
+| D20 | Role: the core is RT or BC, never both. The BC exists with `IncludeBc_g` and starts only while the RT is disabled and idle; while it is active the core holds the RT disabled, and the encoder, the memory port of the protocol engine, the event log and the fail-safe release go to the BC through a mux on the role. The role is held as a value and its complement; copies that are not complementary end the BC at once (transmission aborted, no further command) and leave the core an RT that does not transmit unless the host has enabled it; `ErrInj_RoleFlip` inverts the complement copy for the test | \[MIL\] 4.4.2: one terminal in control of the bus; a single upset never turns a terminal into a bus controller. A backup BC runs as RT and prepares its bus profile (D21) |
+| D21 | Bus profile of the BC in the buffer memory, by pointers: a frame table (one entry per frame index: the address of a message list), message lists of two-word slots (descriptor, last and timed flags, start time in us), descriptors of 16 words (words 0 to 7 written by the host, 8 to 15 by the BC) and a status table with the last status word of each RT. Each descriptor has two data buffers with the ownership and publication of D9 and a message count; its result keeps the result code, the status words and the frame count of the last execution. Only the event log is a fixed region; in the BC role the regions of the RT are free | One descriptor in the lists of many frames keeps one result and one pair of buffers for a periodic message; the host places the profile where its RT, if any, leaves room |
+| D22 | Communication frames: without time synchronization a frame every `D` us, numbers 0 to N-1; with time synchronization frame 0 starts with the time synchronization message a programmable delay after the tick (port `Bc_TimeTick` or a host command), frames 1 to N-1 every `D`, the last frame ends at the next tick (\[ECSS\] 8.3.1.1c, method 2 only). A missing tick lets the frames continue with the numbers counting on. The BC signals each frame start (`Bc_FrameSync`, `Bc_FrameNum`, interrupt) `txLatency` cycles before the sync of its synchronization message, and counts all times of a cycle in whole microseconds from the presentation of its first synchronization message | Fixed frame positions without a measurement of the tick period; the "fixed time" and the "application defined time" of \[ECSS\] 8.3.1.1i and 8.2.2.1f become a constant and a register |
+| D23 | Latch at the end of each frame: in a latch window before the start of a frame (for frame 0: at the tick) the BC copies the selected transmit buffer and the on-demand request of every descriptor of the frame's list into a word of the descriptor; the messages of the frame use these copies | \[ECSS\] 8.4.1b, c: data the host submits during a frame goes out at the earliest in the next frame, all its messages in the same frame, without software timing |
+| D24 | Slots and bounds: an untimed slot starts after the previous message and the gap, a timed slot at its start time to the clock cycle; slots with a false service request condition or without an on-demand request are skipped without moving later slots. A message starts only when its worst-case end lies before the latch window (frame guard), and never after a tick. Every wait of the BC has a bound named in its specification, and every timer ends its wait at or beyond its limit (`>=`) | \[ECSS\] 8.3.3, 6.2.1.2.3a; the frame and time synchronization messages start on time; an upset of a counter shortens a wait instead of extending it |
+| D25 | Profile check of the BC, before every message: ECSS (reset value), MIL or open. ECSS refuses what \[ECSS\] forbids a BC (not recommended and reserved mode codes, mode code 16 without the service request condition, RT to RT, subaddresses 0 and 8, broadcast other than the broadcast mode commands and the time message, time messages outside their window or with a word count that does not match the P-field); MIL refuses the reserved mode codes and the broadcast rules of \[MIL\] 30.6; open sends any command word and is selectable only with `AllowOpenProfile_g` = true, so that no register upset makes the profile open. A refused message is reported, not sent | The rules that \[ECSS\] and \[MIL\] give the BC are enforced in hardware instead of being a duty of the profile author; the open profile serves test equipment |
+| D26 | Timing and responses of the BC, at the core ports: gap and no-response time-out are registers in clock cycles (bounded to at least 4.0 and 14.0 us), measured from the reference crossing of the last word to the mid-sync crossing of the next one. The BC checks every response word (validity, sync, address, contiguity, word count), stores the status words, flags exception bits and busy, publishes received data only for a correct message, never repeats a message (\[ECSS\] 6.5) and transmits only on an idle line. A transmitter cut by the fail-safe timer is released by the host | \[MIL\] 4.3.3.7, 4.3.3.9, 4.4.2; \[ECSS\] 6.2.2a, 6.2.1.2.5a.7; I19, I20 |
 
 ### Interpretations of the standards
 
@@ -244,7 +254,7 @@ specifications repeat the interpretations that concern them.
 | ID | Item | Standards | Open1553 |
 | --- | --- | --- | --- |
 | I1 | RT to RT transfers | \[MIL\] 30.8 requires them in every RT; \[ECSS\] 6.2.2a.2 does not use them | The RT implements both directions of RT to RT transfers with the validation of \[MIL\] 30.9; the \[ECSS\] restriction applies to the bus profile of the BC |
-| I2 | Broadcast data messages | \[MIL\] 30.6 allows the BC only broadcast mode commands; \[ECSS\] 8.2.1.1d sends the time message (SA 29) in broadcast mode | The RT accepts broadcast receive messages where the broadcast table allows them and records the broadcast in the event log (30.6: broadcast and non-broadcast messages to the same subaddress are distinguishable). The BC (phase b) sends broadcast data messages only when they are configured, as the \[ECSS\] tailoring of 30.6 |
+| I2 | Broadcast data messages | \[MIL\] 30.6 allows the BC only broadcast mode commands; \[ECSS\] 8.2.1.1d sends the time message (SA 29) in broadcast mode | The RT accepts broadcast receive messages where the broadcast table allows them and records the broadcast in the event log (30.6: broadcast and non-broadcast messages to the same subaddress are distinguishable). The BC sends a broadcast data message only as the time message to SA 29 in its ECSS profile, the \[ECSS\] tailoring of 30.6 (I22) |
 | I3 | Bit numbering | \[ECSS\] 3.4.1: bit 0 is the most significant bit | Open1553 numbers the least significant bit as 0. Mapped fields: frame number of \[ECSS\] Table 8-2 (bits 8 to 15) = data word bits 7 to 0; RT health bit n of Table 8-8 = bit 15 - n; reset services bit 15 of Table 8-10 = bit 0 |
 | I4 | Reset remote terminal (mode code 8) | \[MIL\] 4.3.3.5.1.7.9 and 30.4.3: the RT sends its status word, then resets within 5 ms; while it is being reset it may give no response, a status word with the busy bit or a normal response. \[ECSS\] 6.2.1.2.2b: while the RT is being reset, it does not respond to any valid command | The RT sends its status word, resets its protocol state (status bits, transmitter shutdowns, terminal flag inhibit) and pulses `Rt_ResetReq`; it does not answer on either bus until the reset is complete. The host extends the silent period while the subsystem resets by keeping the RT disabled; the 5 ms limit for the subsystem is an application requirement |
 | I5 | Selected transmitter shutdown and its override (mode codes 20, 21) | \[MIL\] 4.3.3.5.1.7.15, .16: the data word identifies the bus, intended for more than two buses; \[ECSS\] 6.2.1.2.4: not recommended, the RT reacts as specified | Data word 0 selects bus A, 1 selects bus B; any other value and the bus of the command change nothing. The status word is always sent |
@@ -257,6 +267,16 @@ specifications repeat the interpretations that concern them.
 | I12 | Address 31 on the straps | \[MIL\] 30.3: unique addresses 0 to 30 | Invalid address (D17) |
 | I13 | Partial words of the time message | \[ECSS\] 8.2.1.2a, b: copy the received words, set missing words 3 and 4 to zero | SA 29T words 0 to 4 read the last valid time message; words beyond its word count read 0 (D12) |
 | I14 | Word ranges of SA 1 | \[ECSS\] 8.7.1c, d and 8.7.3d, e name words 2 to 15 and 16 to 32 in the text, Tables 8-7 and 8-9 show words 2 to 14 and 15 to 31 | The tables apply. The hardware uses only words 0 and 1 of SA 1T and word 0 of SA 1R; word 1 of SA 1R (reset services) is reported to the host as an event (phase a) and drives the data block transfer engine (phase d) |
+| I15 | Time synchronization message after the tick | \[ECSS\] 8.2.2.1f, g: within an application defined time of the TimeSynchronize.Submit, with a jitter not selected below 50 us | The BC presents it a programmable delay after the tick, exact to the clock cycle when the delay covers the longest message and the gap; otherwise after the message in progress and the gap, reported as late (D22, D24) |
+| I16 | Frame start signal | \[ECSS\] 8.3.1.1i, 8.3.2.1e: a fixed time from the signal to the sync of the frame synchronization message | `txLatency` clock cycles from `Bc_FrameSync` to the start of the sync (D22) |
+| I17 | Frame numbers without a tick | \[ECSS\] 8.3.1.1k: incremented until the next time synchronization message | Frames continue every `D` with the numbers N, N+1, ... modulo 256 and the message lists of frame index modulo N, until the next tick (D22) |
+| I18 | Time message | \[ECSS\] 8.2.1.1c: unused words not transmitted; 8.2.1.1e: before or during the second frame before the time synchronization message, at least 10 ms after the previous one | The words of the coarse time are always sent (their positions are fixed by Table 8-1), so the word count is 3 + ceil(f / 2), f the fine octets of the P-field; the window is the frames with index 0 to N-2 from 10 ms after the start of frame 0 (D25) |
+| I19 | Measuring point of the BC gap and time-out | \[MIL\] 4.3.3.7, 4.3.3.9: point A; \[ECSS\] 6.2.2a: time-out of 14 to 22 us, or 18 to 30 us with a repeater | Measured at the core ports, as I11: at point A the time-out is shorter by the transmitter and receiver delays of the transceiver and the gap longer; the [user guide](user_guide.md) states the values to program (D26) |
+| I20 | Fail-safe of a BC | \[MIL\] 4.4.1.3: the time-out is reset by a valid command on its bus | A BC receives no valid commands; in the BC role the host releases a cut transmitter (D26) |
+| I21 | Dynamic bus control at the BC | \[MIL\] 4.3.3.5.1.7.1: control passes to an RT that accepts; \[ECSS\] 6.2.1.2.1b, 6.2.1.2.4a: not recommended, not issued | Refused in the ECSS profile; in the MIL and open profiles the BC ends after a status word with the acceptance bit in response to mode code 0 (D25) |
+| I22 | Broadcast at the BC | \[MIL\] 30.6: only the broadcast mode commands of Table I; \[ECSS\] 8.2.1.1d: time message in broadcast | ECSS profile: the broadcast mode commands of Table I and the time message to SA 29; MIL profile: the broadcast mode commands only (D25) |
+| I23 | Set Data and Get Data timing | \[ECSS\] 8.4.1b, 8.5.1b: at the earliest after the start of the next frame; 8.4.1c, 8.5.1c: within one frame | The latch of D23 for the data the host submits; the acquisitions run in the frames the bus profile gives them; the frame guard keeps every transfer within its frame (D24) |
+| I24 | ReadStatus and ReadData primitives | \[ECSS\] 7.3.2a, 7.4.2a: OR of the status words and number of no-responses of all transfers of an identifier | Computed by the host software from the results of the descriptors of the identifier; the hardware keeps the status words and result codes per message (D21) |
 
 ### Clock domains and reset
 
@@ -269,6 +289,7 @@ specifications repeat the interpretations that concern them.
 | Reset input | Reset of the core | `olo_base_reset_gen` |
 | Receiver inputs | `Bus_RxP`, `Bus_RxN` of both buses | `olo_intf_sync` |
 | Address straps | `Rt_Addr`, `Rt_AddrParity` | `olo_intf_sync` |
+| BC tick input | `Bc_TimeTick` | `olo_intf_sync` |
 
 Every Open Logic entity in this table is instantiated with `SyncTmr_g` = true: each synchroniser is implemented
 three times with a majority voter after the last stage. The synchroniser registers carry `syn_radhardlevel` = none,
@@ -286,6 +307,7 @@ synchronous and high-active (Open Logic convention).
 | Event signals | Protocol engines and HI-4 | Record written (write index advances), interrupt causes | Valid (one-cycle events) |
 | Register bus | HI-1 and HI-2 | Address, write data, read data | `olo_axi_lite_slave` register interface |
 | Transceiver signals | CD-1 and the transceivers | `Bus_*` ports | Logic levels |
+| Role | BC and the core | BC active (D20); selects the protocol engine for the encoder, the memory port, the event log and the fail-safe release, and holds the RT disabled | Level, from the two role copies |
 
 ## 7 Building block specifications
 
@@ -351,9 +373,9 @@ The transceiver connects to the core with logic levels:
 
 | ID | Block | Responsibility | Open Logic | Clauses | Phase |
 | --- | --- | --- | --- | --- | --- |
-| BC-1 | Frame scheduler | Communication frames between time synchronization messages or per second, frame synchronization messages (mode code 17, broadcast) with the frame number, time synchronization messages (mode code 1, broadcast) from `Bc_TimeTick`, frame duration adjustment, accurate message start times relative to the frame start | none | \[ECSS\] 7.2 (BC side), 8.2.2.1, 8.3.1.1, 8.3.2.1, 8.3.3 | b |
+| BC-1 | Frame scheduler | Communication frames between time synchronization messages or per second, frame synchronization messages (mode code 17, broadcast) with the frame number, time synchronization messages (mode code 1, broadcast) from the tick, the last frame of a cycle ending at the tick, frame start signal, latch window (D23), accurate message start times relative to the frame start, frame guard limit | `olo_intf_sync` | \[ECSS\] 7.2 (BC side), 8.2.2.1, 8.3.1.1, 8.3.2.1, 8.3.3 | b |
 | BC-2 | Message processor | Execution of message lists from the buffer memory: all message formats, broadcast, mode commands, bus selection per message, intermessage gap, programmable no-response time-out, status word checks, results and data back to the memory, notification of busy, no automatic retries | none | \[MIL\] 4.3.3.6 (BC side), 4.3.3.7, 4.3.3.9 (BC), 4.4.2, 30.4.2.2; \[ECSS\] 6.2.1.2.1a, 6.2.1.2.3a, 6.2.1.2.4a, 6.2.1.2.5a.7, 6.2.2 (BC side), 6.5, 7.3, 7.4, 8.4, 8.5, 8.7.4c | b |
-| BC-3 | Time distribution | Time messages to SA 29 in CCSDS unsegmented time code with the P-field, broadcast or individual, scheduled relative to the time synchronization message | none | \[ECSS\] 7.1 (BC side), 8.2.1.1 | b |
+| BC-3 | Time distribution | Rules of the time message to SA 29 (CCSDS unsegmented time code with the P-field, broadcast or individual): its window relative to the time synchronization message and its word count from the P-field (I18), checked by the profile check of BC-2 (D25); the time itself is data of the host in the buffer of the descriptor | none | \[ECSS\] 7.1 (BC side), 8.2.1.1 | b |
 
 ### 7.5 Bus monitor (phase c)
 
@@ -386,7 +408,10 @@ The buffer memory holds 8192 words of 16 bits. Phase a uses these regions; the a
 | Illegal command tables | 256 | Per T/R bit and subaddress, 4 words: masks of the legal word counts for own and for broadcast commands (2 words each); the entries of subaddress 31 hold the mode code legality (I8) |
 | Subaddress buffers | 4096 | Two buffers of 32 words per T/R bit and subaddress |
 | Event log | 2048 | Ring of records (D10) |
-| Reserved | 1536 | BC message lists and BM records in later phases |
+| Reserved | 1536 | BC bus profile of a core that runs as RT (D21), BM records in phase c |
+
+In the BC role only the event log keeps its region: the BC uses the rest of the memory as its bus profile points to it
+(D21, `o1553_bc` architecture section 4).
 
 ## 8 Open Logic usage
 
@@ -396,7 +421,7 @@ The buffer memory holds 8192 words of 16 bits. Phase a uses these regions; the a
 | `olo_base_arb_prio` | HI-3 | Fixed-priority arbitration of the memory port |
 | `olo_ft_ecc_monitor` | HI-5 | Single and double error counters |
 | `olo_axi_lite_slave` | HI-1 | AXI4-Lite access to registers and memory |
-| `olo_intf_sync` | CD-1, RT-5 | Triplicated synchroniser of the receiver outputs and the address straps |
+| `olo_intf_sync` | CD-1, RT-5, BC-1 | Triplicated synchroniser of the receiver outputs, the address straps and the BC tick input |
 | `olo_base_reset_gen` | HI-6 | Triplicated reset synchroniser |
 | `olo_base_strobe_gen` | HI-6 | 1 us tick |
 
@@ -469,7 +494,7 @@ lists the requirements and test cases of every clause.
 | 4.3.3.5.1.5 | Data word count/mode code | RT-1 |  | a | Unit |
 | 4.3.3.5.1.6 | Parity | CD-2 | CD-3 | a | Unit |
 | 4.3.3.5.1.7 | Optional mode control | RT-3 | RT-1 | a | Unit |
-| 4.3.3.5.1.7.1 | Dynamic bus control | RT-3 (I7) |  | a | Unit |
+| 4.3.3.5.1.7.1 | Dynamic bus control | RT-3 (I7) | BC-2 (I21) | a | Unit |
 | 4.3.3.5.1.7.2 | Synchronize (without data word) | RT-3 | RT-6 | a | Unit |
 | 4.3.3.5.1.7.3 | Transmit status word | RT-3 | RT-2 | a | Unit |
 | 4.3.3.5.1.7.4 | Initiate self test | RT-3 (I6) | HI-4 | a | Unit |
@@ -520,8 +545,8 @@ lists the requirements and test cases of every clause.
 | 4.3.3.8 | Response time | RT-1 | CD-2, CD-3 | a | Core |
 | 4.3.3.9 | Minimum no-response time-out | RT-1 | BC-2 | a | Unit |
 | 4.4.1.1 | Word validation | CD-3 |  | a | Unit |
-| 4.4.1.2 | Transmission continuity | CD-3 | RT-1 | a | Unit |
-| 4.4.1.3 | Terminal fail-safe | CD-4 | CD-6 | a | Unit |
+| 4.4.1.2 | Transmission continuity | CD-3 | RT-1, BC-2 | a | Unit |
+| 4.4.1.3 | Terminal fail-safe | CD-4 | CD-6, BC-2 (I20) | a | Unit |
 | 4.4.2 | Bus controller operation | BC-2 | BC-1 | b | Core |
 | 4.4.3.1 | Operation | RT-1 |  | a | Unit |
 | 4.4.3.2 | Superseding valid commands | RT-1 |  | a | Unit |
@@ -538,7 +563,7 @@ lists the requirements and test cases of every clause.
 | 4.6.1 | Electrical isolation | Out of scope (transceiver and board) |  |  |  |
 | 4.6.2 | Single event failures | Out of scope (bus routing) |  |  |  |
 | 4.6.3 | Dual standby redundant data bus | CD-6 | RT-1 | a | Core |
-| 4.6.3.1 | Data bus activity | CD-6 |  | a | Unit |
+| 4.6.3.1 | Data bus activity | CD-6 | BC-2 | a | Unit |
 | 4.6.3.2 | Superseding valid commands | RT-1 | CD-6 | a | Core |
 | 30.1, 30.2 | Option selection, application | Not a requirement on a terminal (they select the options of 30.3 to 30.10) |  |  |  |
 | 30.3 | Unique address | RT-5 (I12) | RT-1 | a | Unit |
@@ -579,7 +604,7 @@ lists the requirements and test cases of every clause.
 | 6.2.1.2.5 | Terminal status word | RT-2 | BC-2 (a.7) | a | Unit |
 | 6.2.2a | Messages, BC response time-out, no RT to RT | RT-1 (I1) | BC-2 | a | Core |
 | 6.3a | Terminal operation | RT-1 | BC-2, BM-1 | a | Core |
-| 6.4a to d | Subaddress usage | RT-4 (I8) | RT-6 | a | Unit |
+| 6.4a to d | Subaddress usage | RT-4 (I8) | RT-6, BC-2 (d) | a | Unit |
 | 6.5a | No automatic retries | BC-2 |  | b | Unit |
 | 7.1.1a | TimeData primitive | RT-6 (deliver) | BC-3 (submit) | a | Core |
 | 7.1.2a | TimeSynchronize primitive | RT-6 (deliver) | BC-1 (submit) | a | Core |
