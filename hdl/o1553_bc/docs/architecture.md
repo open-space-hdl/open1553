@@ -242,12 +242,16 @@ host time base (D18) is used only for the time tags of the records.
 - A frame starts late when the latch walk is not complete at its nominal start or the line of the bus of the
   synchronization message is active: the scheduler then presents the frame start with the sequencer as soon as both
   allow, gives `Ev_BcLate` and keeps the nominal grid for the next frames. When the line is still active at the start
-  of the latch window of that frame, the frame is skipped: no synchronization message, no slots, `Ev_BcLate`.
+  of the latch window of that frame, the frame is skipped: no synchronization message, no slots, `Ev_BcLate`. The
+latch walk of the frame after it starts in that latch window as for any other frame.
 
 ### 5.3 Tick
 
 `olo_intf_sync` (`Width_g` = 1, `SyncStages_g`, `SyncTmr_g` = true) synchronises `Bc_TimeTick`; a register after it
 detects the rising edge (a '1' after at least two cycles of '0'). With `Cfg_BcTickSrc` = '1' `Cmd_BcTick` is the tick.
+`Bc_FrameSync` of frame 0 comes `Cfg_BcTsDelay` us and a constant number of cycles after the first clock edge at which
+the tick is '1': `SyncStages_g` + 5 cycles from `Bc_TimeTick`, 4 cycles from `Cmd_BcTick`, when the latch walk of frame
+0 and the message in progress are complete by then (otherwise the frame starts late).
 
 | Situation | Behaviour |
 | --- | --- |
@@ -293,7 +297,8 @@ End_s](img/o1553_bc_seq_fsm.drawio.svg)
 | `Check_s` | Line activity 2.0 us after the reference crossing of the last word (word count too high) | `End_s` |
 | `End_s` | Result, status table, publication and record jobs; the next slot is fetched meanwhile | `Idle_s` |
 
-A stop command ends the BC in `Idle_s`, or in `End_s` of the message in progress. A role error (section 9) leaves any
+A stop command ends the BC in `Idle_s`, after `End_s` of the message in progress, once the results job of the last
+message is idle. A role error (section 9) leaves any
 state for `Idle_s` in the same cycle with `Tx_Abort`. The `when others` branch leads to `Idle_s` (D15).
 
 ### 6.2 Words of a message
@@ -321,16 +326,24 @@ All timers count clock cycles and end their wait at or beyond the limit (BC-FT-0
 | Timer | Start | Limit | Action |
 | --- | --- | --- | --- |
 | Gap | Reference crossing of the last word of the previous message | `Cfg_BcGap` - 3`H` - `txLatency` cycles to the presentation | Earliest presentation |
-| Response | Reference crossing of the last word the BC sent (or of the last data word, for `Status2_s`) | `Cfg_BcTimeout` - 3`H` + `SyncStages_g` + `F` + 2: no line activity yet: no response; `Cfg_BcTimeout` + 36`H` + `rxLatency` + 2: no word event: no response | Result code 1 |
+| Response | Reference crossing of the last word the BC sent (or of the last data word, for `Status2_s`) | `Cfg_BcTimeout` + `SyncStages_g` + `F` + 2: no rising edge of the line activity since the state was entered and the line idle (no word started by the time-out): no response; `Cfg_BcTimeout` + 36`H` + `rxLatency` + 2: no word event: no response | Result code 1 |
 | Word | Event of the previous word of the response | 42`H` | Word count too low |
 | Check | Reference crossing of the last word | 4`H` (2.0 us) | Line active: word count too high |
 
 The reference crossing of a word the BC sent is `txLatency` + (40k + 39)`H` cycles after the acceptance of the first
 word of the transmission, k the position of the word in it; that of a received word is its event less `rxLatency`.
 A status word is in time when its mid-sync crossing, its reference crossing less 36`H`, is at most `Cfg_BcTimeout`
-after the reference crossing the response timer started from. After a no-response or an error the sequencer waits
-until the line of the bus has been idle, and the gap counts from the last reference crossing it saw; this wait is
-part of `Wait_s` of the next message and bounded by its frame guard.
+after the reference crossing the response timer started from. The early decision needs both conditions: a word whose
+end has already dropped the line activity before its event comes is not taken for a missing response. After a
+no-response or an error the sequencer waits until the line of the bus has been idle, and the gap counts from the last
+reference crossing it saw; this wait is part of `Wait_s` of the next message and bounded by its frame guard.
+
+Every command, also the first one of a frame, needs the line of its bus idle for at least `F` + 2`H` - ceil(0.8`H`) +
+2 cycles. The line activity falls `H` + ceil(0.8`H`) + `SyncStages_g` + 2 cycles after the reference crossing of the
+last word on the line (0.4 us of zero line after its end), and the word event comes at most `rxLatency` + 1 cycles
+after that reference crossing, so the idle time ends two cycles after the latest event of the word, and the event has
+restarted the gap. The gap therefore counts from that word, also when it ended a response the sequencer had already
+given up.
 
 ### 6.4 Slot decisions
 
@@ -402,10 +415,12 @@ At the start of the latch window (frame 0: at the tick) the block reads the fram
 slot by slot, word 0 of the slot and the control word of its descriptor, and writes the latch word (word 13): the
 selected transmit buffer and the request count, or bit 5 for a double error in the control word. It ends at the slot
 with the last flag or after 256 slots (`Ev_BcListEnd`); a double error in the frame table entry or in a slot ends it,
-and the fetch of that slot later finds the error again. The reads of consecutive slots overlap: a slot takes three
-requests (slot word, control word, latch word), at most six cycles with a wait cycle on each request, so that 256
-slots take at most 1540 + `MemLatency_g` cycles, less than 97 us at 16 MHz and 16 us at 100 MHz. The reset value of
-`Cfg_BcLatchTime` (200 us) covers a list of 256 slots at every clock frequency.
+and the fetch of that slot later finds the error again. The reads of consecutive slots overlap: up to eight slot
+words are read ahead, and two control words and latch words together are in progress at a time (a queue of two latch
+words), which hides `MemLatency_g` up to 8. A slot takes three requests (slot word, control word, latch word), at most
+six cycles with a wait cycle on each request, so that 256 slots take at most 1536 cycles plus the latency of the
+first reads (about 3 x (`MemLatency_g` + 3) cycles), less than 100 us at 16 MHz and 16 us at 100 MHz. The reset value
+of `Cfg_BcLatchTime` (200 us) covers a list of 256 slots at every clock frequency.
 
 ## 9. Role state (`o1553_bc`)
 
@@ -428,7 +443,7 @@ configuration inputs marked "start" in section 3.1 in the same cycle.
 | Last word event of a response to the word count check (4`H` after its reference crossing) | 4`H` - `rxLatency` = 3 cycles (`SyncStages_g` = 2) and 1 cycle (`SyncStages_g` = 4) |
 | Word count check to the earliest presentation of the next command (`Cfg_BcGap` = 8`H`) | `H` - `txLatency` = 6 cycles; the next slot is fetched during the message, so only the presentation is left |
 | Event of the status word to the decision of a next slot to the same RT with the service request condition | The status word of the message is used directly, no memory read |
-| Latch walk of 256 slots | 1540 cycles + `MemLatency_g` (section 8.2) |
+| Latch walk of 256 slots | 1536 cycles + about 3 x (`MemLatency_g` + 3) (section 8.2) |
 
 The worst case is the RT to BC message whose last data word ends the message: its event comes `rxLatency` after its
 reference crossing, the word count check 4`H` after it, and the next command at the gap. The sequencer fetches the
