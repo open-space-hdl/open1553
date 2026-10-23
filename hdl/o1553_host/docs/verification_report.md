@@ -2,11 +2,12 @@
 
 ## 1. Test results
 
-Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 557329a: `python run.py -p 2 --xunit-xml
-results.xml`, 159 tests of the repository, 159 passed, 0 skipped; the tests of `o1553_host_tb` below.
+Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 0380f24, whose sources and
+testbenches are those of release 0.1.0 (0358bc8): `python run.py -p 2 --xunit-xml results.xml`, 201 tests of the
+repository, 201 passed, 0 skipped; the tests of `o1553_host_tb` below.
 
-The QuestaSim regression, with code coverage and in the optimised run without it, runs for the release of the core;
-its results and the code coverage go to `docs/coverage.md` (section 6).
+The QuestaSim regression of release 0.1.0 (0358bc8) passes with code coverage and in the optimised run without it,
+201 of 201 tests each, 0 skipped; section 6 gives the code coverage.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
@@ -77,8 +78,8 @@ fault "clear wins over an event" fails TC-HI-10 (section 7).
 
 ## 6. Code coverage
 
-Statement, branch and state machine coverage is collected with QuestaSim for the release of the core and reported in
-`docs/coverage.md`, with a justification for every miss.
+Statement, branch and state machine coverage of release 0.1.0 is collected with QuestaSim and reported in
+[docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss.
 
 ## 7. Checks of the testbench
 
