@@ -353,6 +353,10 @@ begin
                 send(0, 1);
                 expectWords(0, 2, tbStatus(5), 8 us, "mode code 18");
                 check_value(sent(0, 1).Data, tbCmd(5, '1', 31, 16), ERROR, "last command word");
+                -- Mode code 18 does not change the last command word (MIL 4.3.3.5.1.7.13)
+                send(0, 1);
+                expectWords(0, 2, tbStatus(5), 8 us, "mode code 18 again");
+                check_value(sent(0, 1).Data, tbCmd(5, '1', 31, 16), ERROR, "last command word kept");
                 -- Mode code 19: BIT word
                 Tx_v(0) := cmdWord(5, '1', 31, 19);
                 send(0, 1);
