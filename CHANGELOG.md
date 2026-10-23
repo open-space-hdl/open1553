@@ -4,6 +4,13 @@ The notable changes of Open1553. The versions follow semantic versioning: 0.y.z 
 version for an incompatible change of ports, generics or the register map, a minor version for a feature and a patch
 version for a fix.
 
+## [Unreleased]
+
+### Changed
+
+- Verification: the test end compares the alert counters of every level itself and ends the simulation with a
+  failure, whatever the stop limits of the test.
+
 ## [0.1.0] - 2026-10-23
 
 First release: the remote terminal of a MIL-STD-1553B terminal per ECSS-E-ST-50-13C on a dual-redundant bus, with
