@@ -1,0 +1,156 @@
+# o1553_host: Verification Report
+
+## 1. Test results
+
+Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 0380f24, whose sources and
+testbenches are those of release 0.1.0 (0358bc8): `python run.py -p 2 --xunit-xml results.xml`, 201 tests of the
+repository, 201 passed, 0 skipped; the tests of `o1553_host_tb` below.
+
+The QuestaSim regression of release 0.1.0 (0358bc8) passes with code coverage and in the optimised run without it,
+201 of 201 tests each, 0 skipped; section 6 gives the code coverage.
+
+| Testbench | Tests | Passed |
+| --- | --- | --- |
+| `o1553_host_tb` | 38 (12 test cases in `c100`; 5 of them also in `c16`, `c400`, `l2`, `l7` and `p1`; `test_scrub_pacer` in `p1`) | 38 |
+
+## 2. Summary
+
+All test cases pass; every one of the 35 requirements of the specification is covered by a test case
+([compliance matrix](../../../docs/compliance.md)). In every test the requester model checks that each request of
+the protocol engine is accepted within one cycle and each read response comes `MemLatency` cycles after its
+acceptance with the data and the double error flag of the reference model. VSG reports no errors and no warnings. The
+host interface synthesises with `ghdl --synth` without latches in the configurations of section 5.
+
+Findings of the verification and their resolution:
+
+| Finding | Resolution |
+| --- | --- |
+| `olo_axi_lite_slave` answers a write before it presents it and cannot hold it, so the host access of the architecture ("a further access waits behind a waiting write") could not hold writes. A queue of writes made the guarantee depend on the request density of the protocol engine: with 4 entries, a run of 16 consecutive protocol requests lost a host write (TC-HI-07) | The host access holds one access and takes the memory in the cycle after it arrives (HI-MEM-02): every host write reaches the memory whatever the protocol traffic (HI-HP-04), and a request of the protocol engine waits at most one cycle, the `MemWait` of `o1553_rt` |
+| A pulse output held beyond one cycle passed TC-HI-05, whose checks came before the held pulse showed (section 7) | The pulse widths are checked 5 cycles after the write |
+| No test checked that window accesses leave the registers unchanged and register accesses leave the memory unchanged | TC-HI-06 compares the registers and the command pulses after the window accesses, TC-HI-02 compares every memory word after the register accesses |
+
+Defects of the testbench found while bringing it up, all corrected before the runs of this report: pulse outputs
+counted before the first reset edge, an event of TC-HI-10 one cycle late, a pulse count read one cycle early, an
+integer overflow at 400 MHz, logs of the VVC commands at fractions of a nanosecond (a UVVM warning at 16 MHz), and a
+first traffic model of the RT far denser than the RT (one free cycle between runs of 10 requests).
+
+## 3. Measured timing
+
+Measured at the ports in the test cases, in clock cycles:
+
+| Quantity | Requirement | Measured |
+| --- | --- | --- |
+| Host read: read address handshake to read data handshake | within 64 cycles (HI-HP-04) | `MemLatency` + 3 cycles in every configuration: 5 (`l2`), 6 (`c100`), 6 (`c16`), 6 (`c400`), 6 (`p1`), 10 (`l7`); the same with a protocol request in every cycle (TC-HI-07) |
+| Wait of a protocol request for the memory | at most one cycle (HI-MEM-02) | 7127 of 35414 protocol requests of TC-HI-07 in the 6 configurations waited one cycle, none longer (longest wait 1 cycle) |
+| Read response to the protocol engine | `MemLatency` cycles after the acceptance (HI-MEM-03) | every response in that cycle (requester model, all configurations) |
+| Host read of a word with a double error: SLVERR | `ReadTimeoutClks_g` = 128, checked within 128 to 136 cycles (HI-HP-05) | 129 cycles after the read address handshake |
+| Initialisation without other traffic | 8192 writes (HI-MEM-04) | 8192 cycles from the release of `Rst` to `Mem_InitDone` |
+| Microsecond tick | every `ClkFreq_g` / 1 MHz cycles (HI-TB-02) | exactly 16, 100 and 400 cycles (TC-HI-11, 5 ticks each) |
+| Scrub pass period, `ScrubPeriod_g` = 1 ms | 1 ms (HI-MEM-01) | 996 to 1007 us, polled every 10 us (TC-HI-13) |
+
+## 4. Functional coverage
+
+Every bin of the coverpoints of the verification plan (section 5) is reached and checked, except the bin "set in the
+cycle of the clear" of three interrupt flags (justified below the table):
+
+| Coverpoint | Reached by |
+| --- | --- |
+| `ACCESS` | Register read and write, address without a register (TC-HI-02); window read, window write, partial window write (TC-HI-06) |
+| `CONFLICT` | Protocol request while a host read waits (TC-HI-07); protocol request during the initialisation, host read during the initialisation, all three (TC-HI-01); each checked by the testbench |
+| `ECC` | Single and double errors of the protocol reads and of the host reads, in data and in parity bits; single and double errors found by the scrubber (TC-HI-08) |
+| `FLAG` | Every flag set and cleared (TC-HI-08, TC-HI-09, TC-HI-10, TC-HI-13); set in the cycle of the clear for `RECORD`, `LOG_OVF`, `TIME_SYNC`, `FRAME_SYNC`, `RESET_REQ`, `SELF_TEST` and `BIT` (TC-HI-10) |
+| `LATENCY` | `MemLatency` 2 (`l2`), 3 (`c100`, `c16`, `c400`, `p1`), 7 (`l7`) |
+| `WAIT` | Protocol requests accepted at once and after one wait cycle (TC-HI-07) |
+
+The bin "set in the cycle of the clear" of `ECC_SEC`, `ECC_DED` and `SCRUB_OVR` is not aligned with a write by the
+testbench: their events come from the EDAC monitor and the scrubber, not from a port. All ten flags are updated by one
+expression of the register file (clear, then set, for the whole vector), which the seven flags above check, and the
+fault "clear wins over an event" fails TC-HI-10 (section 7).
+
+## 5. Generic ranges
+
+| Generic | Declared range | Simulated | Synthesised |
+| --- | --- | --- | --- |
+| `ClkFreq_g` | 16 MHz to 400 MHz, integer multiples of 2 MHz | 16, 100, 400 MHz | 16, 100, 400 MHz; 125 MHz stops with the message of CD-CF-01 |
+| `RamRdLatency_g` | 1 to 4 | 1, 4 | 1, 4 |
+| `EccPipeline_g` | 0 to 2 | 0, 1, 2 | 0, 1, 2 |
+| `ScrubPeriod_g` | 0.0 or at least 1 ms | 0.0, 1 ms | 0.0, 1 ms; 999 us stops with the message of HI-CF-03 |
+
+## 6. Code coverage
+
+Statement, branch and state machine coverage of release 0.1.0 is collected with QuestaSim and reported in
+[docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss.
+
+## 7. Checks of the testbench
+
+Each of the following faults, inserted one at a time into the RTL of the host interface (the file restored after the
+run), fails the test cases listed; the RTL of the repository passes all of them. The table lists the failing test
+cases among those run for the fault; test cases without a configuration ran in `c100`.
+
+In the first round 59 of 60 faults failed a test case; the held `Cfg_BitClr` passed (section 2). After the extension
+of TC-HI-05 it fails, and so do the held `Cfg_AddrCheck` and `Cfg_HealthSet` added then: 62 of 62.
+
+| Block | Fault | Failing test case |
+| --- | --- | --- |
+| Buffer memory | Protocol engine first again: no forced cycle of the host access | TC-HI-07 |
+| Buffer memory | Initialisation above the protocol engine | TC-HI-01 |
+| Buffer memory | Host write data bit 0 stuck at 0 | TC-HI-06 |
+| Buffer memory | Host read from the address of the last write | TC-HI-06 |
+| Buffer memory | Protocol write data bit 15 stuck at 0 | TC-HI-07 |
+| Buffer memory | Initialisation without the default tables | TC-HI-01 |
+| Buffer memory | Initialisation ends after half of the memory | TC-HI-01, TC-HI-12 |
+| Buffer memory | Initialisation does not write the last word | TC-HI-01 |
+| Buffer memory | Write of the host taken only when no read arrives | TC-HI-07 |
+| Buffer memory | Response to the protocol engine one cycle early | TC-HI-07 |
+| Buffer memory | Host read with a double error acknowledged | TC-HI-08 |
+| Buffer memory | Double error not flagged to the protocol engine | TC-HI-08 |
+| Buffer memory | Single errors of the protocol reads not counted | TC-HI-08 |
+| Buffer memory | Double errors of the host reads counted as protocol reads | TC-HI-08 |
+| Buffer memory | Double errors of the scrubber not counted | TC-HI-08 |
+| Buffer memory | Mem_Req_Ready without the grant | TC-HI-07 |
+| Buffer memory | Corrected data not used (single error in a data bit) | TC-HI-08 |
+| Host port, time base | Window writes also write the registers | TC-HI-06 |
+| Host port, time base | Window reads also answered by the registers | TC-HI-06 |
+| Host port, time base | Register writes also write the memory | TC-HI-02 |
+| Host port, time base | Memory write with byte 1 disabled | TC-HI-06 |
+| Host port, time base | Bits 31 to 16 of a window read not 0 | TC-HI-06 |
+| Host port, time base | Time tag advances by 2 | TC-HI-11 |
+| Host port, time base | Time tag not reset | TC-HI-11, TC-HI-12 |
+| Host port, time base | Tick at 1.01 MHz | TC-HI-11 |
+| Package | Read time-out 100 cycles | TC-HI-08 |
+| Package | Mode code 8 own T/R = 1 illegal | TC-HI-01 |
+| Package | Broadcast transmit commands legal in the tables | TC-HI-01 |
+| Package | Subaddress 8 legal | TC-HI-01 |
+| Package | Mode codes 17, 20, 21 own only, not broadcast | TC-HI-01 |
+| Package | Response time reset 5.0 us | TC-HI-01 |
+| Register file | CONTROL reset with RT_EN = 0 | TC-HI-01 |
+| Register file | Byte enables ignored | TC-HI-02 |
+| Register file | CONTROL bits 7 and 6 writable | TC-HI-02 |
+| Register file | Cfg_BitClr held after the write | TC-HI-05 |
+| Register file | HEALTH set from all written bits, byte enables ignored | TC-HI-05 |
+| Register file | ADDR_CHECK from the bit of ECC_CLR | TC-HI-05 |
+| Register file | ECC_CLR without effect | TC-HI-08 |
+| Register file | Clear wins over an event in the same cycle | TC-HI-10 |
+| Register file | W1C clears every flag | TC-HI-10 |
+| Register file | LOG_OVF one record early | TC-HI-09 |
+| Register file | RECORD without Log_Irq | TC-HI-09 |
+| Register file | BIT on a level instead of a rising bit | TC-HI-10 |
+| Register file | BIT also for bits 15 to 8 | TC-HI-10 |
+| Register file | Irq without the enables | TC-HI-10 |
+| Register file | SYNC_DATA taken without a frame synchronisation | TC-HI-10 |
+| Register file | SCRUB_PASSES does not count | TC-HI-08 |
+| Register file | SCRUB_OVR never set | TC-HI-13 (p1) |
+| Register file | Counters not cleared by their read | TC-HI-08 |
+| Register file | ECC_HOST reads the protocol channel | TC-HI-08 |
+| Register file | PARITY_ERR shows the address 31 error | TC-HI-04 |
+| Register file | TX_IN_USE.PENDING shows the buffer | TC-HI-04 |
+| Register file | Addresses without a register read CONTROL | TC-HI-02 |
+| Register file | Address bits 14 and 13 not decoded | TC-HI-02 |
+| Register file | Cfg_BusEn from bits 1 and 0 | TC-HI-03 |
+| Register file | Cfg_MonEn from SCRUB_EN | TC-HI-03 |
+| Register file | Scrubber always enabled | TC-HI-08 |
+| Register file | Ecc_DedEvent on single errors | TC-HI-08 |
+| Register file | TIME_TAG reads 0 | TC-HI-11 |
+| Register file | RESP_TIME reset ignores the clock frequency | TC-HI-01 (c16) |
+| Register file | Cfg_AddrCheck held after the write | TC-HI-05 |
+| Register file | Cfg_HealthSet held after the write | TC-HI-05 |

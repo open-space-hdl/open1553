@@ -30,6 +30,8 @@ jobs:
           backend: mcode
       - name: Run regression
         run: python run.py -p 4 --xunit-xml results.xml
+      - name: Synthesis check of the generics
+        run: python lint/synth_check.py -j 4
       - name: Publish test results
         if: always()
         uses: actions/upload-artifact@v7
@@ -54,6 +56,10 @@ jobs:
           python -m pip install --no-build-isolation -r requirements.txt
       - name: VHDL lint (VSG)
         run: python lint/lint.py
+      - name: Traceability to the standards
+        run: python tools/compliance.py --check
+      - name: Register map up to date
+        run: python tools/regmap.py --check
       - name: Compile order up to date
         run: |
           python run.py --compile-order

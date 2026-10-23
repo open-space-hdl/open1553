@@ -5,19 +5,21 @@ is written and its regression is green.
 
 ## Technology readiness
 
-The core is in development and has no technology readiness level yet. The
-[TRL page](https://openspacehdl.org/trl/) explains what the levels mean for an IP core.
+The core is at **TRL 3** for phase a, the remote terminal: fully verified by simulation. Every module passes every test
+in GHDL and in QuestaSim, with and without code coverage; code coverage is closed or justified
+([coverage](coverage.md)), and the traceability matrix is complete. The core is not tested on hardware and has no
+flight heritage. The [TRL page](https://openspacehdl.org/trl/) explains what the levels mean for an IP core.
 
 | Next level | What is needed | State |
 | --- | --- | --- |
-| TRL 3 | Every module of phase a implemented and fully verified by simulation (GHDL and QuestaSim, code coverage closed), traceability matrix complete | Open |
+| TRL 3 of phases b to d | The bus controller, the bus monitor and the data block transfer engines implemented and fully verified by simulation (GHDL and QuestaSim, code coverage closed), traceability matrix complete | Open |
 | TRL 4 | Synthesis and timing closure on a target FPGA; hardware test with transceivers on a dual-redundant bus; hardware test plan and test report | Open |
 
 ## Development phases
 
 | Phase | Content | State |
 | --- | --- | --- |
-| a | Remote terminal: Manchester II codec, dual-redundant bus, RT protocol with mode codes and response timing, ECSS-E-ST-50-13C RT services, host interface with buffer memory, core top level | Architecture in work |
+| a | Remote terminal: Manchester II codec, dual-redundant bus, RT protocol with mode codes and response timing, ECSS-E-ST-50-13C RT services, host interface with buffer memory, core top level | Done (release 0.1.0): verified with GHDL and QuestaSim, code coverage closed or justified |
 | b | Bus controller: communication frames, time distribution, message lists | Open |
 | c | Bus monitor | Open |
 | d | Data block transfer engines (ECSS-E-ST-50-13C clause 8.6) for RT and BC | Open |

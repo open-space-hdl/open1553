@@ -1,5 +1,7 @@
 # Open1553
 
+[![TRL 3](docs/img/trl-3.svg)](https://openspacehdl.org/trl/)
+
 Open1553 is an open MIL-STD-1553B terminal for spacecraft data buses that follows ECSS-E-ST-50-13C and is based on
 the Open Logic VHDL Library. It covers the remote terminal (RT), the bus controller (BC) and the bus monitor (BM) on a
 dual-redundant bus, with the Manchester II codec, the mode codes, the response timing and the ECSS-E-ST-50-13C
@@ -9,15 +11,33 @@ with scrubbing).
 
 ## Status
 
-**In development.** The architecture is being defined; no module is implemented yet. The
-[roadmap](docs/roadmap.md) lists the development phases and the state of every module.
+**Technology readiness level: TRL 3** (fully verified by simulation) for the remote terminal (phase a): the bus
+interface `o1553_codec`, the remote terminal `o1553_rt`, the host interface `o1553_host` and the core top level
+`o1553_core`, each with its specification, architecture, verification plan and verification report. The 201 tests of
+the four testbenches pass in GHDL and in QuestaSim, with and without code coverage. They run the RT protocol on both
+buses against bus models written from the standards: the mode codes, the response and time-out timing, RT to RT
+transfers, commands that supersede a message on the other bus, invalid words and gaps on the bus, shut-down
+transmitters, the programming sequences of the user guide on the host port, and single and double bit errors injected
+into the buffer memory. Code coverage is closed or every remaining miss is justified ([coverage](docs/coverage.md)).
+The [compliance matrix](docs/compliance.md) assigns every clause of both standards to a building block of the
+architecture or marks it out of scope, and traces every clause in the scope of the remote terminal to its requirements
+and test cases. The core has not been tested on hardware and has no flight heritage; see [what the levels
+mean](https://openspacehdl.org/trl/) and the steps to the next level in the
+[roadmap](docs/roadmap.md#technology-readiness). The [user guide](docs/user_guide.md) describes the integration, the
+programming sequences of the host and the conformance. The bus controller and the bus monitor follow in phases b and
+c.
 
 ## Documentation
 
 | Document | Content |
 | --- | --- |
+| [docs/user_guide.md](docs/user_guide.md) | Integration, programming sequences, protection scope, performance, conformance |
+| [docs/architecture.md](docs/architecture.md) | Architecture: building blocks, decisions, interpretations of the standards, traceability matrix |
+| [docs/compliance.md](docs/compliance.md) | Compliance matrix with MIL-STD-1553B and ECSS-E-ST-50-13C (generated) |
+| [docs/coverage.md](docs/coverage.md) | Code coverage: method, result, closed gaps and the justification of every remaining miss |
 | [docs/roadmap.md](docs/roadmap.md) | Development phases and module status |
 | [docs/conventions.md](docs/conventions.md) | Coding, verification and repository conventions |
+| [CHANGELOG.md](CHANGELOG.md) | Changes of every release |
 
 ## Repository structure
 
@@ -26,6 +46,7 @@ open1553/
 |-- docs/             Top-level documentation
 |-- hdl/<module>/     One folder per module: src/, tb/, docs/
 |-- tb/               Verification components shared by the testbenches
+|-- sw/               C header of the register map (generated)
 |-- lint/             VSG configuration (Open Logic rules)
 |-- tools/            Tools of the repository
 |   `-- docs/         Documentation website (MkDocs)

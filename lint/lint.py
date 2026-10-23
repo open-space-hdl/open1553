@@ -34,7 +34,8 @@ def find_vsg():
 
 
 def vhdl_files():
-    files = sorted((ROOT / "hdl").rglob("*.vhd")) + sorted((ROOT / "tb").rglob("*.vhd"))
+    files = (sorted((ROOT / "hdl").rglob("*.vhd")) + sorted((ROOT / "tb").rglob("*.vhd")) +
+             sorted((ROOT / "lint").glob("*.vhd")))
     return [str(f.relative_to(ROOT)) for f in files]
 
 
