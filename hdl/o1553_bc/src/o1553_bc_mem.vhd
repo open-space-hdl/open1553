@@ -665,6 +665,11 @@ begin
         -- Inactive: all jobs end and issue nothing (Free_v is false); reads in flight are dropped when they return; a
         -- request not yet taken is withdrawn, the arbiter of the memory grants per cycle (BC-RO-02)
         if Active = '0' then
+            -- A read not yet taken by the memory is withdrawn and never returns: it leaves the count of the reads in
+            -- flight (it is the newest tag; nothing is issued while inactive)
+            if r.ReqValid = '1' and r.ReqWrite = '0' then
+                v.TagCnt := v.TagCnt - 1;
+            end if;
 
             for i in 0 to Tags_c - 1 loop
                 v.Tags(i) := TagStale;

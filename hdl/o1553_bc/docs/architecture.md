@@ -413,7 +413,8 @@ Read responses come back in the order of the reads; a queue of tags (up to 15 re
 destination. When the BC becomes inactive (BC-RO-02) every tag of the queue becomes stale and the count of reads in
 flight stays: their responses still return to the port of the BC and are dropped, with no memory write, record,
 event or word following, also when the BC starts again before they have returned, since the stale tags stay ahead of
-the tags of the new reads.
+the tags of the new reads. A tag is counted when its read is presented; a read that the memory has not taken when the
+BC becomes inactive is withdrawn and never returns, so its tag leaves the count.
 
 ### 8.2 Latch walk
 
