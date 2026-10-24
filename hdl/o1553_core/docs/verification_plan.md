@@ -12,8 +12,11 @@ the AXI4-Lite port, with the operational sequences of the user guide. The far en
   with the message helpers of `tb/o1553_tb_msg_pkg.vhd`. It sends the commands and data words with the faults and
   timing deviations of the codec and RT plans, plays the second terminal of RT to RT transfers, decodes every word the
   core sends and logs it with its timing.
-- The RT address straps and the error injection ports are driven by the test sequence; the indications and `Irq` are
-  logged with their clock cycle.
+- The remote terminals in the BC role: the RT model of the repository (`tb/o1553_tb_rt.vhd`, verified by its own
+  testbench) on both buses, at RT addresses other than that of the core, with its faults (no response, late responses,
+  word errors, busy).
+- The RT address straps, the error injection ports, `Bc_TimeTick` and `ErrInj_RoleFlip` are driven by the test
+  sequence; the indications, `Bc_FrameSync`, `Bc_FrameNum` and `Irq` are logged with their clock cycle.
 
 The tests cross every seam between the modules (section 5); the behaviour of each module itself is verified by its own
 testbench, and the core tests repeat it only where the assembled core adds something: the timing at the ports, the
@@ -28,7 +31,8 @@ verification report (`o1553_rt_tb` with a memory model without wait cycles); the
 
 | Testbench | Harness | DUT and environment |
 | --- | --- | --- |
-| `o1553_core_tb` | `o1553_core_th` | `o1553_core`; AXI4-Lite VVC on the host port; bus model on both buses; drivers of the straps and of the error injection; logs of the indications and `Irq`; monitor of the host reads |
+| `o1553_core_tb` | `o1553_core_th` | `o1553_core`; AXI4-Lite VVC on the host port; bus model and RT model on both buses; drivers of the straps, the error injection, the tick and the role injection; logs of the indications, the frame start outputs and `Irq`; monitor of the host reads |
+| `o1553_core_role_tb` | none (the entity alone) | `o1553_core_role` at its ports: drivers of both engines' transmit streams, aborts, fail-safe releases and record events, of the codec's transmit handshake and `Tx_Busy`, of the role and of `CONTROL.RT_EN`; logs of every output per cycle (section 9) |
 
 | VUnit configuration | `ClkFreq_g`, `SyncStages_g`, `RamRdLatency_g`, `EccPipeline_g` | Purpose |
 | --- | --- | --- |
@@ -38,9 +42,15 @@ verification report (`o1553_rt_tb` with a memory model without wait cycles); the
 | `s4` | 16 MHz, 4, 1, 1 | Longest synchroniser |
 | `l2` | 100 MHz, 2, 1, 0 | Shortest memory latency (2) |
 | `l7` | 16 MHz, 2, 4, 2 | Longest memory latency (7) at the lowest clock: `rtRespMin` 72 cycles |
+| `c100_bc`, `c16_bc`, `c400_bc`, `l7_bc` | as `c100`, `c16`, `c400`, `l7`, `IncludeBc_g` true | The BC role |
+| `c100_open` | as `c100`, `IncludeBc_g` and `AllowOpenProfile_g` true | The open profile at the core |
 
-`ScrubPeriod_g` is 0.0 in every configuration (the pacer is verified in `o1553_host_tb`). The tests marked "all" run in
-every configuration, the others in `c100`. Every test runs under a VUnit watchdog, and every wait has a time-out.
+`ScrubPeriod_g` is 0.0 in every configuration (the pacer is verified in `o1553_host_tb`). `IncludeBc_g` and
+`AllowOpenProfile_g` are false in the configurations without a suffix. The tests of the RT role marked "all" run in
+every configuration without a suffix, the others in `c100`; TC-CORE-01 to TC-CORE-13 also run in `c100_bc`, so that
+the included BC is shown not to change the RT. The tests of the BC role marked "all" run in `c100_bc`, `c16_bc`,
+`c400_bc` and `l7_bc`, the others in `c100_bc`; TC-CORE-19 runs in `c100`, TC-CORE-15 also in `c100_open`. Every test
+runs under a VUnit watchdog, and every wait has a time-out.
 
 ## 3. Test cases
 
@@ -60,6 +70,12 @@ every configuration, the others in `c100`. Every test runs under a VUnit watchdo
 | `test_dual_bus` (TC-CORE-12) | A command on the other bus during a received message and during a transmission (superseding; the transmission aborted); shutdown and override mode codes: `BUS_STATUS` and no response on the shut-down bus; `BUS_EN` | CORE-RT-01, CORE-RT-03, CORE-RT-04 |
 | `test_reset_mode` (TC-CORE-13) | Mode code 8: `Rt_ResetReq`, protocol state reset, buffer memory unchanged; `Rst`: buffer memory initialised again, registers at their reset values | CORE-ST-01, CORE-RT-05 |
 | `lint/synth_check.py` (TC-CORE-14) | Elaboration and synthesis of `o1553_core` at 16, 100 and 400 MHz, `SyncStages_g` 2 and 4, `RamRdLatency_g` 1 and 4, `EccPipeline_g` 0 and 2 (`MemLatency` 2 and 7), scrub period 0.0 and 1 ms, without latches; a clock frequency and a scrub period outside the rules stop with their messages | CORE-CF-01, CORE-CF-02, CORE-ST-02 |
+| `lint/synth_check.py` (TC-CORE-21, phase b) | Elaboration and synthesis of `o1553_core` with `IncludeBc_g` = true at 16, 100 and 400 MHz, `SyncStages_g` 2 and 4, `MemLatency` 2 and 7, and with `AllowOpenProfile_g` = true, without latches | CORE-CF-03, CORE-ST-04 |
+| `test_bc_frames` (TC-CORE-15, phase b) | BC role: the host writes a bus profile of three frames through the memory window (BC to RT, RT to BC, RT to RT, mode commands with and without data word, broadcast, on bus A, bus B and the bus of `BC_RT_BUS`) and the BC registers, clears `RT_EN` and starts the BC. At the transceiver ports: the frames every `D`, the frame synchronization messages, the gap and the time-out of `BC_GAP` and `BC_TIMEOUT` (TC-BC-11 windows), `Bc_FrameSync` `txLatency` cycles before the sync with `Bc_FrameNum`; time synchronization from `Bc_TimeTick` at the port and from `BC_COMMAND.TICK`; the RT models receive and send the data of the profile. Through the host port: results, received data, status table and event records; `BC_STATUS`, `BC_FRAME_COUNT`; every BC flag of `IRQ_FLAGS` from its event and `Irq`; every BC configuration field once changed and seen on the bus. In `c100_open` the open profile sends a format the ECSS profile refuses (all) | CORE-BC-01, CORE-BC-02, CORE-IF-03, CORE-ST-04 |
+| `test_bc_start` (TC-CORE-16, phase b) | Start with `RT_EN` = '1': refused, `BC_START_REFUSED`, the RT answers on; start while the RT has a message in progress: refused, then accepted after it; start in the first cycle after a message of the RT that publishes and writes a record: its published buffer, message count and record correct through the host port, and the first frame of the BC correct. In the BC role a command of the bus model to the RT address of the core gets no status word, also after `RT_EN` = '1' is written. The RT gives no fail-safe release in the BC role, because it is disabled: a fail-safe cut needs a transmission over 700 us, which neither engine produces, so the release path itself is verified in TC-CORE-20 (section 9). Stop: the RT silent until `RT_EN` = '1', then it answers, and the record of the RT follows those of the BC in the event log | CORE-RL-01, CORE-RL-02, CORE-RL-04, CORE-RL-05 |
+| `test_bc_role_error` (TC-CORE-17, phase b) | `ErrInj_RoleFlip` at the core port during a BC to RT message of 32 data words: the transmission at `Bus_TxP`/`Bus_TxN` ends within 20 us + `txLatency` + 2 cycles of the error, no further word on either bus for 2 ms, `BC_STATUS.ACTIVE` = '0', `BC_ROLE_ERR` and `Irq`. During the latch walk of a list of 256 slots and during a slot fetch (reads in flight): no write of the BC after the error (the result words, the status table and `LOG_WR_IDX` compared through the host port before and after), no further BC event. Afterwards `RT_EN` = '1': the RT answers and publishes as in TC-CORE-02 (all) | CORE-RL-03, CORE-RL-04 |
+| `test_bc_memory_errors` (TC-CORE-18, phase b) | BC role: a double error through `ErrInj_BitFlip` in a frame table entry, a slot, a descriptor word and a transmit data word, one at a time: the containment of BC-FT-01 and BC-FT-02 at the ports (frame without messages, not sent with code 9, the transmission ending before the word), `ECC_PROTOCOL` double error count, `ECC_DED` | CORE-BC-03 |
+| `test_no_bc` (TC-CORE-19, phase b) | `IncludeBc_g` = false: every BC register written, `BC_COMMAND.START`: no word of a BC on the bus, the RT answers on; `BC_STATUS` reads 0, no BC flag; `Bc_FrameSync` and `Bc_FrameNum` '0' while `Bc_TimeTick` and `ErrInj_RoleFlip` toggle; `CORE_STATUS.BC_INCLUDED` = '0' | CORE-RL-06 |
 
 ## 4. Negative tests
 
@@ -70,6 +86,11 @@ every configuration, the others in `c100`. Every test runs under a VUnit watchdo
 | A double error of each memory region reaching the bus or the host as valid data | TC-CORE-10 |
 | An invalid address answered | TC-CORE-07 |
 | A disabled bus or RT answering | TC-CORE-05 |
+| The RT answering in the BC role | TC-CORE-16 |
+| A transmission of the BC continuing after a role error, or a write or event of the BC after it | TC-CORE-17 |
+| A start of the BC while the RT is enabled or has a message in progress | TC-CORE-16 |
+| The record events of both engines in one cycle | TC-CORE-20 (the assertion of `o1553_core_role` provoked, section 9); every core simulation runs with the assertion |
+| A path of the role from the wrong engine | TC-CORE-20 (section 9) |
 
 ## 5. Seams crossed
 
@@ -85,6 +106,12 @@ every configuration, the others in `c100`. Every test runs under a VUnit watchdo
 | Reset distribution | TC-CORE-01, TC-CORE-13 |
 | Error injection to the buffer memory | TC-CORE-10 |
 | Host port: registers and memory window together with the bus traffic | TC-CORE-04, TC-CORE-08, TC-CORE-09 |
+| `o1553_codec` to `o1553_bc`: word events, line activity, transmitter state | TC-CORE-15, TC-CORE-18 |
+| `o1553_bc` to `o1553_codec` through `o1553_core_role`: transmit stream, its result, abort, fail-safe release | TC-CORE-15, TC-CORE-17, TC-CORE-18; the paths of the role cycle by cycle in TC-CORE-20 |
+| `o1553_bc` to `o1553_host`: memory port, record events, state, events | TC-CORE-15, TC-CORE-16, TC-CORE-17, TC-CORE-18; `MemLatency` 3 and 7 |
+| `o1553_host` to `o1553_bc`: configuration, commands | TC-CORE-15, TC-CORE-16 |
+| `o1553_rt` to `o1553_bc`: message in progress; `o1553_core_role` to `o1553_rt`: RT enable | TC-CORE-16 |
+| Ports of the BC: tick, frame start, role injection | TC-CORE-15, TC-CORE-17, TC-CORE-19 |
 
 ## 6. Functional coverage
 
@@ -94,6 +121,8 @@ every configuration, the others in `c100`. Every test runs under a VUnit watchdo
 | `HOST_RACE` | CORE-BO-01, CORE-BO-02 | receive read repeated after a publication; transmit switch waited for `TX_IN_USE`, with `PENDING` and with `BUF` | 100 % |
 | `DED_REGION` | CORE-FT-01 | receive control word, transmit control word, table entry, receive status word, message count, transmit data word, event record word, receive data word | 100 % |
 | `RESPONSE_TIME` | CORE-RT-02 | below the minimum, `rtRespMin`, 6.0 us, 12.0 us, above the maximum | 100 % |
+| `ROLE` | CORE-RL-01 to CORE-RL-04 | start refused by `RT_EN` and by a message of the RT; start right after a message of the RT; role error while waiting for the first frame, while transmitting, with reads in flight; stop; command to the own RT address in the BC role | 100 % |
+| `BC_FORMAT` | CORE-BC-01 | BC to RT, RT to BC, RT to RT, mode without and with data word, broadcast, each on bus A and bus B | 100 % |
 
 ## 7. Generic coverage
 
@@ -104,8 +133,46 @@ every configuration, the others in `c100`. Every test runs under a VUnit watchdo
 | `RamRdLatency_g` | 1 to 4 | 1, 4 | 1, 4 |
 | `EccPipeline_g` | 0 to 2 | 0, 1, 2 | 0, 1, 2 |
 | `ScrubPeriod_g` | 0.0 or at least 1 ms | 0.0 | 0.0, 1 ms (simulated in `o1553_host_tb`) |
+| `IncludeBc_g` | false, true | false, true | false, true |
+| `AllowOpenProfile_g` | false, true | false, true (`c100_open`) | false, true |
 
 ## 8. Traceability
 
-Every requirement of the specification is covered by the test cases of section 3; `python tools/compliance.py` lists
-the test cases per requirement and per clause in [the compliance matrix](../../../docs/compliance.md).
+Every requirement of the specification is covered by the test cases of sections 3 and 9; `python tools/compliance.py`
+lists the test cases per requirement and per clause in [the compliance matrix](../../../docs/compliance.md). A test
+case marked "phase b" in its ID comes with the integration of the BC into the core.
+
+## 9. Tests of the role (`o1553_core_role`)
+
+`o1553_core_role_tb` tests the role entity at its own ports (TC-CORE-20), cycle by cycle, with random streams of
+both engines, random `Tx_Busy` and handshakes of the codec, and changes of the role in every phase of a transmission.
+Two of its properties cannot be observed at the core ports:
+
+- I20, the fail-safe release of the RT never reaching the codec in the BC role: a fail-safe cut needs a transmission
+  over 700 us, and neither engine produces one (the longest is 33 words, 660 us), so no cut and no release can be
+  seen at the transceiver ports. The core tests stop at the consequence they can observe, the RT silent in the BC role
+  (TC-CORE-16).
+- The paths in the one cycle of a role error, in which the stream already follows the RT while the abort of the BC
+  must still reach the codec. TC-CORE-17 shows the result at the transceiver ports (the transmission ends within the
+  word), this bench shows the paths.
+
+| Test | Checks | Requirements |
+| --- | --- | --- |
+| `test_role_tx` (TC-CORE-20, phase b) | The encoder stream from the BC in the BC role and from the RT otherwise, `Tx_Ready` to the same engine only; the role changing while the encoder is idle and during a transmission | CORE-RL-02, CORE-ST-04 |
+| `test_role_result` (TC-CORE-20, phase b) | `Tx_Done`, `Tx_Result` and `Tx_Suppressed` only to the engine that started the transmission: a transmission of the BC ended after a role error reaches the BC, never the RT; the owner follows the role only while `Tx_Busy` = '0' | CORE-RL-03, CORE-RL-04 |
+| `test_role_abort` (TC-CORE-20, phase b) | `Tx_Abort` of either engine reaches the codec in either role, also in the cycle of the change of the role | CORE-RL-03 |
+| `test_role_fs_clr` (TC-CORE-20, phase b) | `Fs_Clr` of the BC passes only in the BC role, that of the RT only in the RT role, in every cycle including that of a change of the role (I20) | CORE-RL-02 |
+| `test_role_rt_enable` (TC-CORE-20, phase b) | `Cfg_RtEn` of the RT = `CONTROL.RT_EN` and not the BC role, in every combination and cycle | CORE-RL-02 |
+| `test_role_log` (TC-CORE-20, phase b) | `Log_Push` of either engine reaches the host, with the `Log_Irq` of the engine that pushes; random pushes of both, never in one cycle. Default stop level; the post check requires the message of the assertion zero times and the end marker of the test | CORE-RL-05 |
+| `test_role_log_coincidence` (TC-CORE-20, phase b) | Both engines push in one cycle: the assertion reports it. This test alone runs with `vhdl_assert_stop_level` = "failure"; its post check requires the message of the assertion exactly once and the end marker of the test, so a crash before the provoked cycle fails | CORE-RL-05 |
+
+The stop level of every other test is the default ("error"), so the assertion stops any core simulation in which the
+record events of both engines coincide. `run.py` checks for every simulation that its stop level is the one its
+configuration sets, as it checks the generics, so that the option of `test_role_log_coincidence` cannot leak into
+another test; both post checks run in GHDL and in QuestaSim.
+
+Each of these wiring faults, inserted one at a time into `o1553_core_role`, fails at least one of the tests above:
+the stream from the RT in the BC role, the stream from the BC in the RT role, `Tx_Ready` to both engines, the result
+to the active engine instead of the owner, the owner following the role during a transmission, the abort of the BC
+only, the abort of the RT only, `Fs_Clr` of both engines ORed, `Fs_Clr` of the RT in the BC role, the push of one
+engine only, `Log_Irq` of the other engine, the RT enable without the role, the assertion removed.

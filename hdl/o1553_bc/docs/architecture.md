@@ -64,8 +64,8 @@ status table and the event records. The top level holds the role state and the c
 
 ### 3.1 Configuration inputs
 
-The register names are those proposed for `o1553_host` (register map version 0.2). The inputs marked "start" are
-taken when the BC starts and kept while it is active (BC-FR-09); the others act at once.
+The register names are those of `o1553_host` (register map 0.2, host architecture section 3.3). The inputs marked
+"start" are taken when the BC starts and kept while it is active (BC-FR-09); the others act at once.
 
 | Input | Width | Register field | Taken | Reset value of the register | Meaning |
 | --- | --- | --- | --- | --- | --- |
@@ -408,6 +408,12 @@ be pending at a time.
 
 The result, status table and record jobs take their data from a register set that the sequencer fills in `End_s`, so
 that the next message can start while they are written.
+
+Read responses come back in the order of the reads; a queue of tags (up to 15 reads in flight) gives each response its
+destination. When the BC becomes inactive (BC-RO-02) every tag of the queue becomes stale and the count of reads in
+flight stays: their responses still return to the port of the BC and are dropped, with no memory write, record,
+event or word following, also when the BC starts again before they have returned, since the stale tags stay ahead of
+the tags of the new reads.
 
 ### 8.2 Latch walk
 
