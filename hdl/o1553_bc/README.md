@@ -11,6 +11,7 @@ message (BC-3).
 | [specification.md](docs/specification.md) | Requirements, waits and their bounds |
 | [architecture.md](docs/architecture.md) | Blocks, ports, bus profile in the buffer memory, state machine, timing |
 | [verification_plan.md](docs/verification_plan.md) | Test cases |
+| [verification_report.md](docs/verification_report.md) | Results, timing checks, functional coverage, generic ranges, checks of the testbench |
 
 ## Tests
 
