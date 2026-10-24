@@ -203,7 +203,7 @@ next slot to the same RT it uses the status word of the message just ended direc
 | 2 | Invalid word in the response | 10 | Not sent: frame guard |
 | 3 | Sync type (status with data sync, data with command sync) | 11 | Not sent: refused by the profile check |
 | 4 | Status word of another RT address | 12 | Not sent: line busy |
-| 5 | Data word not contiguous | 13 | Stopped (stop command, role error, control passed) |
+| 5 | Data word not contiguous | 13 | Reserved |
 | 6 | Word count too low | 14 | Not published: double error in the message count |
 | 7 | Word count too high | 15 | Reserved |
 

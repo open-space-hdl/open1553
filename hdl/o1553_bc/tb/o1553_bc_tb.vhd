@@ -235,6 +235,32 @@ begin
             end if;
         end procedure;
 
+        -- Bus B for descriptor d: bits 1 to 0 of its control word "01" (BC-MF-08)
+        procedure toSecondBus (d : natural) is
+            variable W_v : std_logic_vector(15 downto 0);
+        begin
+            W_v := TbMem_v.hostRead(d * 16);
+            TbMem_v.hostWrite(d * 16, W_v(15 downto 2) & "01");
+        end procedure;
+
+        -- Words on bus A other than those of the frame synchronization messages
+        impure function busAWords return natural is
+            variable N_v : natural := 0;
+            variable I_v : natural := 0;
+        begin
+
+            while I_v < TbBus_v.rxCount(0) loop
+                if TbBus_v.rxGet(0, I_v).Sync = '1' and TbBus_v.rxGet(0, I_v).Data = CmdFs_c then
+                    I_v := I_v + 2;
+                else
+                    N_v := N_v + 1;
+                    I_v := I_v + 1;
+                end if;
+            end loop;
+
+            return N_v;
+        end function;
+
         -- Empty profile of n frames, status table of the BC
         procedure profileInit (n : natural) is
         begin
@@ -669,7 +695,7 @@ begin
                     N0_v := 1 when t = 0 or t = 3 else 8 when t = 1 else 256;
                     K2_v := 3000 when t = 0 or t = 3 else 2000;
                     if t = 4 then
-                        -- 258 frames of 2000 us: the watchdog of the test is extended for them
+                        -- 258 frames of 2000 us take 516 ms, beyond the watchdog of 200 ms: 600 ms from here
                         set_timeout(runner, 600 ms);
                         -- A broadcast message in the list of frame 0 only: frames 0 and 256
                         descSet(256, x"0000", tbCmd(31, '1', 31, 1));
@@ -983,6 +1009,43 @@ begin
                                 "data of 32 words at the RT, word " & to_string(k));
                 end loop;
 
+                -- The same messages, the broadcast time message included, on bus B: words only on bus B, result bit 4,
+                -- the same results (BC-MF-08)
+                for d in 256 to 261 loop
+                    toSecondBus(d);
+                    TbMem_v.bcInit(d * 16 + 8, ResInit_c);
+                end loop;
+
+                for k in 0 to 31 loop
+                    TbRt_v.setWord(5, '0', 30, k, x"0000");
+                end loop;
+
+                TbBus_v.clear;
+                startBc;
+                waitFrames(1);
+                wait for 2500 us;
+                pulse(TbCmdStop);
+                wait for 1 ms;
+                checkResult(256, 0, 1, "bus B: 1 data word");
+                checkResult(257, 0, 2, "bus B: 2 data words");
+                checkResult(258, 0, 31, "bus B: 31 data words");
+                checkResult(259, 0, 32, "bus B: 32 data words");
+                checkResult(260, 0, 3, "bus B: broadcast time message");
+                checkResult(261, 0, 0, "bus B: mode code 2 after the broadcast");
+
+                for d in 256 to 261 loop
+                    check_value(result(d)(4), '1', ERROR, "bus B: result bit 4 of " & to_string(d));
+                    check_value(findTx(1, TbMem_v.hostRead(d * 16 + 1), 0) >= 0, ERROR,
+                                "bus B: command word of " & to_string(d));
+                end loop;
+
+                check_value(busAWords, 0, ERROR, "bus B: no message word on bus A");
+
+                for k in 0 to 31 loop
+                    check_value(TbRt_v.getWord(5, '0', 30, k), std_logic_vector(to_unsigned(16#1400# + k, 16)), ERROR,
+                                "bus B: data of 32 words at the RT, word " & to_string(k));
+                end loop;
+
             elsif run("test_rt_to_bc") then
                 logAligned("TC-BC-08 RT to BC messages and publication");
                 profileInit(1);
@@ -1099,6 +1162,46 @@ begin
                 K2_v := 1 when result(262)(6) = '1' else 0;
                 check_value(TbMem_v.hostRead(bufOf(262) + K2_v), x"7019", ERROR, "BIT word");
 
+                -- The 32-word transmit and mode code 19 on bus B, selected by Cfg_BcRtBus, with new data of the RT:
+                -- words only on bus B, result bit 4, the same results (BC-MF-08)
+                TbCfgRtBus(7) <= '1';
+                TbRt_v.setBitWord(7, x"7B19");
+
+                for k in 0 to 31 loop
+                    TbRt_v.setWord(7, '1', 3, k, std_logic_vector(to_unsigned(16#7B00# + k, 16)));
+                end loop;
+
+                TbMem_v.hostWrite(259 * 16, x"0002");
+                TbMem_v.hostWrite(262 * 16, x"0002");
+                TbMem_v.bcInit(259 * 16 + 8, ResInit_c or (result(259) and x"0040"));
+                TbMem_v.bcInit(262 * 16 + 8, ResInit_c or (result(262) and x"0040"));
+                slotSet(0, 0, 259, false);
+                slotSet(0, 1, 262, true);
+                TbBus_v.clear;
+                startBc;
+                waitFrames(1);
+                wait for 1500 us;
+                pulse(TbCmdStop);
+                wait for 1 ms;
+                checkResult(259, 0, 32, "bus B: 32 data words");
+                checkResult(262, 0, 1, "bus B: mode code 19");
+                check_value(result(259)(4), '1', ERROR, "bus B: result bit 4 of 259");
+                check_value(result(262)(4), '1', ERROR, "bus B: result bit 4 of 262");
+                check_value(busAWords, 0, ERROR, "bus B: no message word on bus A");
+                K2_v := 1 when result(259)(6) = '1' else 0;
+
+                for k in 0 to 31 loop
+                    check_value(TbMem_v.hostRead(bufOf(259) + 32 * K2_v + k),
+                                std_logic_vector(to_unsigned(16#7B00# + k, 16)), ERROR,
+                                "bus B: received data word " & to_string(k));
+                end loop;
+
+                K2_v := 1 when result(262)(6) = '1' else 0;
+                check_value(TbMem_v.hostRead(bufOf(262) + K2_v), x"7B19", ERROR, "bus B: BIT word");
+
+                -- Bus A again for RT 7
+                TbCfgRtBus(7) <= '0';
+
             elsif run("test_mode_commands") then
                 logAligned("TC-BC-10 mode commands in the MIL profile");
                 profileInit(1);
@@ -1189,6 +1292,48 @@ begin
                 check_value(TbMem_v.hostRead(256 * 16 + 9)(1), '1', ERROR, "status word with the acceptance bit");
                 check_value(result(257), ResInit_c, ERROR, "no message after control passed");
 
+                -- Mode code 2 (no data word), mode code 16 (data word received) and the broadcast mode codes 1 and 17
+                -- (data word sent) on bus B, with a new vector word and a new word 2: words only on bus B, result bit
+                -- 4, the same results (BC-MF-08)
+                TbRt_v.setVector(9, x"0B16");
+                TbMem_v.hostWrite(278 * 16 + 2, x"0B22");
+
+                for i in 0 to 3 loop
+                    K_v := 258 when i = 0 else 265 when i = 1 else 271 when i = 2 else 278;
+                    toSecondBus(K_v);
+                    TbMem_v.bcInit(K_v * 16 + 8, ResInit_c or (result(K_v) and x"0040"));
+                    slotSet(0, i, K_v, i = 3);
+                end loop;
+
+                TbBus_v.clear;
+                startBc;
+                waitFrames(1);
+                wait for 1500 us;
+                pulse(TbCmdStop);
+                wait for 1 ms;
+
+                for i in 0 to 3 loop
+                    K_v  := 258 when i = 0 else 265 when i = 1 else 271 when i = 2 else 278;
+                    K2_v := 1 when K_v = 265 else 0;
+                    checkResult(K_v, 0, K2_v, "bus B: mode command " & to_string(K_v));
+                    check_value(result(K_v)(4), '1', ERROR, "bus B: result bit 4 of " & to_string(K_v));
+                    check_value(findTx(1, TbMem_v.hostRead(K_v * 16 + 1), 0) >= 0, ERROR,
+                                "bus B: command word of " & to_string(K_v));
+                    if K_v < 271 then
+                        check_value(TbMem_v.hostRead(K_v * 16 + 9)(15 downto 11), "01001", ERROR,
+                                    "bus B: status word of RT 9 for " & to_string(K_v));
+                    else
+                        check_value(TbMem_v.hostRead(K_v * 16 + 9), x"0000", ERROR,
+                                    "bus B: no status word for " & to_string(K_v));
+                    end if;
+                end loop;
+
+                check_value(busAWords, 0, ERROR, "bus B: no message word on bus A");
+                K_v := 1 when result(265)(6) = '1' else 0;
+                check_value(TbMem_v.hostRead(bufOf(265) + K_v), x"0B16", ERROR, "bus B: vector word");
+                check_value(rtModeData(tbCmd(31, '0', 0, 17)), x"0B22", ERROR,
+                            "bus B: word 2 of mode code 17 in broadcast");
+
             elsif run("test_rt_to_rt") then
                 logAligned("TC-BC-09 RT to RT transfers in the MIL profile");
                 profileInit(1);
@@ -1245,6 +1390,46 @@ begin
                                 16)), ERROR, "observed data word " & to_string(k));
                     check_value(TbRt_v.getWord(4, '0', 2, k), std_logic_vector(to_unsigned(16#C500# + k, 16)),
                                 ERROR, "data at the receiving RT");
+                end loop;
+
+                -- The 32-word transfer on bus B with new data of the transmitting RT: words only on bus B, result bit 4,
+                -- both status words, the same results (BC-MF-08); then bus A and the list of three slots again
+                for k in 0 to 31 loop
+                    TbRt_v.setWord(12, '1', 5, k, std_logic_vector(to_unsigned(16#CB00# + k, 16)));
+                end loop;
+
+                toSecondBus(257);
+                TbMem_v.bcInit(257 * 16 + 8, ResInit_c or (result(257) and x"0040"));
+                TbMem_v.bcInit(257 * 16 + 9, x"0000");
+                TbMem_v.bcInit(257 * 16 + 10, x"0000");
+                slotSet(0, 0, 257, true);
+                TbBus_v.clear;
+                startBc;
+                waitFrames(1);
+                wait for 1500 us;
+                pulse(TbCmdStop);
+                wait for 1 ms;
+                checkResult(257, 0, 32, "bus B: RT to RT 32 words");
+                check_value(result(257)(4), '1', ERROR, "bus B: result bit 4");
+                check_value(busAWords, 0, ERROR, "bus B: no message word on bus A");
+                check_value(TbMem_v.hostRead(257 * 16 + 9), tbStatus(12), ERROR, "bus B: status of the transmitting RT");
+                check_value(TbMem_v.hostRead(257 * 16 + 10), tbStatus(4), ERROR, "bus B: status of the receiving RT");
+                check_value(rxWord(1, TbMem_v.hostRead(257 * 16 + 1), 0, 1).Data, TbMem_v.hostRead(257 * 16 + 2), ERROR,
+                            "bus B: command word 2 after command word 1");
+                K_v := 1 when result(257)(6) = '1' else 0;
+
+                for k in 0 to 31 loop
+                    check_value(TbMem_v.hostRead(bufOf(257) + 32 * K_v + k), std_logic_vector(to_unsigned(16#CB00# + k,
+                                16)), ERROR, "bus B: observed data word " & to_string(k));
+                    check_value(TbRt_v.getWord(4, '0', 2, k), std_logic_vector(to_unsigned(16#CB00# + k, 16)),
+                                ERROR, "bus B: data at the receiving RT");
+                end loop;
+
+                TbMem_v.hostWrite(257 * 16, x"0004");
+                slotSet(0, 0, 256, false);
+
+                for k in 0 to 31 loop
+                    TbRt_v.setWord(12, '1', 5, k, std_logic_vector(to_unsigned(16#C500# + k, 16)));
                 end loop;
 
                 -- Open profile (c100_open): the broadcast RT to RT transfer, only the status word of the transmitting RT
@@ -1418,8 +1603,8 @@ begin
                 -- parity); 5: status word with the data sync; 6: another address; 7 to 11: the word errors in data
                 -- word 2 (word 2 of the response); 12: data word with the command sync; 13: gap before data word 2;
                 -- 14: one data word too few; 15: one too many; 16: busy; 17: message error; 18 to 23: the exception
-                -- bits 9, 7, 6, 5, 2 and 0 alone; 24: no fault
-                for f in 0 to 24 loop
+                -- bits 9, 7, 6, 5, 2 and 0 alone; 24: no fault; 25: the status word alone without message error or busy
+                for f in 0 to 25 loop
                     TbRt_v.setStatusBits(5, x"0000");
                     F_v := TbRtNoFault_c;
                     if f <= 4 or (f >= 7 and f <= 11) then
@@ -1504,6 +1689,13 @@ begin
                         K_v := 9 when f = 18 else 7 when f = 19 else 6 when f = 20 else 5 when f = 21 else
                                2 when f = 22 else 0;
                         TbRt_v.setStatusBits(5, std_logic_vector(shift_left(to_unsigned(1, 16), K_v)));
+                    elsif f = 25 then
+                        F_v := (Kind => TbRtStatusOnly,
+                                Arg => 0,
+                                WordFault => TbFaultNone,
+                                FaultBit => 0,
+                                FaultTime => 0 ns,
+                                Count => 1);
                     end if;
                     TbRt_v.setFault(5, F_v);
                     -- Status table entries of RT 5 and RT 6 marked; the result marked
@@ -1521,13 +1713,13 @@ begin
                     wait for 500 us;
                     W_v  := result(256);
                     K_v  := 2 when f <= 4 or (f >= 7 and f <= 11) else 3 when f = 5 or f = 12 else 4 when f = 6 else
-                            5 when f = 13 else 6 when f = 14 else 7 when f = 15 else 0;
+                            5 when f = 13 else 6 when f = 14 or f = 25 else 7 when f = 15 else 0;
                     check_value(to_integer(unsigned(W_v(3 downto 0))), K_v, ERROR, "case " & to_string(f) & ": code");
                     -- Exception flag: busy, message error and the exception bits
                     Ok_v := f >= 16 and f <= 23;
                     check_value(W_v(5) = '1', Ok_v, ERROR, "case " & to_string(f) & ": exception flag");
                     -- Published only for a complete valid response with data: buffer and message count
-                    Ok_v := f >= 18;
+                    Ok_v := f >= 18 and f <= 24;
                     check_value(W_v(6) = '1', (K2_v = 1) xor Ok_v, ERROR, "case " & to_string(f) & ": buffer");
                     check_value(to_integer(unsigned(TbMem_v.hostRead(256 * 16 + 11))) = N0_v + 1, Ok_v, ERROR,
                                 "case " & to_string(f) & ": message count");
@@ -1555,9 +1747,10 @@ begin
                         check_value(T_v >= 4 us, ERROR, "case " & to_string(f) &
                                     ": next command the gap after the last word of RT 5: " & to_string(T_v));
                     end if;
-                    -- Decision times: one word too few 21.0 us after the event of the last word, one too many 2.0 us
-                    -- after the reference crossing of the last expected word (result written a few cycles later)
-                    if f = 14 or f = 15 then
+                    -- Decision times: one word too few and the status word alone 21.0 us after the event of the last
+                    -- word, one too many 2.0 us after the reference crossing of the last expected word (result written
+                    -- a few cycles later)
+                    if f = 14 or f = 15 or f = 25 then
                         T_v := 0 ns;
 
                         for i in 0 to TbMem_v.wrCount - 1 loop
@@ -1566,9 +1759,10 @@ begin
                             end if;
                         end loop;
 
-                        if f = 14 then
-                            T2_v := TbBus_v.sentGet(0, 3).TRef + 21 us + rxLatency(real(ClkFreqHz_g), SyncStages_g) *
-                                    Period_c;
+                        if f = 14 or f = 25 then
+                            K_v  := 3 when f = 14 else 0;
+                            T2_v := TbBus_v.sentGet(0, K_v).TRef + 21 us +
+                                    rxLatency(real(ClkFreqHz_g), SyncStages_g) * Period_c;
                         else
                             T2_v := TbBus_v.sentGet(0, 4).TRef + 2 us;
                         end if;
@@ -1578,6 +1772,7 @@ begin
                     end if;
                 end loop;
 
+                TbRt_v.setFault(5, TbRtNoFault_c);
                 -- An own echoed word is never taken as the status word: with the echo of the transceiver, the echo of
                 -- the command to the absent RT 7 has two bits inverted (a valid word that comes in the response time),
                 -- but it is the BC's own
@@ -1906,7 +2101,8 @@ begin
                 TbCfgFrameTime <= std_logic_vector(to_unsigned(8000, 20));
                 -- 256 to 269, 275 and 276: refused in the ECSS profile, one per rule of architecture section 7 (the
                 -- time message rules in TC-BC-19); 270 to 274: allowed counterparts. Word 2 of mode codes 20 and 21
-                -- selects the transmitter of bus B.
+                -- selects the transmitter of bus B. 269 is a broadcast transmit command to subaddress 29, which only the
+                -- rule for transmit commands refuses (the broadcast rule exempts the time message subaddress).
                 descSet(256, x"0000", tbCmd(5, '1', 31, 0));
                 descSet(257, x"0000", tbCmd(5, '1', 31, 3));
                 descSet(258, x"0000", tbCmd(5, '1', 31, 19));
@@ -1920,7 +2116,7 @@ begin
                 descSet(266, x"0004", tbCmd(5, '0', 2, 1), tbCmd(6, '1', 3, 1));
                 descSet(267, x"0000", tbCmd(31, '0', 1, 1));
                 descSet(268, x"0000", tbCmd(31, '1', 31, 2));
-                descSet(269, x"0000", tbCmd(31, '1', 1, 1));
+                descSet(269, x"0000", tbCmd(31, '1', 29, 1));
                 descSet(270, x"0000", tbCmd(5, '1', 31, 2));
                 descSet(271, x"0000", tbCmd(5, '0', 1, 1));
                 descSet(272, x"0000", tbCmd(31, '0', 29, 3));
@@ -2028,8 +2224,8 @@ begin
                                 "mode code 17 with T/R = 1: no word 2");
                     L_v := rxWord(0, tbCmd(5, '0', 31, 22), 0, 1);
                     check_value(L_v.Sync = '0' and L_v.Data = x"0016", ERROR, "reserved mode code 22: word 2");
-                    T_v := rxWord(0, tbCmd(31, '1', 1, 1), 0).TRef;
-                    check_value(rxWord(0, tbCmd(31, '1', 1, 1), 0, 1).TMidSync - T_v, 4 us, ERROR,
+                    T_v := rxWord(0, tbCmd(31, '1', 29, 1), 0).TRef;
+                    check_value(rxWord(0, tbCmd(31, '1', 29, 1), 0, 1).TMidSync - T_v, 4 us, ERROR,
                                 "broadcast transmit command: nothing expected, next command after the gap");
                 end if;
 
@@ -2543,16 +2739,51 @@ begin
                                             " us: would end in the latch window");
                 end loop;
 
-                -- Busy line: the bus model keeps bus A active from 900 us of frame 0 to 5900 us, past the latest
-                -- start of the message at 1000 us and past the latch window of frame 1 (5800 us); frame 2 on time
+                -- A slot that comes up with the gap elapsed and the line idle: A (mode code 2 to RT 5) sent early; B
+                -- (the same, timed at 1860 us, worst-case end 1920.5 us) not sent while it waits, long after A; C
+                -- (mode code 2 to RT 6, untimed) right after B with the same worst case: not sent either
                 profileInit(1);
                 TbCfgProfile   <= "00";
                 TbCfgFrames    <= std_logic_vector(to_unsigned(1, 9));
+                TbCfgFrameTime <= std_logic_vector(to_unsigned(2000, 20));
+                TbCfgLatchTime <= std_logic_vector(to_unsigned(100, 10));
+                descSet(256, x"0000", tbCmd(5, '1', 31, 2));
+                descSet(257, x"0000", tbCmd(5, '1', 31, 2));
+                descSet(258, x"0000", tbCmd(6, '1', 31, 2));
+                frameSet(0);
+                slotSet(0, 0, 256, false);
+                slotSet(0, 1, 257, false, true, 1860);
+                slotSet(0, 2, 258, true);
+                TbBus_v.clear;
+                TbEv_v.clear;
+                startBc;
+                waitFrames(1);
+                wait for frameStart(0) + 1950 us - now;
+                pulse(TbCmdStop);
+                wait for 1 ms;
+                checkResult(256, 0, 0, "slot A sent");
+                checkResult(257, 10, 0, "timed slot B would end in the latch window");
+                checkResult(258, 10, 0, "untimed slot C after B, gap elapsed: would end in the latch window");
+                check_value(findTx(0, tbCmd(6, '1', 31, 2), 0), -1, ERROR, "slot C: no command on the bus");
+
+                -- Busy line: the bus model keeps bus A active from 900 us of frame 0 to 5900 us, past the latest
+                -- start of the message at 1000 us and past the latch window of frame 1 (5800 us); frame 2 on time with
+                -- number 2 and the list of index 2 (one list per index: mode code 2 to RT 5, 6 and 7)
+                profileInit(3);
+                TbRt_v.setPresent(7, true);
+                TbCfgProfile   <= "00";
+                TbCfgFrames    <= std_logic_vector(to_unsigned(3, 9));
                 TbCfgFrameTime <= std_logic_vector(to_unsigned(3000, 20));
                 TbCfgLatchTime <= std_logic_vector(to_unsigned(200, 10));
-                descSet(256, x"0000", tbCmd(5, '1', 31, 2));
-                frameSet(0);
+
+                for f in 0 to 2 loop
+                    descSet(256 + f, x"0000", tbCmd(5 + f, '1', 31, 2));
+                    frameSet(f);
+                end loop;
+
                 slotSet(0, 0, 256, true, true, 1000);
+                slotSet(1, 0, 257, true);
+                slotSet(2, 0, 258, true);
                 TbBus_v.clear;
                 TbEv_v.clear;
                 startBc;
@@ -2568,12 +2799,20 @@ begin
                 end loop;
 
                 waitFrames(1);
+                wait for 500 us;
                 pulse(TbCmdStop);
                 wait for 1 ms;
                 checkResult(256, 12, 0, "line busy until the latest start");
+                -- Not sent, so not started late (result bit 13)
+                check_value(result(256)(14), '1', ERROR, "line busy: not sent");
+                check_value(result(256)(13), '0', ERROR, "line busy: not started late");
                 check_value(TbEv_v.count(TbEvLate) >= 1, ERROR, "frame 1 without messages: late event");
                 check_value(rxWord(0, CmdFs_c, 1).TMidSync - rxWord(0, CmdFs_c, 0).TMidSync, 6000 us, ERROR,
                             "frame 2 on time after the skipped frame 1");
+                check_value(rxWord(0, CmdFs_c, 1, 1).Data(7 downto 0), x"02", ERROR, "frame 2: number 2");
+                check_value(findTx(0, tbCmd(7, '1', 31, 2), 0) > findTx(0, CmdFs_c, 1), ERROR,
+                            "frame 2: the list of index 2");
+                check_value(findTx(0, tbCmd(6, '1', 31, 2), 0), -1, ERROR, "the list of the skipped frame 1 not sent");
 
             elsif run("test_event_log") then
                 logAligned("TC-BC-20 event records and events");

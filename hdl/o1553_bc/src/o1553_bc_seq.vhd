@@ -600,9 +600,6 @@ begin
                             r.Idle(Bus_v) >= IdleMin_c and Tx_Ready = '1';
                 TDue_v   := r.Timed = '0' or r.FrUs >= r.StartUs or (r.FrUs + 1 = r.StartUs and r.FrPh = Pre_c - 1);
                 OnTime_v := r.FrUs + 1 = r.StartUs and r.FrPh = Pre_c - 1;
-                if r.Timed = '1' and TDue_v and not OnTime_v then
-                    v.Late := '1';
-                end if;
                 if r.StopPend = '1' then
                     -- No message in progress: the stop ends the BC at once (BC-RO-03)
                     v.State := Idle_s;
@@ -624,7 +621,8 @@ begin
                     v.DataRdy  := '0';
                     v.DataPend := '0';
                     v.RdIdx    := 0;
-                    if r.Late = '1' or (r.Timed = '1' and not OnTime_v) then
+                    -- A timed slot that starts after its start time (BC-SL-02); a slot not sent never started
+                    if r.Timed = '1' and not OnTime_v then
                         v.Late   := '1';
                         v.EvLate := '1';
                     end if;

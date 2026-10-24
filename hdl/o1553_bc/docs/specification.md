@@ -293,7 +293,8 @@ of the BC it is exact.
 | Message would not end in its frame | Frame guard | Not sent | frame guard |
 | Refused by the profile check | BC-PC-02, BC-PC-03, BC-TD-02, BC-TD-03 | Not sent | refused |
 | Line not idle until the latest start | BC-TM-04 | Not sent | line busy |
-| Stop or role error during a message | BC-RO-03, BC-RO-04 | Message ended (role error: transmission aborted) | stopped |
+| Stop command during a message | BC-RO-03 | The message completes with its own result, then the BC ends | as the message |
+| Role error during a message | BC-RO-04 | Transmission aborted, BC inactive, no result written | none |
 | Role copies not complementary | BC-RO-04 | BC inactive, event | none |
 
 ## 6. Configuration parameters

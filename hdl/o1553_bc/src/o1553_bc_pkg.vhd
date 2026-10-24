@@ -52,7 +52,7 @@ package o1553_bc_pkg is
     constant ResLate_c      : natural := 13;
     constant ResNotSent_c   : natural := 14;
 
-    -- Result codes (architecture section 4.7)
+    -- Result codes (architecture section 4.7); 13 and 15 are reserved
     subtype BcRes_t is std_logic_vector(3 downto 0);
 
     constant BcResNone_c      : BcRes_t := x"0";
@@ -68,7 +68,6 @@ package o1553_bc_pkg is
     constant BcResGuard_c     : BcRes_t := x"A";
     constant BcResRefused_c   : BcRes_t := x"B";
     constant BcResLineBusy_c  : BcRes_t := x"C";
-    constant BcResStopped_c   : BcRes_t := x"D";
     constant BcResNotPub_c    : BcRes_t := x"E";
 
     -- Profiles (BC-PC-01)
