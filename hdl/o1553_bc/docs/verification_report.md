@@ -1,0 +1,162 @@
+# o1553_bc: Verification Report
+
+## 1. Test results
+
+Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 51a46de:
+`python run.py -p 1 --xunit-xml results.xml`, 291 tests of the repository, 291 passed, 0 skipped; the tests of
+`o1553_bc_tb` below. The bus model of the shared bench changed with the BC (its log keeps up to 1024 transmissions per
+bus), so the run covers every testbench of the repository in all its configurations. The checks of the testbench in
+section 7 ran on adfd986 and 51a46de.
+
+| Testbench | Tests | Passed |
+| --- | --- | --- |
+| `o1553_bc_tb` | 83 (24 test cases in `c100`; 11 of them also in `c16`, `c16_s4`, `c400`, `c100_l1` and `c100_l8`; TC-BC-21 also in `c100_l1` and `c100_l8`; TC-BC-09 and TC-BC-18 also in `c100_open`) | 83 |
+
+Every test runs under the VUnit watchdog of 200 ms of simulated time. The one case beyond it is the frame count above
+256 of TC-BC-04, which runs in `c16` only: 258 frames of 2000 us take 516 ms, so that case sets the watchdog to 600 ms
+when it starts.
+
+## 2. Summary
+
+All test cases pass; every requirement of the specification is covered by a test case
+([compliance matrix](../../../docs/compliance.md)). In every test the memory model checks each write of the BC against
+the ownership rules and the publication order of D9, and holds requests back at random. The far end of every message
+is the RT model of the shared bench on both buses, which is verified by its own testbench (verification plan section
+8). VSG reports no errors and no warnings. The BC synthesises with `ghdl --synth` without latches in the
+configurations of section 5.
+
+Findings of the verification and their resolution:
+
+| Finding | Resolution |
+| --- | --- |
+| The sequencer left the synchronization state when the scheduler withdrew the frame start request after the command word, so the data word of the frame synchronization message was lost (TC-BC-04) | `Sync_s` ends before its command word only when the request ends (frame skipped), otherwise with the end of the transmission |
+| A status word with data words to follow was decided as word count too low when the line activity fell before the event of the first data word (TC-BC-08) | The decision without data words needs a status word with message error or busy, no rising edge of the line activity since the status word and the line idle (BC-RV-03) |
+| `Bc_FrameNum` came one cycle after `Bc_FrameSync` (TC-BC-04) | `Bc_FrameNum` carries the number of the scheduler in the frame start cycle (BC-IF-09) |
+| The gap after a received word could be half a cycle short (TC-BC-11) | The gap counts from `rxLatency` after the event: it is between 0.5 and 2 cycles longer than `Cfg_BcGap`, never shorter (specification section 3) |
+| A stop made the BC inactive before the results of the last message were written (TC-BC-03) | The stop waits for the results job (BC-RO-03) |
+| The prefetch of a slot read the result, count and done count of its descriptor before the results of the message before with the same descriptor were written (TC-BC-23) | The sequencer forwards them to a slot of the same descriptor |
+| After a skipped frame the latch walk of the next frame never started (TC-BC-17) | The walk starts once per frame at the first microsecond at or after `D` - `L`, also after a skip (architecture section 5.2) |
+| Every frame start gave the event "late" (TC-BC-04) | Late only when the frame start waited longer than the 2 cycles from due to presentation |
+| The BC withdrawn from the role kept a memory request that the memory model held back (TC-BC-01) | No request while inactive (BC-RO-02) |
+| The early no-response decision came 3`H` before the time-out, so the BC sent its next command over a status word that came in time (TC-BC-11) | Early decision at `Cfg_BcTimeout` + `SyncStages_g` + `F` + 2, only without a rising edge of the line activity (architecture section 6.3) |
+| The next command could be presented in the cycle of the event of the last data word, before the gap restarted: a gap of 3.12 us (TC-BC-12) | The idle time before a command ends two cycles after the latest event of a word (architecture section 6.3) |
+| With `MemLatency_g` = 8 the latch walk took more than six cycles per slot | Two control and latch reads in flight and eight slot reads ahead (architecture section 8.2) |
+| A timed slot that was due late and then not sent had result bit 13 ("started late") set | Bit 13 only for a message that started (architecture section 4.4, TC-BC-17) |
+| Result code 13 ("stopped") was defined but no path wrote it: a stop lets the message complete, and a role error ends it without a result | Code 13 reserved (architecture section 4.7, specification section 5) |
+| Four faults of the RTL passed every test (section 7): the word count check of a status word alone, the frame guard of a slot that comes up after the gap, the latch walk after a skipped frame, the broadcast transmit rule of the ECSS profile | Tests added (TC-BC-12, TC-BC-17, TC-BC-18) |
+| The functional coverage review found every format except BC to RT on bus A only | Every format also on bus B (TC-BC-07 to TC-BC-10) |
+
+## 3. Timing checks
+
+The timing requirements are checked at the ports in clock cycles, in every configuration of the test case:
+
+| Quantity | Check | Test case |
+| --- | --- | --- |
+| Frame period: mid-sync to mid-sync of consecutive frame synchronization messages | exactly `D` (BC-FR-08) | TC-BC-04, TC-BC-05, TC-BC-17 |
+| `Bc_FrameSync` to the start of the sync of the frame synchronization message | exactly `txLatency` cycles (BC-FR-06) | TC-BC-04 |
+| Tick to `Bc_FrameSync` of frame 0 | `Cfg_BcTsDelay` + `SyncStages_g` + 5 cycles from `Bc_TimeTick`, + 4 cycles from `Cmd_BcTick` (architecture section 5.3) | TC-BC-05 |
+| Timed slot: mid-sync crossing of its command word after the frame start | exactly the start time (BC-SL-02) | TC-BC-14 |
+| Gap: mid-sync of the next command after the reference crossing of the last word | exactly `Cfg_BcGap` after a word of the BC; 0 to 2 cycles longer after a received word (BC-TM-01, specification section 3) | TC-BC-11, TC-BC-14 |
+| Time-out: status word 3 cycles before and 3 cycles after `Cfg_BcTimeout`, at 14, 18, 22 and 30 us and 10 us taken as 14 us | accepted before, no response after (BC-TM-02; the decision is accurate to about 1.5 cycles, specification section 3) | TC-BC-11 |
+| No line activity after a command | next command (`Cfg_BcTimeout` + `SyncStages_g` + `F` + 2) + 4 + `txLatency` cycles after the reference crossing, exactly (architecture section 6.3) | TC-BC-11 |
+| One data word too few and the status word alone | result written 21.0 us + `rxLatency` after the reference crossing of the last word, within 40 cycles (BC-TM-05) | TC-BC-12 |
+| One data word too many | result written 2.0 us after the reference crossing of the last expected word, within 40 cycles (BC-TM-05) | TC-BC-12 |
+| Latch walk of 256 slots | complete before the frame start with `Cfg_BcLatchTime` = 200 us at every clock; with 20 us late below 38.4 MHz (BC-LA-01, BC-LA-03) | TC-BC-16 |
+| Transmission at a role error | ends within the word in progress: at most 20 us + `txLatency` + 2 cycles after the error (BC-RO-04) | TC-BC-02 |
+
+The time-out decision compares whole cycles on a word event that comes between half a cycle before and one cycle after
+`rxLatency` (`o1553_codec`); the window of +/-3 cycles of TC-BC-11 holds this accuracy with a margin for the sampling
+phase of the bus model at 16 MHz.
+
+## 4. Functional coverage
+
+Every bin of the coverpoints of the verification plan (section 5) is reached, and each bin is checked on its own:
+
+| Coverpoint | Reached by |
+| --- | --- |
+| `FORMAT` | BC to RT (TC-BC-07), RT to BC (TC-BC-08), RT to RT (TC-BC-09), mode without data word, transmit and receive mode codes (TC-BC-10), each addressed and in broadcast where the profile defines it: the broadcast time message (TC-BC-07, TC-BC-19), the broadcast mode codes (TC-BC-10), broadcast BC to RT and RT to RT in the open profile (TC-BC-09, TC-BC-18) |
+| `WORD_COUNT` | 1 (TC-BC-07 to TC-BC-09); 2 to 16: 2, 3, 4 and 5 (TC-BC-07, TC-BC-08, TC-BC-12, TC-BC-19); 17 to 31: 17 and 31 (TC-BC-24, TC-BC-07, TC-BC-08); 32 (TC-BC-07 to TC-BC-09); TC-BC-07 and TC-BC-08 in all configurations |
+| `MODE_CODE` | Mode codes 0 to 21 per profile (TC-BC-10, TC-BC-18), reserved mode codes and the wrong T/R bit refused and, in the open profile, sent (TC-BC-18) |
+| `RESULT_CODE` | Code 0 (every test case), 1 (TC-BC-09, TC-BC-11), 2 to 7 (TC-BC-12), 8 (TC-BC-22), 9 and 14 (TC-BC-21), 10 and 12 (TC-BC-17), 11 (TC-BC-09, TC-BC-18, TC-BC-19) |
+| `SLOT_KIND` | Untimed, timed, timed late, skipped by the condition, skipped on demand (TC-BC-14), on demand sent (TC-BC-15) |
+| `FRAME_MODE` | Without time synchronization with N = 1, 8 and 256 (TC-BC-04), with time synchronization with N = 2 and 8 (TC-BC-05) |
+| `TICK` | From the port and from the command, on time (TC-BC-05), early and missing (TC-BC-06), from the source not selected and without time synchronization: ignored (TC-BC-05) |
+| `RESPONSE_TIME` | 8.0 us, the response time of the RT model, in every test case; 3 cycles before and after the time-out and no response (TC-BC-11) |
+| `BUS` | Every format on bus A and on bus B (TC-BC-07 to TC-BC-10); selection of bus A, bus B and the bus of `Cfg_BcRtBus` (TC-BC-07, TC-BC-08), of the frame synchronization message by bit 31 (TC-BC-01) |
+
+## 5. Generic ranges
+
+| Generic | Declared range | Simulated | Synthesised |
+| --- | --- | --- | --- |
+| `ClkFreq_g` | 16 MHz to 400 MHz, integer multiples of 2 MHz | 16, 100, 400 MHz | 16, 100, 400 MHz; 125 MHz stops with the message of CD-CF-01 |
+| `SyncStages_g` | 2 to 4 | 2, 4 | 2, 3, 4 |
+| `MemLatency_g` | 1 to 8 | 1, 3, 8: the 11 test cases of every configuration and TC-BC-21 | 1, 3, 8 |
+| `AllowOpenProfile_g` | false, true | false, true (`c100_open`: TC-BC-09, TC-BC-18) | false, true |
+
+## 6. Code coverage
+
+Statement, branch and state machine coverage is collected with QuestaSim in the regression of a release and reported
+in [docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss. The recovery branches
+of the state machines are marked as excluded (`coverage off`), since they cannot be reached through the ports.
+
+## 7. Checks of the testbench
+
+Each of the following faults, inserted one at a time into the RTL of the BC (the file restored after the run), fails
+the test case listed in `c100`; the RTL of the repository passes all of them. 26 of the faults ran on commit adfd986;
+the 7 marked * and the one of the last note ran on 51a46de, after the changes of section 2.
+
+| Block | Fault | Failing test case |
+| --- | --- | --- |
+| Sequencer | Time-out bounded to 13.5 us | TC-BC-11 |
+| Sequencer | Gap bounded to 3.5 us | TC-BC-11 |
+| Sequencer | Time-out decision 4 cycles late * | TC-BC-11 |
+| Sequencer | Word timer 20.5 us | TC-BC-12 |
+| Sequencer | Word count check 1.5 us after the last word | TC-BC-12 |
+| Sequencer | No idle time before a command | TC-BC-12 |
+| Sequencer | Early no-response without the edge of the line activity | TC-BC-07 |
+| Sequencer | Sync of the status word not checked | TC-BC-12 |
+| Sequencer | Address of the status word not checked | TC-BC-12 |
+| Sequencer | Sync of a data word not checked | TC-BC-12 |
+| Sequencer | Contiguity not checked | TC-BC-12 |
+| Sequencer | Status word alone accepted without message error or busy * | TC-BC-12 |
+| Sequencer | No busy event | TC-BC-12 |
+| Sequencer | Subsystem flag not an exception | TC-BC-12 |
+| Sequencer | Dynamic bus control acceptance ignored | TC-BC-10 |
+| Sequencer | Received data published in the old buffer | TC-BC-08 |
+| Sequencer | Message count not written | TC-BC-08 |
+| Sequencer | No forwarding of the results to a slot with the same descriptor | TC-BC-23 |
+| Sequencer | Stop without waiting for the results | TC-BC-03 |
+| Sequencer | No frame guard at the presentation * | TC-BC-17 |
+| Sequencer | Late timed start not flagged * | TC-BC-14 |
+| Sequencer | Late flag set while a timed slot waits past its start * | TC-BC-17 |
+| Package | Broadcast transmit command allowed * | TC-BC-18 |
+| Package | Worst case without the gap | TC-BC-17 |
+| Scheduler | Frame number not modulo N | TC-BC-04 |
+| Scheduler | No walk of the next frame after a skipped frame * | TC-BC-17 |
+| Scheduler | No tick missing event | TC-BC-06 |
+| Scheduler | No late event of a skipped frame | TC-BC-17 |
+| Memory jobs | Frame count of the execution not written | TC-BC-08 |
+| Memory jobs | Status table not written | TC-BC-12 |
+| Top level | Role copies not compared | TC-BC-02 |
+| Top level | Start with the RT enabled | TC-BC-01 |
+| Top level | Frame number one cycle after the frame start pulse | TC-BC-04 |
+
+Notes on the faults:
+
+- Time-out decision: a status word is not accepted when its mid-sync crossing, taken from the word event, lies more
+  than one cycle after `Cfg_BcTimeout`, and a timer ends the wait when no event has come by the same bound. The first
+  version of this fault moved only the first check by three cycles; the timer still ended the wait, so the boundary
+  moved by one cycle, inside the accuracy of about 1.5 cycles (specification section 3), and the test case passed.
+  It is not a gap of the test case: the fault in the table shifts the time-out of both checks by 4 cycles, beyond the
+  window of +/-3 cycles.
+- The frame guard, the late flag, the latch walk after a skipped frame, the status word alone and the broadcast
+  transmit rule passed every test case in the first run; the tests of section 2 were added for them.
+- The late flag set while a timed slot waits is the behaviour removed in the review (section 2); its test case fails
+  when it is put back.
+- Leaving `Sync_s` right after the command word of the frame synchronization message has no effect at the ports and
+  is not in the table: the data word is already presented to the encoder at the acceptance of the command word, and
+  `Wait_s` presents no command before the gap after that data word, so the bus carries the same words. `Sync_s`
+  ends before its command word only when the scheduler withdraws the request (frame skipped).
+
+The recovery branches of the state machines (`when others`) cannot be reached through the ports and are not in the
+table.

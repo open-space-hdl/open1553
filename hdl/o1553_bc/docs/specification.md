@@ -63,7 +63,7 @@ Terms used below:
 | --- | --- | --- |
 | BC-RO-01 | The role state shall be held as two copies, `Role` and its complement `RoleN`. The BC is active only while `Role` = '1' and `RoleN` = '0' (`Stat_BcActive`). The start command (`Cmd_BcStart`) shall make the BC active only when the RT is disabled, no RT message is in progress and the buffer memory is initialised; otherwise the command shall be ignored and the event "start refused" given. | MIL 4.4.2 |
 | BC-RO-02 | While the BC is not active it shall present no word to the codec, make no memory request, write no record and give no frame start, and its state machines shall be in their idle state. | MIL 4.4.2 |
-| BC-RO-03 | The stop command (`Cmd_BcStop`) shall end the BC after the message in progress, or at once when no message is in progress: no further command, copies to the inactive state, event "stopped". | none |
+| BC-RO-03 | The stop command (`Cmd_BcStop`) shall end the BC after the message in progress and the writing of its results, or at once when no message is in progress: no further command, copies to the inactive state, event "stopped". | none |
 | BC-RO-04 | Copies that are not complementary shall make the BC inactive in the same cycle: a transmission of the BC in progress shall end at once (`Tx_Abort`), no further word shall be presented, the copies shall be set to the inactive state in the next cycle and the event "role error" given. A single upset of either copy therefore never makes the core a bus controller. In a cycle with `ErrInj_RoleFlip` = '1' `RoleN` shall be inverted in the register. | MIL 4.4.2 |
 
 ### 2.3 Frames
@@ -231,10 +231,17 @@ it (BC-FT-03).
 | Frame | `D` us (at least 2000 us) | Next frame |
 | Memory request and response | One host access and `MemLatency_g` cycles (D8) | none needed |
 | Transmission | 33 words and `txLatency` (BC to RT with 32 data words); the fail-safe timer of the codec at 700 us | `Tx_Done` |
-| Stop command | End of the message in progress (bounded by the waits above) | Inactive |
+| Stop command | End of the message in progress and of its results (bounded by the waits above) | Inactive |
 
 The counters that do not end a wait (message count, frame count, frame number, request and done counts) wrap by
 design; the BC compares the request count only for equality.
+
+The time-out decision of BC-TM-02 is accurate to about 1.5 clock cycles. The BC computes the mid-sync crossing of
+the status word from its word event, which comes between half a cycle before and one cycle after `rxLatency`
+(`o1553_codec`), and compares whole cycles. A status word whose mid-sync crossing lies within 1.5 cycles of the
+time-out can therefore be decided either way; outside this band the decision is exact. For the same reason the gap
+of BC-TM-01 after a received word is between 0.5 and 2 cycles longer than `Cfg_BcGap`, never shorter; after a word
+of the BC it is exact.
 
 ## 4. Partner behaviour
 
@@ -286,7 +293,8 @@ design; the BC compares the request count only for equality.
 | Message would not end in its frame | Frame guard | Not sent | frame guard |
 | Refused by the profile check | BC-PC-02, BC-PC-03, BC-TD-02, BC-TD-03 | Not sent | refused |
 | Line not idle until the latest start | BC-TM-04 | Not sent | line busy |
-| Stop or role error during a message | BC-RO-03, BC-RO-04 | Message ended (role error: transmission aborted) | stopped |
+| Stop command during a message | BC-RO-03 | The message completes with its own result, then the BC ends | as the message |
+| Role error during a message | BC-RO-04 | Transmission aborted, BC inactive, no result written | none |
 | Role copies not complementary | BC-RO-04 | BC inactive, event | none |
 
 ## 6. Configuration parameters
