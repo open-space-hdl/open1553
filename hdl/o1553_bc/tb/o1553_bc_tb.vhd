@@ -669,6 +669,8 @@ begin
                     N0_v := 1 when t = 0 or t = 3 else 8 when t = 1 else 256;
                     K2_v := 3000 when t = 0 or t = 3 else 2000;
                     if t = 4 then
+                        -- 258 frames of 2000 us: the watchdog of the test is extended for them
+                        set_timeout(runner, 600 ms);
                         -- A broadcast message in the list of frame 0 only: frames 0 and 256
                         descSet(256, x"0000", tbCmd(31, '1', 31, 1));
                         frameSet(0);
@@ -743,7 +745,6 @@ begin
                 waitFrames(8);
                 -- Frame 0: the time synchronization message the delay after the tick, to the cycle, without data word
                 E_v := TbEv_v.get(TbEvFrameSync, 0);
-                log(ID_SEQUENCER, "port tick to Bc_FrameSync: " & to_string((E_v.T - T_v) / Period_c) & " cycles");
                 check_value(E_v.T - T_v, 1000 us + TickLatPort_c * Period_c, ERROR, "frame 0 the delay after the tick");
                 check_value(E_v.Data(7 downto 0), x"00", ERROR, "frame 0: Bc_FrameNum");
                 check_value(rxWord(0, CmdTsm_c, 0, 1).Data, CmdFs_c, ERROR, "no data word after 0xFFE1");
@@ -800,8 +801,6 @@ begin
                     TbCmdTick <= '0';
                     waitFrames(1);
                     E_v       := TbEv_v.get(TbEvFrameSync, 0);
-                    log(ID_SEQUENCER, "command tick to Bc_FrameSync: " & to_string((E_v.T - T_v) / Period_c) &
-                                      " cycles");
                     check_value(findTx(0, CmdTsm_c, 1), -1, ERROR, "port tick ignored with the command source");
                     if c = 0 then
                         check_value(E_v.T - T_v >= TickLatCmd_c * Period_c and
@@ -1393,8 +1392,6 @@ begin
                 checkResult(257, 1, 0, "no activity: no response");
                 N0_v         := 18 * Pre_c + SyncStages_g + glitchCycles(real(ClkFreqHz_g)) + 2;
                 T_v          := rxWord(0, tbCmd(6, '1', 31, 2), 0).TStart - rxWord(0, tbCmd(5, '1', 31, 2), 0).TRef;
-                log(ID_SEQUENCER, "no activity: next command " & to_string(T_v / Period_c) & " cycles after the " &
-                                  "reference crossing, decision at " & to_string(N0_v));
                 check_value(T_v, (N0_v + 4 + TxLatency_c) * Period_c, ERROR,
                             "no response decided at the bound without activity");
 
@@ -2446,9 +2443,11 @@ begin
 
                 check_value(result(256)(6), '0', ERROR, "buffer of the last frame");
 
-                -- 256 slots in the list: the latch walk is complete before the frame start with a latch time of
-                -- 200 us; with 20 us the frame starts late (below 38.4 MHz), the next frame on its nominal time
-                profileInit(1);
+                -- 256 slots in the list of frame index 0, one slot in the list of index 1 (N = 2, the list of index 1
+                -- after the 256 slots): the latch walk of frame 2 is complete before its start with a latch time of
+                -- 200 us; with 20 us frame 2 starts late (below 38.4 MHz), frame 3 on its nominal time
+                profileInit(2);
+                TbCfgFrames <= std_logic_vector(to_unsigned(2, 9));
                 descSet(259, x"0080", tbCmd(5, '1', 31, 2));
                 frameSet(0);
 
@@ -2456,22 +2455,27 @@ begin
                     slotSet(0, i, 259, i = 255);
                 end loop;
 
+                TbMem_v.hostWrite(FrameTab_c + 1, '1' & "00" & std_logic_vector(to_unsigned(List_c + 64 * 8, 13)));
+                slotSet(8, 0, 259, true);
+
                 for c in 0 to 1 loop
                     TbCfgLatchTime <= std_logic_vector(to_unsigned(200 - 180 * c, 10));
                     TbBus_v.clear;
-                    runFrames(3);
-                    T_v            := rxWord(0, CmdFs_c, 1).TMidSync - rxWord(0, CmdFs_c, 0).TMidSync;
+                    runFrames(4);
+                    T_v            := rxWord(0, CmdFs_c, 2).TMidSync - rxWord(0, CmdFs_c, 0).TMidSync;
+                    check_value(rxWord(0, CmdFs_c, 1).TMidSync - rxWord(0, CmdFs_c, 0).TMidSync, 3000 us, ERROR,
+                                "latch time " & to_string(200 - 180 * c) & " us: frame 1 (one slot) on time");
                     if c = 1 and 3 * 256 * Period_c > 20 us then
                         check_value(TbEv_v.count(TbEvLate) >= 1, ERROR, "frame late with a latch time of 20 us");
-                        check_value(T_v > 3000 us, ERROR, "frame 1 late with a latch time of 20 us");
+                        check_value(T_v > 6000 us, ERROR, "frame 2 late with a latch time of 20 us");
                     else
                         check_value(TbEv_v.count(TbEvLate), 0, ERROR,
                                     "latch time " & to_string(200 - 180 * c) & " us: no late frame");
-                        check_value(T_v, 3000 us, ERROR,
-                                    "latch time " & to_string(200 - 180 * c) & " us: frame 1 on time");
+                        check_value(T_v, 6000 us, ERROR,
+                                    "latch time " & to_string(200 - 180 * c) & " us: frame 2 on time");
                     end if;
-                    check_value(rxWord(0, CmdFs_c, 2).TMidSync - rxWord(0, CmdFs_c, 0).TMidSync, 6000 us, ERROR,
-                                "latch time " & to_string(200 - 180 * c) & " us: frame 2 on its nominal time");
+                    check_value(rxWord(0, CmdFs_c, 3).TMidSync - rxWord(0, CmdFs_c, 0).TMidSync, 9000 us, ERROR,
+                                "latch time " & to_string(200 - 180 * c) & " us: frame 3 on its nominal time");
                 end loop;
 
                 TbCfgLatchTime <= std_logic_vector(to_unsigned(200, 10));

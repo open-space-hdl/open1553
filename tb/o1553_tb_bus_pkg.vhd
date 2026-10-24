@@ -103,14 +103,15 @@ package o1553_tb_bus_pkg is
     -- other data), Parity the parity bit, Sync the sync (valid word of the other sync type), Drop the whole word
     type TbEchoFault_t is (TbEchoNone, TbEchoFlipBit, TbEchoFlipTwoBits, TbEchoParity, TbEchoSync, TbEchoDrop);
 
-    constant TbQueue_c : positive := 256;
-    constant TbLog_c   : positive := 2048;
+    constant TbQueue_c  : positive := 256;
+    constant TbLog_c    : positive := 2048;
+    constant TbTxnLog_c : positive := 1024;
 
     type TbWordArr_t is array (0 to TbQueue_c - 1) of TbWord_t;
 
     type TbLogArr_t is array (0 to TbLog_c - 1) of TbLog_t;
 
-    type TbTxnArr_t is array (0 to 255) of TbTxn_t;
+    type TbTxnArr_t is array (0 to TbTxnLog_c - 1) of TbTxn_t;
 
     type TbBus_t is protected
 
@@ -473,7 +474,7 @@ package body o1553_tb_bus_pkg is
             b     : natural;
             entry : TbTxn_t) is
         begin
-            assert TxnCnt_v(b) < 256
+            assert TxnCnt_v(b) < TbTxnLog_c
                 report "o1553_tb_bus: log of transmissions full"
                 severity failure;
             Txn_v(b)(TxnCnt_v(b)) := entry;
