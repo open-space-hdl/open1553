@@ -394,7 +394,7 @@ Address 0x0088: Bus per RT address for the messages that select it.
 
 | Bits | Field | Access | Reset | Description |
 | --- | --- | --- | --- | --- |
-| 31:0 | BUS | RW | 0 | Bus B (1) or A (0) per RT address; bit 31 for broadcast and synchronization messages (Cfg_BcRtBus) |
+| 31:0 | BUS | RW | 0 | Bus B (1) or A (0) per RT address; bit 31 for the synchronization messages and the broadcast messages whose control word selects this register (Cfg_BcRtBus) |
 
 ### BC_FRAME_RSVD
 
