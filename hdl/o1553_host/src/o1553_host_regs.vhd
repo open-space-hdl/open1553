@@ -7,8 +7,8 @@
 -- Description
 ---------------------------------------------------------------------------------------------------
 -- Register file of the Open1553 host interface (HI-2, HI-4) with the EDAC monitor (HI-5): configuration
--- of the RT and the codec, commands, status, the indices of the event log, the interrupt flags and the
--- error counters of the buffer memory. The addresses and fields come from the generated o1553_regs_pkg.
+-- of the RT, the BC and the codec, commands, status, the indices of the event log, the interrupt flags and
+-- the error counters of the buffer memory. The addresses and fields come from the generated o1553_regs_pkg.
 --
 -- Documentation: hdl/o1553_host/docs/architecture.md (sections 3, 6 and 7), docs/register_map.md
 
@@ -30,79 +30,115 @@ library work;
 ---------------------------------------------------------------------------------------------------
 entity o1553_host_regs is
     generic (
-        ClkFreq_g : real
+        ClkFreq_g          : real;
+        IncludeBc_g        : boolean := false;
+        AllowOpenProfile_g : boolean := false
     );
     port (
-        Clk              : in    std_logic;
-        Rst              : in    std_logic;
+        Clk               : in    std_logic;
+        Rst               : in    std_logic;
         -- Register accesses of the host port (address bits 14 to 0)
-        Reg_Addr         : in    std_logic_vector(14 downto 0);
-        Reg_Wr           : in    std_logic;
-        Reg_ByteEna      : in    std_logic_vector(3 downto 0);
-        Reg_WrData       : in    std_logic_vector(31 downto 0);
-        Reg_Rd           : in    std_logic;
-        Reg_RdData       : out   std_logic_vector(31 downto 0);
-        Reg_RdValid      : out   std_logic;
-        Irq              : out   std_logic;
+        Reg_Addr          : in    std_logic_vector(14 downto 0);
+        Reg_Wr            : in    std_logic;
+        Reg_ByteEna       : in    std_logic_vector(3 downto 0);
+        Reg_WrData        : in    std_logic_vector(31 downto 0);
+        Reg_Rd            : in    std_logic;
+        Reg_RdData        : out   std_logic_vector(31 downto 0);
+        Reg_RdValid       : out   std_logic;
+        Irq               : out   std_logic;
         -- Buffer memory
-        Mem_InitDone     : in    std_logic;
-        Scrub_Enable     : out   std_logic;
-        Scrub_PassDone   : in    std_logic;
-        Scrub_Overrun    : in    std_logic;
-        Ecc_Sec          : in    std_logic_vector(2 downto 0);
-        Ecc_Ded          : in    std_logic_vector(2 downto 0);
-        Ecc_DedEvent     : out   std_logic;
+        Mem_InitDone      : in    std_logic;
+        Scrub_Enable      : out   std_logic;
+        Scrub_PassDone    : in    std_logic;
+        Scrub_Overrun     : in    std_logic;
+        Ecc_Sec           : in    std_logic_vector(2 downto 0);
+        Ecc_Ded           : in    std_logic_vector(2 downto 0);
+        Ecc_DedEvent      : out   std_logic;
         -- Event log and time base
-        Log_WrIdx        : out   std_logic_vector(7 downto 0);
-        Log_Push         : in    std_logic;
-        Log_Irq          : in    std_logic;
-        Time_Tag         : in    std_logic_vector(31 downto 0);
+        Log_WrIdx         : out   std_logic_vector(7 downto 0);
+        Log_Push          : in    std_logic;
+        Log_Irq           : in    std_logic;
+        Time_Tag          : in    std_logic_vector(31 downto 0);
         -- Indications of the RT
-        Rt_TimeSync      : in    std_logic;
-        Rt_FrameSync     : in    std_logic;
-        Rt_SyncData      : in    std_logic_vector(15 downto 0);
-        Rt_ResetReq      : in    std_logic;
-        Rt_SelfTestReq   : in    std_logic;
+        Rt_TimeSync       : in    std_logic;
+        Rt_FrameSync      : in    std_logic;
+        Rt_SyncData       : in    std_logic_vector(15 downto 0);
+        Rt_ResetReq       : in    std_logic;
+        Rt_SelfTestReq    : in    std_logic;
         -- Configuration of the RT
-        Cfg_RtEn         : out   std_logic;
-        Cfg_BcstEn       : out   std_logic;
-        Cfg_IllegalEn    : out   std_logic;
-        Cfg_LogErrors    : out   std_logic;
-        Cfg_RespTime     : out   std_logic_vector(15 downto 0);
-        Cfg_ServiceReq   : out   std_logic;
-        Cfg_Busy         : out   std_logic;
-        Cfg_SubsysFlag   : out   std_logic;
-        Cfg_TermFlag     : out   std_logic;
-        Cfg_Vector       : out   std_logic_vector(15 downto 0);
-        Cfg_BitHost      : out   std_logic_vector(7 downto 0);
-        Cfg_BitClr       : out   std_logic_vector(7 downto 0);
-        Cfg_WrapEn       : out   std_logic;
-        Cfg_TimeEn       : out   std_logic;
-        Cfg_FrameEn      : out   std_logic;
-        Cfg_HealthEn     : out   std_logic;
-        Cfg_HealthSet    : out   std_logic_vector(15 downto 0);
-        Cfg_AddrCheck    : out   std_logic;
+        Cfg_RtEn          : out   std_logic;
+        Cfg_BcstEn        : out   std_logic;
+        Cfg_IllegalEn     : out   std_logic;
+        Cfg_LogErrors     : out   std_logic;
+        Cfg_RespTime      : out   std_logic_vector(15 downto 0);
+        Cfg_ServiceReq    : out   std_logic;
+        Cfg_Busy          : out   std_logic;
+        Cfg_SubsysFlag    : out   std_logic;
+        Cfg_TermFlag      : out   std_logic;
+        Cfg_Vector        : out   std_logic_vector(15 downto 0);
+        Cfg_BitHost       : out   std_logic_vector(7 downto 0);
+        Cfg_BitClr        : out   std_logic_vector(7 downto 0);
+        Cfg_WrapEn        : out   std_logic;
+        Cfg_TimeEn        : out   std_logic;
+        Cfg_FrameEn       : out   std_logic;
+        Cfg_HealthEn      : out   std_logic;
+        Cfg_HealthSet     : out   std_logic_vector(15 downto 0);
+        Cfg_AddrCheck     : out   std_logic;
         -- State of the RT
-        Stat_Addr        : in    std_logic_vector(4 downto 0);
-        Stat_AddrValid   : in    std_logic;
-        Stat_AddrErr     : in    std_logic_vector(1 downto 0);
-        Stat_StatusWord  : in    std_logic_vector(15 downto 0);
-        Stat_LastCmd     : in    std_logic_vector(15 downto 0);
-        Stat_Bit         : in    std_logic_vector(15 downto 0);
-        Stat_TfInhibit   : in    std_logic;
-        Stat_Health      : in    std_logic_vector(15 downto 0);
-        Stat_Frame       : in    std_logic_vector(7 downto 0);
-        Stat_TxInUse     : in    std_logic;
-        Stat_TxInUseSa   : in    std_logic_vector(4 downto 0);
-        Stat_TxInUseBuf  : in    std_logic;
-        Stat_TxInUsePend : in    std_logic;
-        Stat_MsgActive   : in    std_logic;
+        Stat_Addr         : in    std_logic_vector(4 downto 0);
+        Stat_AddrValid    : in    std_logic;
+        Stat_AddrErr      : in    std_logic_vector(1 downto 0);
+        Stat_StatusWord   : in    std_logic_vector(15 downto 0);
+        Stat_LastCmd      : in    std_logic_vector(15 downto 0);
+        Stat_Bit          : in    std_logic_vector(15 downto 0);
+        Stat_TfInhibit    : in    std_logic;
+        Stat_Health       : in    std_logic_vector(15 downto 0);
+        Stat_Frame        : in    std_logic_vector(7 downto 0);
+        Stat_TxInUse      : in    std_logic;
+        Stat_TxInUseSa    : in    std_logic_vector(4 downto 0);
+        Stat_TxInUseBuf   : in    std_logic;
+        Stat_TxInUsePend  : in    std_logic;
+        Stat_MsgActive    : in    std_logic;
         -- Configuration and state of the codec
-        Cfg_BusEn        : out   std_logic_vector(1 downto 0);
-        Cfg_MonEn        : out   std_logic;
-        Stat_TxEn        : in    std_logic_vector(1 downto 0);
-        Stat_Shutdown    : in    std_logic_vector(1 downto 0);
-        Stat_FailSafe    : in    std_logic_vector(1 downto 0)
+        Cfg_BusEn         : out   std_logic_vector(1 downto 0);
+        Cfg_MonEn         : out   std_logic;
+        Stat_TxEn         : in    std_logic_vector(1 downto 0);
+        Stat_Shutdown     : in    std_logic_vector(1 downto 0);
+        Stat_FailSafe     : in    std_logic_vector(1 downto 0);
+        -- Configuration and commands of the BC (o1553_bc architecture sections 3.1 and 3.2)
+        Cfg_BcProfile     : out   std_logic_vector(1 downto 0);
+        Cfg_BcTimeSync    : out   std_logic;
+        Cfg_BcTickSrc     : out   std_logic;
+        Cfg_BcFrames      : out   std_logic_vector(8 downto 0);
+        Cfg_BcFrameTime   : out   std_logic_vector(19 downto 0);
+        Cfg_BcTickTimeout : out   std_logic_vector(23 downto 0);
+        Cfg_BcTsDelay     : out   std_logic_vector(15 downto 0);
+        Cfg_BcLatchTime   : out   std_logic_vector(9 downto 0);
+        Cfg_BcTimeout     : out   std_logic_vector(15 downto 0);
+        Cfg_BcGap         : out   std_logic_vector(15 downto 0);
+        Cfg_BcFrameTable  : out   std_logic_vector(12 downto 0);
+        Cfg_BcStatusTable : out   std_logic_vector(7 downto 0);
+        Cfg_BcRtBus       : out   std_logic_vector(31 downto 0);
+        Cfg_BcFrameRsvd   : out   std_logic_vector(7 downto 0);
+        Cmd_BcStart       : out   std_logic;
+        Cmd_BcStop        : out   std_logic;
+        Cmd_BcTick        : out   std_logic;
+        Cmd_BcFsClr       : out   std_logic_vector(1 downto 0);
+        -- State and events of the BC (o1553_bc architecture section 3.3)
+        Stat_BcActive     : in    std_logic;
+        Stat_BcState      : in    std_logic_vector(1 downto 0);
+        Stat_BcFrameNum   : in    std_logic_vector(7 downto 0);
+        Stat_BcFrameCount : in    std_logic_vector(15 downto 0);
+        Ev_BcFrame        : in    std_logic;
+        Ev_BcBusy         : in    std_logic;
+        Ev_BcNotSent      : in    std_logic;
+        Ev_BcLate         : in    std_logic;
+        Ev_BcTickMissing  : in    std_logic;
+        Ev_BcTickEarly    : in    std_logic;
+        Ev_BcListEnd      : in    std_logic;
+        Ev_BcStopped      : in    std_logic;
+        Ev_BcStartRefused : in    std_logic;
+        Ev_BcRoleErr      : in    std_logic
     );
 end entity;
 
@@ -115,32 +151,49 @@ architecture rtl of o1553_host_regs is
     constant ControlMask_c : std_logic_vector(31 downto 0) := x"000F033F";
 
     -- Interrupt flags
-    constant Flags_c : positive := IrqFlagsScrubOvr_c + 1;
+    constant Flags_c : positive := IrqFlagsBcRoleErr_c + 1;
 
     type TwoProcess_r is record
         -- Configuration
-        Control   : std_logic_vector(31 downto 0);
-        RespTime  : std_logic_vector(15 downto 0);
-        TermCond  : std_logic_vector(3 downto 0);
-        Vector    : std_logic_vector(15 downto 0);
-        BitHost   : std_logic_vector(7 downto 0);
+        Control       : std_logic_vector(31 downto 0);
+        RespTime      : std_logic_vector(15 downto 0);
+        TermCond      : std_logic_vector(3 downto 0);
+        Vector        : std_logic_vector(15 downto 0);
+        BitHost       : std_logic_vector(7 downto 0);
         -- Command pulses
-        AddrCheck : std_logic;
-        EccClr    : std_logic;
-        BitClr    : std_logic_vector(7 downto 0);
-        HealthSet : std_logic_vector(15 downto 0);
+        AddrCheck     : std_logic;
+        EccClr        : std_logic;
+        BitClr        : std_logic_vector(7 downto 0);
+        HealthSet     : std_logic_vector(15 downto 0);
+        -- Configuration and command pulses of the BC
+        BcControl     : std_logic_vector(3 downto 0);
+        BcFrames      : std_logic_vector(8 downto 0);
+        BcFrameTime   : std_logic_vector(19 downto 0);
+        BcTickTimeout : std_logic_vector(23 downto 0);
+        BcTsDelay     : std_logic_vector(15 downto 0);
+        BcLatchTime   : std_logic_vector(9 downto 0);
+        BcTimeout     : std_logic_vector(15 downto 0);
+        BcGap         : std_logic_vector(15 downto 0);
+        BcFrameTable  : std_logic_vector(12 downto 0);
+        BcStatusTable : std_logic_vector(7 downto 0);
+        BcRtBus       : std_logic_vector(31 downto 0);
+        BcFrameRsvd   : std_logic_vector(7 downto 0);
+        BcStart       : std_logic;
+        BcStop        : std_logic;
+        BcTick        : std_logic;
+        BcFsClr       : std_logic_vector(1 downto 0);
         -- Event log and interrupts
-        WrIdx     : unsigned(7 downto 0);
-        RdIdx     : std_logic_vector(7 downto 0);
-        Flags     : std_logic_vector(Flags_c - 1 downto 0);
-        Enable    : std_logic_vector(Flags_c - 1 downto 0);
-        BitLast   : std_logic_vector(7 downto 0);
-        SyncData  : std_logic_vector(15 downto 0);
-        Passes    : unsigned(15 downto 0);
-        Irq       : std_logic;
+        WrIdx         : unsigned(7 downto 0);
+        RdIdx         : std_logic_vector(7 downto 0);
+        Flags         : std_logic_vector(Flags_c - 1 downto 0);
+        Enable        : std_logic_vector(Flags_c - 1 downto 0);
+        BitLast       : std_logic_vector(7 downto 0);
+        SyncData      : std_logic_vector(15 downto 0);
+        Passes        : unsigned(15 downto 0);
+        Irq           : std_logic;
         -- Read response
-        RdData    : std_logic_vector(31 downto 0);
-        RdValid   : std_logic;
+        RdData        : std_logic_vector(31 downto 0);
+        RdValid       : std_logic;
     end record;
 
     signal r, r_next : TwoProcess_r;
@@ -191,6 +244,10 @@ begin
         v.EccClr    := '0';
         v.BitClr    := (others => '0');
         v.HealthSet := (others => '0');
+        v.BcStart   := '0';
+        v.BcStop    := '0';
+        v.BcTick    := '0';
+        v.BcFsClr   := (others => '0');
         v.RdValid   := '0';
 
         Addr_v  := to_integer(unsigned(Reg_Addr(14 downto 2) & "00"));
@@ -247,6 +304,67 @@ begin
                     Img_v    := (Img_v and not Mask_v) or Ones_v;
                     v.Enable := Img_v(Flags_c - 1 downto 0);
 
+                -- BC (HI-RF-06, HI-RF-07)
+                when RegBcControl_c =>
+                    Img_v       := x"0000000" & r.BcControl;
+                    Img_v       := (Img_v and not Mask_v) or Ones_v;
+                    v.BcControl := Img_v(BcControlTickSrc_c downto BcControlProfileLo_c);
+
+                when RegBcFrames_c =>
+                    Img_v      := (31 downto 9 => '0') & r.BcFrames;
+                    Img_v      := (Img_v and not Mask_v) or Ones_v;
+                    v.BcFrames := Img_v(BcFramesNHi_c downto BcFramesNLo_c);
+
+                when RegBcFrameTime_c =>
+                    Img_v         := x"000" & r.BcFrameTime;
+                    Img_v         := (Img_v and not Mask_v) or Ones_v;
+                    v.BcFrameTime := Img_v(BcFrameTimeDHi_c downto BcFrameTimeDLo_c);
+
+                when RegBcTickTimeout_c =>
+                    Img_v           := x"00" & r.BcTickTimeout;
+                    Img_v           := (Img_v and not Mask_v) or Ones_v;
+                    v.BcTickTimeout := Img_v(BcTickTimeoutTimeoutHi_c downto BcTickTimeoutTimeoutLo_c);
+
+                when RegBcTsDelay_c =>
+                    Img_v       := x"0000" & r.BcTsDelay;
+                    Img_v       := (Img_v and not Mask_v) or Ones_v;
+                    v.BcTsDelay := Img_v(BcTsDelayDelayHi_c downto BcTsDelayDelayLo_c);
+
+                when RegBcLatchTime_c =>
+                    Img_v         := (31 downto 10 => '0') & r.BcLatchTime;
+                    Img_v         := (Img_v and not Mask_v) or Ones_v;
+                    v.BcLatchTime := Img_v(BcLatchTimeLatchTimeHi_c downto BcLatchTimeLatchTimeLo_c);
+
+                when RegBcTimeout_c =>
+                    Img_v       := x"0000" & r.BcTimeout;
+                    Img_v       := (Img_v and not Mask_v) or Ones_v;
+                    v.BcTimeout := Img_v(BcTimeoutTimeoutHi_c downto BcTimeoutTimeoutLo_c);
+
+                when RegBcGap_c =>
+                    Img_v   := x"0000" & r.BcGap;
+                    Img_v   := (Img_v and not Mask_v) or Ones_v;
+                    v.BcGap := Img_v(BcGapGapHi_c downto BcGapGapLo_c);
+
+                when RegBcTables_c =>
+                    Img_v           := x"00" & r.BcStatusTable & "000" & r.BcFrameTable;
+                    Img_v           := (Img_v and not Mask_v) or Ones_v;
+                    v.BcFrameTable  := Img_v(BcTablesFrameTableHi_c downto BcTablesFrameTableLo_c);
+                    v.BcStatusTable := Img_v(BcTablesStatusTableHi_c downto BcTablesStatusTableLo_c);
+
+                when RegBcRtBus_c =>
+                    v.BcRtBus := (r.BcRtBus and not Mask_v) or Ones_v;
+
+                when RegBcFrameRsvd_c =>
+                    Img_v         := x"000000" & r.BcFrameRsvd;
+                    Img_v         := (Img_v and not Mask_v) or Ones_v;
+                    v.BcFrameRsvd := Img_v(BcFrameRsvdRsvdHi_c downto BcFrameRsvdRsvdLo_c);
+
+                when RegBcCommand_c =>
+                    v.BcStart := Ones_v(BcCommandStart_c);
+                    v.BcStop  := Ones_v(BcCommandStop_c);
+                    v.BcTick  := Ones_v(BcCommandTick_c);
+                    v.BcFsClr := Ones_v(BcCommandFsClrHi_c downto BcCommandFsClrLo_c);
+
                 when others =>
                     null;
 
@@ -273,8 +391,19 @@ begin
         Set_v(IrqFlagsEccSec_c)    := EccEvtSec;
         Set_v(IrqFlagsEccDed_c)    := EccEvtDed;
         Set_v(IrqFlagsScrubOvr_c)  := Scrub_Overrun;
-        v.Flags                    := (r.Flags and not Clear_v) or Set_v;
-        v.BitLast                  := Stat_Bit(7 downto 0);
+        -- Events of the BC (HI-EV-06)
+        Set_v(IrqFlagsBcFrame_c)        := Ev_BcFrame;
+        Set_v(IrqFlagsBcBusy_c)         := Ev_BcBusy;
+        Set_v(IrqFlagsBcNotSent_c)      := Ev_BcNotSent;
+        Set_v(IrqFlagsBcLate_c)         := Ev_BcLate;
+        Set_v(IrqFlagsBcTickMissing_c)  := Ev_BcTickMissing;
+        Set_v(IrqFlagsBcTickEarly_c)    := Ev_BcTickEarly;
+        Set_v(IrqFlagsBcListEnd_c)      := Ev_BcListEnd;
+        Set_v(IrqFlagsBcStopped_c)      := Ev_BcStopped;
+        Set_v(IrqFlagsBcStartRefused_c) := Ev_BcStartRefused;
+        Set_v(IrqFlagsBcRoleErr_c)      := Ev_BcRoleErr;
+        v.Flags                         := (r.Flags and not Clear_v) or Set_v;
+        v.BitLast                       := Stat_Bit(7 downto 0);
 
         -- Interrupt output (HI-EV-04)
         v.Irq := toSl((v.Flags and v.Enable) /= (Flags_c - 1 downto 0 => '0'));
@@ -346,7 +475,9 @@ begin
                 Rd_v(BusStatusFailSafeHi_c downto BusStatusFailSafeLo_c) := Stat_FailSafe;
 
             when RegCoreStatus_c =>
-                Rd_v(CoreStatusInitDone_c) := Mem_InitDone;
+                Rd_v(CoreStatusInitDone_c)    := Mem_InitDone;
+                Rd_v(CoreStatusBcIncluded_c)  := toSl(IncludeBc_g);
+                Rd_v(CoreStatusOpenProfile_c) := toSl(AllowOpenProfile_g);
 
             when RegTimeTag_c =>
                 Rd_v := Time_Tag;
@@ -380,6 +511,48 @@ begin
 
             when RegScrubPasses_c =>
                 Rd_v(ScrubPassesPassesHi_c downto ScrubPassesPassesLo_c) := std_logic_vector(r.Passes);
+
+            when RegBcControl_c =>
+                Rd_v(BcControlTickSrc_c downto BcControlProfileLo_c) := r.BcControl;
+
+            when RegBcFrames_c =>
+                Rd_v(BcFramesNHi_c downto BcFramesNLo_c) := r.BcFrames;
+
+            when RegBcFrameTime_c =>
+                Rd_v(BcFrameTimeDHi_c downto BcFrameTimeDLo_c) := r.BcFrameTime;
+
+            when RegBcTickTimeout_c =>
+                Rd_v(BcTickTimeoutTimeoutHi_c downto BcTickTimeoutTimeoutLo_c) := r.BcTickTimeout;
+
+            when RegBcTsDelay_c =>
+                Rd_v(BcTsDelayDelayHi_c downto BcTsDelayDelayLo_c) := r.BcTsDelay;
+
+            when RegBcLatchTime_c =>
+                Rd_v(BcLatchTimeLatchTimeHi_c downto BcLatchTimeLatchTimeLo_c) := r.BcLatchTime;
+
+            when RegBcTimeout_c =>
+                Rd_v(BcTimeoutTimeoutHi_c downto BcTimeoutTimeoutLo_c) := r.BcTimeout;
+
+            when RegBcGap_c =>
+                Rd_v(BcGapGapHi_c downto BcGapGapLo_c) := r.BcGap;
+
+            when RegBcTables_c =>
+                Rd_v(BcTablesFrameTableHi_c downto BcTablesFrameTableLo_c)   := r.BcFrameTable;
+                Rd_v(BcTablesStatusTableHi_c downto BcTablesStatusTableLo_c) := r.BcStatusTable;
+
+            when RegBcRtBus_c =>
+                Rd_v := r.BcRtBus;
+
+            when RegBcFrameRsvd_c =>
+                Rd_v(BcFrameRsvdRsvdHi_c downto BcFrameRsvdRsvdLo_c) := r.BcFrameRsvd;
+
+            when RegBcStatus_c =>
+                Rd_v(BcStatusActive_c)                                 := Stat_BcActive;
+                Rd_v(BcStatusStateHi_c downto BcStatusStateLo_c)       := Stat_BcState;
+                Rd_v(BcStatusFrameNumHi_c downto BcStatusFrameNumLo_c) := Stat_BcFrameNum;
+
+            when RegBcFrameCount_c =>
+                Rd_v(BcFrameCountCountHi_c downto BcFrameCountCountLo_c) := Stat_BcFrameCount;
 
             when others =>
                 null;
@@ -425,31 +598,66 @@ begin
     Cfg_AddrCheck  <= r.AddrCheck;
     Cfg_BusEn      <= r.Control(ControlBusEnHi_c downto ControlBusEnLo_c);
     Cfg_MonEn      <= r.Control(ControlMonEn_c);
+    -- BC
+    Cfg_BcProfile     <= r.BcControl(BcControlProfileHi_c downto BcControlProfileLo_c);
+    Cfg_BcTimeSync    <= r.BcControl(BcControlTimeSync_c);
+    Cfg_BcTickSrc     <= r.BcControl(BcControlTickSrc_c);
+    Cfg_BcFrames      <= r.BcFrames;
+    Cfg_BcFrameTime   <= r.BcFrameTime;
+    Cfg_BcTickTimeout <= r.BcTickTimeout;
+    Cfg_BcTsDelay     <= r.BcTsDelay;
+    Cfg_BcLatchTime   <= r.BcLatchTime;
+    Cfg_BcTimeout     <= r.BcTimeout;
+    Cfg_BcGap         <= r.BcGap;
+    Cfg_BcFrameTable  <= r.BcFrameTable;
+    Cfg_BcStatusTable <= r.BcStatusTable;
+    Cfg_BcRtBus       <= r.BcRtBus;
+    Cfg_BcFrameRsvd   <= r.BcFrameRsvd;
+    Cmd_BcStart       <= r.BcStart;
+    Cmd_BcStop        <= r.BcStop;
+    Cmd_BcTick        <= r.BcTick;
+    Cmd_BcFsClr       <= r.BcFsClr;
 
     p_seq : process (Clk) is
     begin
         if rising_edge(Clk) then
             r <= r_next;
             if Rst = '1' then
-                r.Control   <= RegControlReset_c;
-                r.RespTime  <= respTimeReset(ClkFreq_g);
-                r.TermCond  <= (others => '0');
-                r.Vector    <= (others => '0');
-                r.BitHost   <= (others => '0');
-                r.AddrCheck <= '0';
-                r.EccClr    <= '0';
-                r.BitClr    <= (others => '0');
-                r.HealthSet <= (others => '0');
-                r.WrIdx     <= (others => '0');
-                r.RdIdx     <= (others => '0');
-                r.Flags     <= (others => '0');
-                r.Enable    <= (others => '0');
-                r.BitLast   <= (others => '0');
-                r.SyncData  <= (others => '0');
-                r.Passes    <= (others => '0');
-                r.Irq       <= '0';
-                r.RdData    <= (others => '0');
-                r.RdValid   <= '0';
+                r.Control       <= RegControlReset_c;
+                r.RespTime      <= respTimeReset(ClkFreq_g);
+                r.TermCond      <= (others => '0');
+                r.Vector        <= (others => '0');
+                r.BitHost       <= (others => '0');
+                r.AddrCheck     <= '0';
+                r.EccClr        <= '0';
+                r.BitClr        <= (others => '0');
+                r.HealthSet     <= (others => '0');
+                r.BcControl     <= RegBcControlReset_c(BcControlTickSrc_c downto BcControlProfileLo_c);
+                r.BcFrames      <= RegBcFramesReset_c(BcFramesNHi_c downto BcFramesNLo_c);
+                r.BcFrameTime   <= RegBcFrameTimeReset_c(BcFrameTimeDHi_c downto BcFrameTimeDLo_c);
+                r.BcTickTimeout <= RegBcTickTimeoutReset_c(BcTickTimeoutTimeoutHi_c downto BcTickTimeoutTimeoutLo_c);
+                r.BcTsDelay     <= RegBcTsDelayReset_c(BcTsDelayDelayHi_c downto BcTsDelayDelayLo_c);
+                r.BcLatchTime   <= RegBcLatchTimeReset_c(BcLatchTimeLatchTimeHi_c downto BcLatchTimeLatchTimeLo_c);
+                r.BcTimeout     <= bcTimeoutReset(ClkFreq_g);
+                r.BcGap         <= bcGapReset(ClkFreq_g);
+                r.BcFrameTable  <= RegBcTablesReset_c(BcTablesFrameTableHi_c downto BcTablesFrameTableLo_c);
+                r.BcStatusTable <= RegBcTablesReset_c(BcTablesStatusTableHi_c downto BcTablesStatusTableLo_c);
+                r.BcRtBus       <= RegBcRtBusReset_c;
+                r.BcFrameRsvd   <= RegBcFrameRsvdReset_c(BcFrameRsvdRsvdHi_c downto BcFrameRsvdRsvdLo_c);
+                r.BcStart       <= '0';
+                r.BcStop        <= '0';
+                r.BcTick        <= '0';
+                r.BcFsClr       <= (others => '0');
+                r.WrIdx         <= (others => '0');
+                r.RdIdx         <= (others => '0');
+                r.Flags         <= (others => '0');
+                r.Enable        <= (others => '0');
+                r.BitLast       <= (others => '0');
+                r.SyncData      <= (others => '0');
+                r.Passes        <= (others => '0');
+                r.Irq           <= '0';
+                r.RdData        <= (others => '0');
+                r.RdValid       <= '0';
             end if;
         end if;
     end process;

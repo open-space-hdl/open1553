@@ -44,12 +44,28 @@ else:
 
 from vunit import VUnit  # noqa: E402  (import after the simulator selection)
 from vunit.sim_if.ghdl import GHDLInterface  # noqa: E402
+from vunit.sim_if.modelsim import ModelSimInterface  # noqa: E402
+
+# VHDL assertion stop level of the simulations that do not stop at severity error: (test bench, configuration) ->
+# level. Every other simulation stops at error, so that an assertion of the RTL fails it.
+STOP_LEVELS = {("o1553_core_role_tb", "coincidence"): "failure"}
+
+
+def check_stop_level(config):
+    """The stop level of a simulation must be that of STOP_LEVELS, or error, so that the option of one test cannot leak
+    into another."""
+    expected = STOP_LEVELS.get((config.entity_name, config.name), "error")
+    if config.vhdl_assert_stop_level != expected:
+        sys.exit(f"{config.entity_name}.{config.name}: assertion stop level {config.vhdl_assert_stop_level}, "
+                 f"expected {expected}")
+    return expected
 
 
 def own_sim_flags(get_command):
     """VUnit 5.0.0.dev7 appends the generics of a test to the list of the option ghdl.sim_flags in place, and all
     configurations share that list, so a GHDL simulation inherited the generics of the tests started before it. Every
-    simulation gets its own copy of the list, and the command must carry exactly the generics of its configuration."""
+    simulation gets its own copy of the list, and the command must carry exactly the generics of its configuration
+    and the assertion stop level of check_stop_level."""
 
     def wrapper(self, config, *args, **kwargs):
         config.sim_options = {**config.sim_options,
@@ -59,12 +75,29 @@ def own_sim_flags(get_command):
         expected = [f"-g{name}={value}" for name, value in config.generics.items()]
         if generics != expected:
             sys.exit(f"GHDL command with the generics {generics}, expected {expected}")
+        levels = [arg for arg in cmd if arg.startswith("--assert-level=")]
+        if levels != [f"--assert-level={check_stop_level(config)}"]:
+            sys.exit(f"GHDL command with the assertion levels {levels}")
         return cmd
 
     return wrapper
 
 
+def own_stop_level(create_load_function):
+    """QuestaSim: the load script must set the assertion stop level of check_stop_level."""
+
+    def wrapper(self, test_suite_name, config, *args, **kwargs):
+        tcl = create_load_function(self, test_suite_name, config, *args, **kwargs)
+        level = {"warning": 1, "error": 2, "failure": 3}[check_stop_level(config)]
+        if f"set BreakOnAssertion {level}" not in tcl:
+            sys.exit(f"QuestaSim load script of {config.entity_name}.{config.name} without BreakOnAssertion {level}")
+        return tcl
+
+    return wrapper
+
+
 GHDLInterface._get_command = own_sim_flags(GHDLInterface._get_command)
+ModelSimInterface._create_load_function = own_stop_level(ModelSimInterface._create_load_function)
 
 # Open Logic areas compiled into the library olo (the fix area is not used)
 OLO_AREAS = ("base", "axi", "intf", "ft")

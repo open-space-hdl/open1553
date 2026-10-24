@@ -25,36 +25,50 @@ package o1553_regs_pkg is
     -----------------------------------------------------------------------------------------------
     -- Identification
     -----------------------------------------------------------------------------------------------
-    constant RegMapId_c : std_logic_vector(31 downto 0) := x"15530001";
+    constant RegMapId_c : std_logic_vector(31 downto 0) := x"15530002";
 
     -----------------------------------------------------------------------------------------------
     -- Register addresses (byte addresses)
     -----------------------------------------------------------------------------------------------
-    constant RegId_c          : natural := 16#0000#;
-    constant RegControl_c     : natural := 16#0004#;
-    constant RegCommand_c     : natural := 16#0008#;
-    constant RegRespTime_c    : natural := 16#000C#;
-    constant RegTermCond_c    : natural := 16#0010#;
-    constant RegVector_c      : natural := 16#0014#;
-    constant RegBit_c         : natural := 16#0018#;
-    constant RegHealth_c      : natural := 16#001C#;
-    constant RegRtAddress_c   : natural := 16#0020#;
-    constant RegRtStatus_c    : natural := 16#0024#;
-    constant RegRtLastCmd_c   : natural := 16#0028#;
-    constant RegRtFrame_c     : natural := 16#002C#;
-    constant RegTxInUse_c     : natural := 16#0030#;
-    constant RegBusStatus_c   : natural := 16#0034#;
-    constant RegCoreStatus_c  : natural := 16#0038#;
-    constant RegTimeTag_c     : natural := 16#003C#;
-    constant RegLogWrIdx_c    : natural := 16#0040#;
-    constant RegLogRdIdx_c    : natural := 16#0044#;
-    constant RegIrqFlags_c    : natural := 16#0048#;
-    constant RegIrqEnable_c   : natural := 16#004C#;
-    constant RegSyncData_c    : natural := 16#0050#;
-    constant RegEccProtocol_c : natural := 16#0054#;
-    constant RegEccHost_c     : natural := 16#0058#;
-    constant RegEccScrub_c    : natural := 16#005C#;
-    constant RegScrubPasses_c : natural := 16#0060#;
+    constant RegId_c            : natural := 16#0000#;
+    constant RegControl_c       : natural := 16#0004#;
+    constant RegCommand_c       : natural := 16#0008#;
+    constant RegRespTime_c      : natural := 16#000C#;
+    constant RegTermCond_c      : natural := 16#0010#;
+    constant RegVector_c        : natural := 16#0014#;
+    constant RegBit_c           : natural := 16#0018#;
+    constant RegHealth_c        : natural := 16#001C#;
+    constant RegRtAddress_c     : natural := 16#0020#;
+    constant RegRtStatus_c      : natural := 16#0024#;
+    constant RegRtLastCmd_c     : natural := 16#0028#;
+    constant RegRtFrame_c       : natural := 16#002C#;
+    constant RegTxInUse_c       : natural := 16#0030#;
+    constant RegBusStatus_c     : natural := 16#0034#;
+    constant RegCoreStatus_c    : natural := 16#0038#;
+    constant RegTimeTag_c       : natural := 16#003C#;
+    constant RegLogWrIdx_c      : natural := 16#0040#;
+    constant RegLogRdIdx_c      : natural := 16#0044#;
+    constant RegIrqFlags_c      : natural := 16#0048#;
+    constant RegIrqEnable_c     : natural := 16#004C#;
+    constant RegSyncData_c      : natural := 16#0050#;
+    constant RegEccProtocol_c   : natural := 16#0054#;
+    constant RegEccHost_c       : natural := 16#0058#;
+    constant RegEccScrub_c      : natural := 16#005C#;
+    constant RegScrubPasses_c   : natural := 16#0060#;
+    constant RegBcControl_c     : natural := 16#0064#;
+    constant RegBcFrames_c      : natural := 16#0068#;
+    constant RegBcFrameTime_c   : natural := 16#006C#;
+    constant RegBcTickTimeout_c : natural := 16#0070#;
+    constant RegBcTsDelay_c     : natural := 16#0074#;
+    constant RegBcLatchTime_c   : natural := 16#0078#;
+    constant RegBcTimeout_c     : natural := 16#007C#;
+    constant RegBcGap_c         : natural := 16#0080#;
+    constant RegBcTables_c      : natural := 16#0084#;
+    constant RegBcRtBus_c       : natural := 16#0088#;
+    constant RegBcFrameRsvd_c   : natural := 16#008C#;
+    constant RegBcCommand_c     : natural := 16#0090#;
+    constant RegBcStatus_c      : natural := 16#0094#;
+    constant RegBcFrameCount_c  : natural := 16#0098#;
 
     -----------------------------------------------------------------------------------------------
     -- Fields: bit of a one-bit field, lowest and highest bit of a wider field
@@ -130,7 +144,9 @@ package o1553_regs_pkg is
     constant BusStatusFailSafeLo_c : natural := 4;
     constant BusStatusFailSafeHi_c : natural := 5;
 
-    constant CoreStatusInitDone_c : natural := 0;
+    constant CoreStatusInitDone_c    : natural := 0;
+    constant CoreStatusBcIncluded_c  : natural := 1;
+    constant CoreStatusOpenProfile_c : natural := 2;
 
     constant TimeTagTimeTagLo_c : natural := 0;
     constant TimeTagTimeTagHi_c : natural := 31;
@@ -141,19 +157,29 @@ package o1553_regs_pkg is
     constant LogRdIdxRdIdxLo_c : natural := 0;
     constant LogRdIdxRdIdxHi_c : natural := 7;
 
-    constant IrqFlagsRecord_c    : natural := 0;
-    constant IrqFlagsLogOvf_c    : natural := 1;
-    constant IrqFlagsTimeSync_c  : natural := 2;
-    constant IrqFlagsFrameSync_c : natural := 3;
-    constant IrqFlagsResetReq_c  : natural := 4;
-    constant IrqFlagsSelfTest_c  : natural := 5;
-    constant IrqFlagsBit_c       : natural := 6;
-    constant IrqFlagsEccSec_c    : natural := 7;
-    constant IrqFlagsEccDed_c    : natural := 8;
-    constant IrqFlagsScrubOvr_c  : natural := 9;
+    constant IrqFlagsRecord_c         : natural := 0;
+    constant IrqFlagsLogOvf_c         : natural := 1;
+    constant IrqFlagsTimeSync_c       : natural := 2;
+    constant IrqFlagsFrameSync_c      : natural := 3;
+    constant IrqFlagsResetReq_c       : natural := 4;
+    constant IrqFlagsSelfTest_c       : natural := 5;
+    constant IrqFlagsBit_c            : natural := 6;
+    constant IrqFlagsEccSec_c         : natural := 7;
+    constant IrqFlagsEccDed_c         : natural := 8;
+    constant IrqFlagsScrubOvr_c       : natural := 9;
+    constant IrqFlagsBcFrame_c        : natural := 10;
+    constant IrqFlagsBcBusy_c         : natural := 11;
+    constant IrqFlagsBcNotSent_c      : natural := 12;
+    constant IrqFlagsBcLate_c         : natural := 13;
+    constant IrqFlagsBcTickMissing_c  : natural := 14;
+    constant IrqFlagsBcTickEarly_c    : natural := 15;
+    constant IrqFlagsBcListEnd_c      : natural := 16;
+    constant IrqFlagsBcStopped_c      : natural := 17;
+    constant IrqFlagsBcStartRefused_c : natural := 18;
+    constant IrqFlagsBcRoleErr_c      : natural := 19;
 
     constant IrqEnableEnableLo_c : natural := 0;
-    constant IrqEnableEnableHi_c : natural := 9;
+    constant IrqEnableEnableHi_c : natural := 19;
 
     constant SyncDataSyncDataLo_c : natural := 0;
     constant SyncDataSyncDataHi_c : natural := 15;
@@ -176,15 +202,77 @@ package o1553_regs_pkg is
     constant ScrubPassesPassesLo_c : natural := 0;
     constant ScrubPassesPassesHi_c : natural := 15;
 
+    constant BcControlProfileLo_c : natural := 0;
+    constant BcControlProfileHi_c : natural := 1;
+    constant BcControlTimeSync_c  : natural := 2;
+    constant BcControlTickSrc_c   : natural := 3;
+
+    constant BcFramesNLo_c : natural := 0;
+    constant BcFramesNHi_c : natural := 8;
+
+    constant BcFrameTimeDLo_c : natural := 0;
+    constant BcFrameTimeDHi_c : natural := 19;
+
+    constant BcTickTimeoutTimeoutLo_c : natural := 0;
+    constant BcTickTimeoutTimeoutHi_c : natural := 23;
+
+    constant BcTsDelayDelayLo_c : natural := 0;
+    constant BcTsDelayDelayHi_c : natural := 15;
+
+    constant BcLatchTimeLatchTimeLo_c : natural := 0;
+    constant BcLatchTimeLatchTimeHi_c : natural := 9;
+
+    constant BcTimeoutTimeoutLo_c : natural := 0;
+    constant BcTimeoutTimeoutHi_c : natural := 15;
+
+    constant BcGapGapLo_c : natural := 0;
+    constant BcGapGapHi_c : natural := 15;
+
+    constant BcTablesFrameTableLo_c  : natural := 0;
+    constant BcTablesFrameTableHi_c  : natural := 12;
+    constant BcTablesStatusTableLo_c : natural := 16;
+    constant BcTablesStatusTableHi_c : natural := 23;
+
+    constant BcRtBusBusLo_c : natural := 0;
+    constant BcRtBusBusHi_c : natural := 31;
+
+    constant BcFrameRsvdRsvdLo_c : natural := 0;
+    constant BcFrameRsvdRsvdHi_c : natural := 7;
+
+    constant BcCommandStart_c   : natural := 0;
+    constant BcCommandStop_c    : natural := 1;
+    constant BcCommandTick_c    : natural := 2;
+    constant BcCommandFsClrLo_c : natural := 4;
+    constant BcCommandFsClrHi_c : natural := 5;
+
+    constant BcStatusActive_c     : natural := 0;
+    constant BcStatusStateLo_c    : natural := 1;
+    constant BcStatusStateHi_c    : natural := 2;
+    constant BcStatusFrameNumLo_c : natural := 8;
+    constant BcStatusFrameNumHi_c : natural := 15;
+
+    constant BcFrameCountCountLo_c : natural := 0;
+    constant BcFrameCountCountHi_c : natural := 15;
+
     -----------------------------------------------------------------------------------------------
     -- Reset values of the registers whose fields all have a fixed reset value
     -----------------------------------------------------------------------------------------------
-    constant RegControlReset_c   : std_logic_vector(31 downto 0) := x"000F033F";
-    constant RegCommandReset_c   : std_logic_vector(31 downto 0) := x"00000000";
-    constant RegTermCondReset_c  : std_logic_vector(31 downto 0) := x"00000000";
-    constant RegVectorReset_c    : std_logic_vector(31 downto 0) := x"00000000";
-    constant RegLogRdIdxReset_c  : std_logic_vector(31 downto 0) := x"00000000";
-    constant RegIrqFlagsReset_c  : std_logic_vector(31 downto 0) := x"00000000";
-    constant RegIrqEnableReset_c : std_logic_vector(31 downto 0) := x"00000000";
+    constant RegControlReset_c       : std_logic_vector(31 downto 0) := x"000F033F";
+    constant RegCommandReset_c       : std_logic_vector(31 downto 0) := x"00000000";
+    constant RegTermCondReset_c      : std_logic_vector(31 downto 0) := x"00000000";
+    constant RegVectorReset_c        : std_logic_vector(31 downto 0) := x"00000000";
+    constant RegLogRdIdxReset_c      : std_logic_vector(31 downto 0) := x"00000000";
+    constant RegIrqFlagsReset_c      : std_logic_vector(31 downto 0) := x"00000000";
+    constant RegIrqEnableReset_c     : std_logic_vector(31 downto 0) := x"00000000";
+    constant RegBcControlReset_c     : std_logic_vector(31 downto 0) := x"00000000";
+    constant RegBcFramesReset_c      : std_logic_vector(31 downto 0) := x"00000008";
+    constant RegBcFrameTimeReset_c   : std_logic_vector(31 downto 0) := x"0001E848";
+    constant RegBcTickTimeoutReset_c : std_logic_vector(31 downto 0) := x"000F6950";
+    constant RegBcTsDelayReset_c     : std_logic_vector(31 downto 0) := x"000003E8";
+    constant RegBcLatchTimeReset_c   : std_logic_vector(31 downto 0) := x"000000C8";
+    constant RegBcTablesReset_c      : std_logic_vector(31 downto 0) := x"00180200";
+    constant RegBcRtBusReset_c       : std_logic_vector(31 downto 0) := x"00000000";
+    constant RegBcFrameRsvdReset_c   : std_logic_vector(31 downto 0) := x"00000000";
+    constant RegBcCommandReset_c     : std_logic_vector(31 downto 0) := x"00000000";
 
 end package;

@@ -127,8 +127,7 @@ The memory map of the buffer memory (descriptors, illegal command tables, event 
 The register description `hdl/o1553_host/regs/o1553_regs.yml` holds this table; `tools/regmap.py` generates
 `o1553_regs_pkg`, the [register map](register_map.md) page and `sw/o1553_regs.h` from it. Register map 0.2 adds to
 map 0.1 the registers of the BC from 0x0064 (the fields and meanings of `o1553_bc` architecture section 3), the flags
-of its events in `IRQ_FLAGS` and `IRQ_ENABLE` and the two generics in `CORE_STATUS`; the description and the files
-generated from it take them with the integration of `o1553_bc` into the core. In the BC role the RT sees
+of its events in `IRQ_FLAGS` and `IRQ_ENABLE` and the two generics in `CORE_STATUS`. In the BC role the RT sees
 `CONTROL.RT_EN` and not `BC_STATUS.ACTIVE` (D20); `CONTROL.LOG_ERRORS` applies to the records of both engines.
 
 ## 4. Host port (HI-1)
@@ -162,9 +161,9 @@ request of the BC waits behind them once at its start and otherwise at most one 
 cycle, so a request that the BC withdraws (BC-RO-02) leaves no grant behind. The scrubber uses the cycles without a
 request.
 
-A read returns from the RAM `RamRdLatency_g` + `EccPipeline_g` cycles after it was accepted (`RdValid`); a shift
-register of the same length carries the owner of each read (host, RT or BC, 2 bits), and one output register
-delivers the data, the double error flag and the valid of the owner only: `MemLatency` = `RamRdLatency_g` +
+A read returns from the RAM `RamRdLatency_g` + `EccPipeline_g` cycles after it was accepted (`RdValid`); shift
+registers of the same length carry the owner of each read (host, RT or BC, one bit per requester), and one output
+register delivers the data, the double error flag and the valid of the owner only: `MemLatency` = `RamRdLatency_g` +
 `EccPipeline_g` + 1. A response goes to its owner also when the owner no longer requests (HI-MEM-05); the reads of the
 RT that end after its message and those of the BC in flight at a role error therefore never reach the other engine
 (D20). The single and double error flags of the reads go to the EDAC monitor, per owner (both engines in the channel of

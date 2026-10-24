@@ -7,10 +7,11 @@
 -- Description
 ---------------------------------------------------------------------------------------------------
 -- Harness of the o1553_host testbench: clock, the host interface, the UVVM AXI4-Lite VVC as the host,
--- the requester model of the memory port (access shapes of o1553_rt, every request checked for its
--- acceptance in its cycle, every response checked for its cycle, data and double error flag against
--- the reference model), the monitor of the host port reads, the counters of the pulse outputs and the
--- events aligned with the write cycle of the register file.
+-- the requester models of the memory ports of the RT and the BC (access shapes of o1553_rt and of
+-- o1553_bc, every request checked for its acceptance, every response checked for its port, cycle,
+-- data and double error flag against the reference model), the monitor of the host port reads, the
+-- coverage of the two engines, the counters of the pulse outputs and the events aligned with the write
+-- cycle of the register file.
 --
 -- Documentation: hdl/o1553_host/docs/verification_plan.md
 
@@ -36,10 +37,12 @@ library work;
 ---------------------------------------------------------------------------------------------------
 entity o1553_host_th is
     generic (
-        ClkFreqHz_g     : positive;
-        RamRdLatency_g  : positive;
-        EccPipeline_g   : natural;
-        ScrubPeriodUs_g : natural
+        ClkFreqHz_g        : positive;
+        RamRdLatency_g     : positive;
+        EccPipeline_g      : natural;
+        ScrubPeriodUs_g    : natural;
+        IncludeBc_g        : boolean;
+        AllowOpenProfile_g : boolean
     );
 end entity;
 
@@ -84,20 +87,32 @@ architecture sim of o1553_host_th is
     signal MemRspData  : std_logic_vector(15 downto 0);
     signal MemRspDed   : std_logic;
 
+    -- Memory port of the BC
+    signal BcValid    : std_logic                     := '0';
+    signal BcReady    : std_logic;
+    signal BcAddr     : std_logic_vector(12 downto 0) := (others => '0');
+    signal BcWrite    : std_logic                     := '0';
+    signal BcWrData   : std_logic_vector(15 downto 0) := (others => '0');
+    signal BcRspValid : std_logic;
+    signal BcRspData  : std_logic_vector(15 downto 0);
+    signal BcRspDed   : std_logic;
+
     -- Events of the harness aligned with the write cycle, ORed with those of the test sequence
-    signal EvLogPush   : std_logic := '0';
-    signal EvTimeSync  : std_logic := '0';
-    signal EvFrameSync : std_logic := '0';
-    signal EvResetReq  : std_logic := '0';
-    signal EvSelfTest  : std_logic := '0';
+    signal EvLogPush   : std_logic                    := '0';
+    signal EvTimeSync  : std_logic                    := '0';
+    signal EvFrameSync : std_logic                    := '0';
+    signal EvResetReq  : std_logic                    := '0';
+    signal EvSelfTest  : std_logic                    := '0';
     signal LogPush     : std_logic;
     signal LogIrq      : std_logic;
     signal TimeSync    : std_logic;
     signal FrameSync   : std_logic;
     signal ResetReq    : std_logic;
     signal SelfTest    : std_logic;
-    signal EvBit       : std_logic := '0';
+    signal EvBit       : std_logic                    := '0';
     signal StatBit     : std_logic_vector(15 downto 0);
+    signal EvBcWr      : std_logic_vector(9 downto 0) := (others => '0');
+    signal EvBc        : std_logic_vector(9 downto 0);
 
     -- A host read of the memory window between its address and its data handshake
     signal HostRdBusy : boolean := false;
@@ -121,13 +136,16 @@ begin
     ResetReq  <= TbRtResetReq or EvResetReq;
     SelfTest  <= TbRtSelfTest or EvSelfTest;
     StatBit   <= TbStatBit(15 downto 1) & (TbStatBit(0) or EvBit);
+    EvBc      <= TbEvBc or EvBcWr;
 
     i_dut : entity work.o1553_host
         generic map (
-            ClkFreq_g      => real(ClkFreqHz_g),
-            RamRdLatency_g => RamRdLatency_g,
-            EccPipeline_g  => EccPipeline_g,
-            ScrubPeriod_g  => real(ScrubPeriodUs_g) / 1.0e6
+            ClkFreq_g          => real(ClkFreqHz_g),
+            RamRdLatency_g     => RamRdLatency_g,
+            EccPipeline_g      => EccPipeline_g,
+            ScrubPeriod_g      => real(ScrubPeriodUs_g) / 1.0e6,
+            IncludeBc_g        => IncludeBc_g,
+            AllowOpenProfile_g => AllowOpenProfile_g
         )
         port map (
             Clk               => TbClk,
@@ -161,6 +179,14 @@ begin
             Mem_Rsp_Valid     => MemRspValid,
             Mem_Rsp_Data      => MemRspData,
             Mem_Rsp_Ded       => MemRspDed,
+            BcMem_Req_Valid   => BcValid,
+            BcMem_Req_Ready   => BcReady,
+            BcMem_Req_Addr    => BcAddr,
+            BcMem_Req_Write   => BcWrite,
+            BcMem_Req_WrData  => BcWrData,
+            BcMem_Rsp_Valid   => BcRspValid,
+            BcMem_Rsp_Data    => BcRspData,
+            BcMem_Rsp_Ded     => BcRspDed,
             Mem_InitDone      => TbInitDone,
             Log_WrIdx         => TbLogWrIdx,
             Log_Push          => LogPush,
@@ -208,7 +234,39 @@ begin
             Cfg_MonEn         => TbCfgMonEn,
             Stat_TxEn         => TbStatTxEn,
             Stat_Shutdown     => TbStatShutdown,
-            Stat_FailSafe     => TbStatFailSafe
+            Stat_FailSafe     => TbStatFailSafe,
+            Cfg_BcProfile     => TbCfgBcProfile,
+            Cfg_BcTimeSync    => TbCfgBcTimeSync,
+            Cfg_BcTickSrc     => TbCfgBcTickSrc,
+            Cfg_BcFrames      => TbCfgBcFrames,
+            Cfg_BcFrameTime   => TbCfgBcFrameTime,
+            Cfg_BcTickTimeout => TbCfgBcTickTimeout,
+            Cfg_BcTsDelay     => TbCfgBcTsDelay,
+            Cfg_BcLatchTime   => TbCfgBcLatchTime,
+            Cfg_BcTimeout     => TbCfgBcTimeout,
+            Cfg_BcGap         => TbCfgBcGap,
+            Cfg_BcFrameTable  => TbCfgBcFrameTable,
+            Cfg_BcStatusTable => TbCfgBcStatusTable,
+            Cfg_BcRtBus       => TbCfgBcRtBus,
+            Cfg_BcFrameRsvd   => TbCfgBcFrameRsvd,
+            Cmd_BcStart       => TbCmdBc(0),
+            Cmd_BcStop        => TbCmdBc(1),
+            Cmd_BcTick        => TbCmdBc(2),
+            Cmd_BcFsClr       => TbCmdBc(4 downto 3),
+            Stat_BcActive     => TbStatBcActive,
+            Stat_BcState      => TbStatBcState,
+            Stat_BcFrameNum   => TbStatBcFrameNum,
+            Stat_BcFrameCount => TbStatBcFrameCount,
+            Ev_BcFrame        => EvBc(0),
+            Ev_BcBusy         => EvBc(1),
+            Ev_BcNotSent      => EvBc(2),
+            Ev_BcLate         => EvBc(3),
+            Ev_BcTickMissing  => EvBc(4),
+            Ev_BcTickEarly    => EvBc(5),
+            Ev_BcListEnd      => EvBc(6),
+            Ev_BcStopped      => EvBc(7),
+            Ev_BcStartRefused => EvBc(8),
+            Ev_BcRoleErr      => EvBc(9)
         );
 
     i_axi : entity work.o1553_tb_axilite_master
@@ -279,6 +337,7 @@ begin
         variable IsDir_v     : boolean;
         variable Acc_v       : natural     := 0;
         variable Rsp_v       : natural     := 0;
+        variable DedCnt_v    : natural     := 0;
         variable Data_v      : natural     := 0;
         variable Pres_v      : boolean;
         variable Held_v      : boolean;
@@ -525,6 +584,9 @@ begin
                         TbDirAck     <= not TbDirAck;
                         DirReq_v     := false;
                     end if;
+                    if MemRspDed = '1' then
+                        DedCnt_v := DedCnt_v + 1;
+                    end if;
                     Rsp_v := Rsp_v + 1;
 
                     for i in 0 to Exp_c - 2 loop
@@ -602,8 +664,426 @@ begin
         TbReqWaitMax <= WaitMax_v;
         TbReqWaits   <= Waits_v;
         TbReqRsp     <= Rsp_v;
+        TbReqDed     <= DedCnt_v;
         TbReqOut     <= ExpCnt_v;
         TbReqIdle    <= not Pres_v and PlanIdx_v >= PlanLen_v and not DirReq_v;
+    end process;
+
+    -- Requester model of the memory port of the BC: the jobs of o1553_bc (architecture of o1553_bc, section 8.1); a
+    -- request is held until it is accepted or, with TbBcWithdraw, withdrawn as the BC does when it becomes inactive
+    -- (BC-RO-02). Fails on a request that waits two cycles in which the RT makes no request (HI-MEM-06), applies
+    -- writes to the reference model and expects every read response MemLat_c cycles after the acceptance, on this
+    -- port only (HI-MEM-05)
+    p_bcreq : process is
+        constant Plan_c : positive := 96;
+        constant Exp_c  : positive := 32;
+
+        type DataArr_t is array (natural range <>) of std_logic_vector(15 downto 0);
+
+        type BoolArr_t is array (natural range <>) of boolean;
+
+        type ErrArr_t is array (natural range <>) of TbMemErr_t;
+
+        -- Planned cycles: a request or a free cycle
+        variable PlanReq_v   : BoolArr_t(0 to Plan_c - 1);
+        variable PlanAddr_v  : TbNatArr_t(0 to Plan_c - 1);
+        variable PlanWrite_v : std_logic_vector(0 to Plan_c - 1);
+        variable PlanData_v  : DataArr_t(0 to Plan_c - 1);
+        variable PlanLen_v   : natural := 0;
+        variable PlanIdx_v   : natural := 0;
+        -- Expected responses
+        variable ExpAddr_v   : TbNatArr_t(0 to Exp_c - 1);
+        variable ExpData_v   : DataArr_t(0 to Exp_c - 1);
+        variable ExpErr_v    : ErrArr_t(0 to Exp_c - 1);
+        variable ExpDue_v    : TbNatArr_t(0 to Exp_c - 1);
+        variable ExpChk_v    : BoolArr_t(0 to Exp_c - 1);
+        variable ExpDir_v    : BoolArr_t(0 to Exp_c - 1);
+        variable ExpCnt_v    : natural := 0;
+        -- State
+        variable Cycle_v     : natural    := 0;
+        variable Seed1_v     : positive   := 17;
+        variable Seed2_v     : positive   := 23;
+        variable Mode_v      : TbBcMode_t := TbBcOff;
+        variable DirSeen_v   : boolean    := false;
+        variable DirReq_v    : boolean    := false;
+        variable DirPres_v   : boolean    := false;
+        variable IsDir_v     : boolean;
+        variable Acc_v       : natural    := 0;
+        variable Rsp_v       : natural    := 0;
+        variable Wdr_v       : natural    := 0;
+        variable DedCnt_v    : natural    := 0;
+        variable Data_v      : natural    := 0;
+        variable Pres_v      : boolean    := false;
+        variable Held_v      : boolean;
+        -- Cycles the request waited without a request of the RT; cycles without a request after a withdrawal
+        variable Wait_v      : natural := 0;
+        variable Quiet_v     : natural := 0;
+        -- Reads accepted without a write or a cycle without a request between them; reads in flight
+        variable Run_v       : natural := 0;
+        variable RunMax_v    : natural := 0;
+        variable OutMax_v    : natural := 0;
+        variable PAddr_v     : natural;
+        variable PWrite_v    : std_logic;
+        variable PData_v     : std_logic_vector(15 downto 0);
+        variable Base_v      : natural;
+        variable Kind_v      : natural;
+        variable N_v         : natural;
+        variable Gap_v       : natural;
+        variable Latch_v     : natural := 0;
+
+        procedure rnd (
+            lo     : natural;
+            hi     : natural;
+            result : out natural) is
+            variable Rnd_v : real;
+        begin
+            uniform(Seed1_v, Seed2_v, Rnd_v);
+            result := lo + integer(floor(Rnd_v * real(hi - lo + 1)));
+            if result > hi then
+                result := hi;
+            end if;
+        end procedure;
+
+        -- Appends a request (write data from a running pattern) or free cycles to the plan
+        procedure planReq (
+            addr  : natural;
+            write : std_logic) is
+        begin
+            PlanReq_v(PlanLen_v)   := true;
+            PlanAddr_v(PlanLen_v)  := addr;
+            PlanWrite_v(PlanLen_v) := write;
+            PlanData_v(PlanLen_v)  := tbPattern(addr, 40000 + Data_v);
+            Data_v                 := (Data_v + 1) mod 20000;
+            PlanLen_v              := PlanLen_v + 1;
+        end procedure;
+
+        procedure planFree (n : natural) is
+        begin
+
+            for i in 1 to n loop
+                PlanReq_v(PlanLen_v) := false;
+                PlanLen_v            := PlanLen_v + 1;
+            end loop;
+
+        end procedure;
+
+        procedure randAddr (result : out natural) is
+        begin
+            rnd(TbBcLo, TbBcHi, result);
+        end procedure;
+
+        -- Shift of the expected responses after a response or a missing one
+        procedure popExp is
+        begin
+
+            for i in 0 to Exp_c - 2 loop
+                ExpAddr_v(i) := ExpAddr_v(i + 1);
+                ExpData_v(i) := ExpData_v(i + 1);
+                ExpErr_v(i)  := ExpErr_v(i + 1);
+                ExpDue_v(i)  := ExpDue_v(i + 1);
+                ExpChk_v(i)  := ExpChk_v(i + 1);
+                ExpDir_v(i)  := ExpDir_v(i + 1);
+            end loop;
+
+            ExpCnt_v := ExpCnt_v - 1;
+        end procedure;
+
+        -- Next job of the generated traffic
+        procedure planOp is
+            variable A_v : natural;
+        begin
+            PlanLen_v := 0;
+            PlanIdx_v := 0;
+
+            case TbBcMode is
+
+                when TbBcShapes =>
+                    rnd(0, 7, Kind_v);
+
+                    case Kind_v is
+
+                        when 0 =>
+
+                            -- Fetch: the slot (2 words) and the descriptor words 0 to 3, 11, 13, 14
+                            for i in 1 to 9 loop
+                                randAddr(A_v);
+                                planReq(A_v, '0');
+                            end loop;
+
+                        when 1 =>
+                            -- Data word read
+                            randAddr(A_v);
+                            planReq(A_v, '0');
+
+                        when 2 | 4 =>
+                            -- Data word write, status table entry
+                            randAddr(A_v);
+                            planReq(A_v, '1');
+
+                        when 3 =>
+
+                            -- Publication and results: six writes
+                            for i in 1 to 6 loop
+                                randAddr(A_v);
+                                planReq(A_v, '1');
+                            end loop;
+
+                        when 5 =>
+                            -- Event record: 8 words
+                            rnd(TbBcLo, TbBcHi - 7, Base_v);
+
+                            for i in 0 to 7 loop
+                                planReq(Base_v + i, '1');
+                            end loop;
+
+                        when 6 =>
+                            -- Latch walk: 15 words read ahead in every second walk, 8 to 14 in the others, then latch
+                            -- words between the reads of the next slots
+                            Latch_v := Latch_v + 1;
+                            if Latch_v mod 2 = 1 then
+                                N_v := 15;
+                            else
+                                rnd(8, 14, N_v);
+                            end if;
+
+                            for i in 1 to N_v loop
+                                randAddr(A_v);
+                                planReq(A_v, '0');
+                            end loop;
+
+                            for i in 1 to N_v / 3 loop
+                                randAddr(A_v);
+                                planReq(A_v, '1');
+                                randAddr(A_v);
+                                planReq(A_v, '0');
+                                randAddr(A_v);
+                                planReq(A_v, '0');
+                            end loop;
+
+                        when others =>
+                            -- Message count: read, wait for the response, write
+                            randAddr(A_v);
+                            planReq(A_v, '0');
+                            planFree(MemLat_c + 1);
+                            planReq(A_v, '1');
+
+                    end case;
+
+                    rnd(1, 20, Gap_v);
+                    planFree(Gap_v);
+
+                when TbBcHog =>
+                    randAddr(A_v);
+                    rnd(0, 1, Kind_v);
+                    if Kind_v = 1 then
+                        planReq(A_v, '1');
+                    else
+                        planReq(A_v, '0');
+                    end if;
+
+                when others =>
+                    null;
+
+            end case;
+
+        end procedure;
+
+    -- Comment for the style checker: subprograms above, statements below
+    begin
+        wait until rising_edge(TbClk);
+        Cycle_v := Cycle_v + 1;
+
+        if TbRst = '1' then
+            -- Reset: no requests, responses lost
+            BcValid   <= '0';
+            ExpCnt_v  := 0;
+            PlanLen_v := 0;
+            PlanIdx_v := 0;
+            DirReq_v  := false;
+            DirPres_v := false;
+            Wait_v    := 0;
+            Quiet_v   := 0;
+            Run_v     := 0;
+            Held_v    := false;
+            Pres_v    := false;
+        else
+
+            -- A request not accepted is held; it may wait one cycle in which the RT makes no request
+            Held_v := BcValid = '1' and BcReady = '0';
+            if Held_v and MemValid = '0' then
+                Wait_v := Wait_v + 1;
+                if Wait_v = 2 then
+                    alert(ERROR, "BC port: request waits two cycles in which the RT makes no request");
+                end if;
+            end if;
+
+            -- Acceptance of the request presented in the last cycle
+            if BcValid = '1' and BcReady = '1' then
+                Wait_v    := 0;
+                Acc_v     := Acc_v + 1;
+                IsDir_v   := DirPres_v;
+                DirPres_v := false;
+                if BcWrite = '1' then
+                    Run_v := 0;
+                    TbRef_v.write(to_integer(unsigned(BcAddr)), BcWrData);
+                    if IsDir_v then
+                        DirReq_v   := false;
+                        TbBcDirAck <= not TbBcDirAck;
+                    end if;
+                elsif ExpCnt_v < Exp_c then
+                    Run_v               := Run_v + 1;
+                    ExpAddr_v(ExpCnt_v) := to_integer(unsigned(BcAddr));
+                    ExpData_v(ExpCnt_v) := TbRef_v.read(to_integer(unsigned(BcAddr)));
+                    ExpErr_v(ExpCnt_v)  := TbRef_v.err(to_integer(unsigned(BcAddr)));
+                    ExpDue_v(ExpCnt_v)  := Cycle_v + MemLat_c;
+                    ExpChk_v(ExpCnt_v)  := TbInitDone = '1';
+                    ExpDir_v(ExpCnt_v)  := IsDir_v;
+                    ExpCnt_v            := ExpCnt_v + 1;
+                else
+                    alert(ERROR, "requester model of the BC: too many reads in flight");
+                end if;
+                if Run_v > RunMax_v then
+                    RunMax_v := Run_v;
+                end if;
+            elsif BcValid = '0' then
+                Run_v := 0;
+            end if;
+
+            -- Read response
+            if BcRspValid = '1' then
+                if Quiet_v > 0 then
+                    TbCovEngTail <= true;
+                end if;
+                if ExpCnt_v = 0 then
+                    alert(ERROR, "BC port: response without a read");
+                else
+                    check_value(Cycle_v, ExpDue_v(0), ERROR,
+                                "BC port: response cycle of the read of 0x" &
+                                to_hstring(to_unsigned(ExpAddr_v(0), 16)) & " (MemLatency " & to_string(MemLat_c) &
+                                ")");
+                    check_value(BcRspDed = '1', ExpErr_v(0) = TbMemDouble, ERROR,
+                                "BC port: double error flag of the read of 0x" &
+                                to_hstring(to_unsigned(ExpAddr_v(0), 16)));
+                    if ExpChk_v(0) and ExpErr_v(0) /= TbMemDouble then
+                        check_value(BcRspData, ExpData_v(0), ERROR,
+                                    "BC port: data of the read of 0x" & to_hstring(to_unsigned(ExpAddr_v(0), 16)));
+                    end if;
+                    if ExpDir_v(0) then
+                        TbBcDirRspData <= BcRspData;
+                        TbBcDirRspDed  <= BcRspDed;
+                        TbBcDirAck     <= not TbBcDirAck;
+                        DirReq_v       := false;
+                    end if;
+                    if BcRspDed = '1' then
+                        DedCnt_v := DedCnt_v + 1;
+                    end if;
+                    Rsp_v := Rsp_v + 1;
+                    popExp;
+                end if;
+            elsif ExpCnt_v > 0 and ExpDue_v(0) < Cycle_v + 1 then
+                alert(ERROR, "BC port: no response to the read of 0x" & to_hstring(to_unsigned(ExpAddr_v(0), 16)) &
+                             " " & to_string(MemLat_c) & " cycles after its acceptance");
+                popExp;
+            end if;
+            if ExpCnt_v > OutMax_v then
+                OutMax_v := ExpCnt_v;
+            end if;
+
+            -- Next request: the held one, unless the BC withdraws it; a directed request of the test sequence, else
+            -- the plan of the generated traffic
+            if TbBcMode /= Mode_v then
+                Mode_v    := TbBcMode;
+                PlanLen_v := 0;
+                PlanIdx_v := 0;
+                Run_v     := 0;
+            end if;
+            if Held_v and TbBcWithdraw and not DirPres_v then
+                rnd(0, 3, Kind_v);
+                if Kind_v = 0 then
+                    -- The BC becomes inactive: no request for MemLatency + 4 cycles, its reads in flight return
+                    Held_v      := false;
+                    Wait_v      := 0;
+                    Wdr_v       := Wdr_v + 1;
+                    PlanLen_v   := 0;
+                    PlanIdx_v   := 0;
+                    Quiet_v     := MemLat_c + 4;
+                    TbCovEngWdr <= true;
+                end if;
+            end if;
+            Pres_v := false;
+            if Held_v then
+                Pres_v := true;
+            elsif Quiet_v > 0 then
+                Quiet_v := Quiet_v - 1;
+            elsif TbBcDirReq /= DirSeen_v and not DirReq_v then
+                DirSeen_v := TbBcDirReq;
+                DirReq_v  := true;
+                DirPres_v := true;
+                Pres_v    := true;
+                PAddr_v   := TbBcDirAddr;
+                PWrite_v  := TbBcDirWrite;
+                PData_v   := TbBcDirData;
+            else
+                if PlanIdx_v >= PlanLen_v then
+                    planOp;
+                end if;
+                if PlanIdx_v < PlanLen_v then
+                    if PlanReq_v(PlanIdx_v) then
+                        Pres_v   := true;
+                        PAddr_v  := PlanAddr_v(PlanIdx_v);
+                        PWrite_v := PlanWrite_v(PlanIdx_v);
+                        PData_v  := PlanData_v(PlanIdx_v);
+                    end if;
+                    PlanIdx_v := PlanIdx_v + 1;
+                end if;
+            end if;
+            if Held_v then
+                null;
+            elsif Pres_v then
+                BcValid  <= '1';
+                BcAddr   <= std_logic_vector(to_unsigned(PAddr_v, 13));
+                BcWrite  <= PWrite_v;
+                BcWrData <= PData_v;
+            else
+                BcValid <= '0';
+            end if;
+        end if;
+
+        TbBcAcc    <= Acc_v;
+        TbBcRsp    <= Rsp_v;
+        TbBcOut    <= ExpCnt_v;
+        TbBcWdr    <= Wdr_v;
+        TbBcDed    <= DedCnt_v;
+        TbBcRunMax <= RunMax_v;
+        TbBcOutMax <= OutMax_v;
+        TbBcIdle   <= not Pres_v and PlanIdx_v >= PlanLen_v and not DirReq_v and Quiet_v = 0;
+    end process;
+
+    -- Coverpoint ENGINES: requests of both ports in one cycle, the BC waiting behind the host access (no request of
+    -- the RT) and behind the RT, responses of both ports in consecutive cycles with a host read of the memory window
+    -- in flight
+    p_engines : process is
+        variable RtRsp_v : boolean := false;
+        variable BcRsp_v : boolean := false;
+    begin
+        wait until rising_edge(TbClk);
+        if TbRst = '0' and TbInitDone = '1' then
+            if MemValid = '1' and BcValid = '1' then
+                TbCovEngBoth <= true;
+            end if;
+            if BcValid = '1' and BcReady = '0' then
+                if MemValid = '0' then
+                    TbCovEngBcHost <= true;
+                elsif MemReady = '1' then
+                    TbCovEngBcRt <= true;
+                end if;
+            end if;
+            if HostRdBusy and ((MemRspValid = '1' and BcRsp_v) or (BcRspValid = '1' and RtRsp_v)) then
+                TbCovEngRsp <= true;
+            end if;
+        end if;
+        RtRsp_v := MemRspValid = '1';
+        BcRsp_v := BcRspValid = '1';
     end process;
 
     -- Host port monitor: cycles from the read address handshake to the read data handshake, per read; a read of the
@@ -652,13 +1132,28 @@ begin
 
     -- Pulse outputs: cycles active, rising edges of the activity, OR of the values
     p_pulse : process is
-        variable AddrCheck_v : std_logic := '0';
-        variable BitClr_v    : boolean   := false;
-        variable Health_v    : boolean   := false;
-        variable Ded_v       : std_logic := '0';
+        variable AddrCheck_v : std_logic                    := '0';
+        variable BitClr_v    : boolean                      := false;
+        variable Health_v    : boolean                      := false;
+        variable Ded_v       : std_logic                    := '0';
+        variable CmdBc_v     : std_logic_vector(4 downto 0) := (others => '0');
     begin
         -- The outputs are defined from the first reset cycle on
         wait until rising_edge(TbClk) and TbRst = '0';
+
+        for i in 0 to 4 loop
+            if TbCmdBc(i) = '1' then
+                TbCmdBcCyc(i) <= TbCmdBcCyc(i) + 1;
+                if CmdBc_v(i) = '0' then
+                    TbCmdBcPls(i) <= TbCmdBcPls(i) + 1;
+                end if;
+            end if;
+        end loop;
+
+        if TbCmdBc = "11111" then
+            TbCmdBcAll <= TbCmdBcAll + 1;
+        end if;
+        CmdBc_v := TbCmdBc;
         if TbCfgAddrCheck = '1' then
             TbAddrCheckCyc <= TbAddrCheckCyc + 1;
             if AddrCheck_v = '0' then
@@ -693,7 +1188,8 @@ begin
 
     -- Event in the cycle in which the register file takes a write (TbEvAtWrOfs = 0), one cycle before or after:
     -- olo_axi_lite_slave takes the write data 1 cycle after the address and presents the write in the next cycle.
-    -- The BIT event raises bit 0 of the BIT word until the test sequence ends the selection.
+    -- The BIT event raises bit 0 of the BIT word until the test sequence ends the selection; 10 to 19 pulse the event
+    -- of the BC flag at that IRQ bit.
     p_evwr : process is
     begin
         wait until rising_edge(TbClk);
@@ -730,6 +1226,9 @@ begin
                 when 6 =>
                     EvBit <= '1';
 
+                when 10 to 19 =>
+                    EvBcWr(TbEvAtWr - 10) <= '1';
+
                 when others =>
                     null;
 
@@ -741,6 +1240,7 @@ begin
             EvFrameSync <= '0';
             EvResetReq  <= '0';
             EvSelfTest  <= '0';
+            EvBcWr      <= (others => '0');
             if TbEvAtWrOfs = -1 then
                 check_value(WValid = '1' and WReady = '1', ERROR,
                             "write data handshake 1 cycle after the address handshake");

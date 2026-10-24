@@ -2,24 +2,75 @@
 # Copyright (c) 2026 by Julian Schneider
 # Authors: Julian Schneider
 # ---------------------------------------------------------------------------------------------------
-"""VUnit configurations of the core testbench (verification plan, section 2): c100 for every test; c16, c400, s4, l2 and
-l7 for the tests marked "all"."""
+"""VUnit configurations of the core testbenches (verification plan, section 2): o1553_core_tb with the tests of the RT
+role in c100 (also in c100_bc), the ones marked "all" also in c16, c400, s4, l2 and l7; the tests of the BC role in
+c100_bc, the ones marked "all" also in c16_bc, c400_bc and l7_bc, test_bc_frames also in c100_open; test_no_bc in c100.
+o1553_core_role_tb with a post check of the assertion of o1553_core_role, test_role_log_coincidence alone with the
+assertion stop level failure (run.py checks that no other simulation gets it)."""
+
+
+def _cfg(f, sync, lat, ecc, bc=False, allow=False):
+    return {"ClkFreqHz_g": f, "SyncStages_g": sync, "RamRdLatency_g": lat, "EccPipeline_g": ecc,
+            "IncludeBc_g": bc, "AllowOpenProfile_g": allow}
+
 
 CONFIGS = {
-    "c100": {"ClkFreqHz_g": 100_000_000, "SyncStages_g": 2, "RamRdLatency_g": 1, "EccPipeline_g": 1},
-    "c16": {"ClkFreqHz_g": 16_000_000, "SyncStages_g": 2, "RamRdLatency_g": 1, "EccPipeline_g": 1},
-    "c400": {"ClkFreqHz_g": 400_000_000, "SyncStages_g": 2, "RamRdLatency_g": 1, "EccPipeline_g": 1},
-    "s4": {"ClkFreqHz_g": 16_000_000, "SyncStages_g": 4, "RamRdLatency_g": 1, "EccPipeline_g": 1},
-    "l2": {"ClkFreqHz_g": 100_000_000, "SyncStages_g": 2, "RamRdLatency_g": 1, "EccPipeline_g": 0},
-    "l7": {"ClkFreqHz_g": 16_000_000, "SyncStages_g": 2, "RamRdLatency_g": 4, "EccPipeline_g": 2},
+    "c100": _cfg(100_000_000, 2, 1, 1),
+    "c16": _cfg(16_000_000, 2, 1, 1),
+    "c400": _cfg(400_000_000, 2, 1, 1),
+    "s4": _cfg(16_000_000, 4, 1, 1),
+    "l2": _cfg(100_000_000, 2, 1, 0),
+    "l7": _cfg(16_000_000, 2, 4, 2),
+    "c100_bc": _cfg(100_000_000, 2, 1, 1, True),
+    "c16_bc": _cfg(16_000_000, 2, 1, 1, True),
+    "c400_bc": _cfg(400_000_000, 2, 1, 1, True),
+    "l7_bc": _cfg(16_000_000, 2, 4, 2, True),
+    "c100_open": _cfg(100_000_000, 2, 1, 1, True, True),
 }
 
+RT_CONFIGS = ("c100", "c16", "c400", "s4", "l2", "l7")
+BC_CONFIGS = ("c100_bc", "c16_bc", "c400_bc", "l7_bc")
+
 ALL_TESTS = ("test_messages", "test_response_time", "test_receive_lock", "test_transmit_switch", "test_memory_errors")
+
+BC_TESTS = ("test_bc_frames", "test_bc_start", "test_bc_role_error", "test_bc_memory_errors")
+BC_ALL_TESTS = ("test_bc_frames", "test_bc_role_error")
+
+# Message of the assertion of o1553_core_role and the end marker of o1553_core_role_tb
+ROLE_ASSERT = "o1553_core_role: record events of both engines in one cycle"
+ROLE_END = "o1553_core_role_tb: end of the test"
+
+
+def post_check_count(expected):
+    """Post check of a role test: the assertion message exactly `expected` times, and the end marker of the test, so
+    that a simulation that ended before the end of the test cannot pass."""
+
+    def post_check(output):
+        return output.count(ROLE_ASSERT) == expected and ROLE_END in output
+
+    return post_check
+
+
+def config_names(test):
+    """Configurations of a test of o1553_core_tb."""
+    if test == "test_no_bc":
+        return ("c100",)
+    if test in BC_TESTS:
+        names = BC_CONFIGS if test in BC_ALL_TESTS else ("c100_bc",)
+        return names + ("c100_open",) if test == "test_bc_frames" else names
+    return (RT_CONFIGS if test in ALL_TESTS else ("c100",)) + ("c100_bc",)
 
 
 def configure(lib):
     tb = lib.test_bench("o1553_core_tb")
     for test in tb.get_tests():
-        names = CONFIGS if test.name in ALL_TESTS else ("c100",)
-        for name in names:
+        for name in config_names(test.name):
             test.add_config(name=name, generics=CONFIGS[name])
+
+    role = lib.test_bench("o1553_core_role_tb")
+    for test in role.get_tests():
+        if test.name == "test_role_log_coincidence":
+            test.add_config(name="coincidence", sim_options={"vhdl_assert_stop_level": "failure"},
+                            post_check=post_check_count(1))
+        else:
+            test.add_config(name="role", post_check=post_check_count(0))

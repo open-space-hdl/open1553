@@ -141,7 +141,7 @@ package o1553_host_tb_pkg is
     signal TbRdLatClr   : boolean                      := false;
     -- Event pulsed by the harness in the cycle in which the register file takes the next write (the cycle after the
     -- write data handshake) plus TbEvAtWrOfs: 0 RECORD, 2 TIME_SYNC, 3 FRAME_SYNC, 4 RESET_REQ, 5 SELF_TEST,
-    -- 6 BIT (bit 0 of the BIT word rises); -1 none
+    -- 6 BIT (bit 0 of the BIT word rises), 10 to 19 the event of the BC flag at that IRQ bit; -1 none
     signal TbEvAtWr     : integer := -1;
     signal TbEvAtWrOfs  : integer := 0;
 
@@ -151,6 +151,82 @@ package o1553_host_tb_pkg is
     signal TbCovProtInit     : boolean := false;
     signal TbCovHostInit     : boolean := false;
     signal TbCovProtHostInit : boolean := false;
+
+    -- Requester model of the memory port of the BC (harness): generated traffic in the word addresses Lo to Hi
+    -- Shapes: the jobs of o1553_bc (fetch of a slot and its descriptor, data word read and write, publication,
+    --         status table, record, latch walk with up to 15 reads in consecutive cycles, read of a count followed
+    --         by its write), each followed by 0 to 20 free cycles
+    -- Hog: a read or a write in every cycle without end
+    -- With TbBcWithdraw, a request that waits is withdrawn in one of four cases, as the BC does when it becomes
+    -- inactive, and the model then makes no request for MemLatency + 4 cycles while its reads in flight return
+    type TbBcMode_t is (TbBcOff, TbBcShapes, TbBcHog);
+
+    signal TbBcMode       : TbBcMode_t := TbBcOff;
+    signal TbBcLo         : natural    := 0;
+    signal TbBcHi         : natural    := TbMemWords_c - 1;
+    signal TbBcWithdraw   : boolean    := false;
+    -- Requests accepted, responses received, responses outstanding, requests withdrawn; generation idle
+    signal TbBcAcc        : natural := 0;
+    signal TbBcRsp        : natural := 0;
+    signal TbBcOut        : natural := 0;
+    signal TbBcWdr        : natural := 0;
+    signal TbBcIdle       : boolean := true;
+    -- Longest run of reads in consecutive cycles, most reads in flight
+    signal TbBcRunMax     : natural := 0;
+    signal TbBcOutMax     : natural := 0;
+    -- Directed request of the test sequence to the BC port (toggle TbBcDirReq; the model toggles TbBcDirAck)
+    signal TbBcDirReq     : boolean                       := false;
+    signal TbBcDirAddr    : natural                       := 0;
+    signal TbBcDirWrite   : std_logic                     := '0';
+    signal TbBcDirData    : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbBcDirAck     : boolean                       := false;
+    signal TbBcDirRspData : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbBcDirRspDed  : std_logic                     := '0';
+    -- Double error flags received by each requester model
+    signal TbReqDed       : natural := 0;
+    signal TbBcDed        : natural := 0;
+
+    -- Coverpoint ENGINES: RT and BC request in one cycle, BC waiting behind the host access (no request of the
+    -- RT), BC waiting behind the RT, responses of the RT and the BC in consecutive cycles while a host read of the
+    -- memory window is in flight, BC request withdrawn, a response of the BC after its withdrawn request
+    signal TbCovEngBoth   : boolean := false;
+    signal TbCovEngBcHost : boolean := false;
+    signal TbCovEngBcRt   : boolean := false;
+    signal TbCovEngRsp    : boolean := false;
+    signal TbCovEngWdr    : boolean := false;
+    signal TbCovEngTail   : boolean := false;
+
+    -- Configuration and command outputs of the BC registers
+    signal TbCfgBcProfile     : std_logic_vector(1 downto 0);
+    signal TbCfgBcTimeSync    : std_logic;
+    signal TbCfgBcTickSrc     : std_logic;
+    signal TbCfgBcFrames      : std_logic_vector(8 downto 0);
+    signal TbCfgBcFrameTime   : std_logic_vector(19 downto 0);
+    signal TbCfgBcTickTimeout : std_logic_vector(23 downto 0);
+    signal TbCfgBcTsDelay     : std_logic_vector(15 downto 0);
+    signal TbCfgBcLatchTime   : std_logic_vector(9 downto 0);
+    signal TbCfgBcTimeout     : std_logic_vector(15 downto 0);
+    signal TbCfgBcGap         : std_logic_vector(15 downto 0);
+    signal TbCfgBcFrameTable  : std_logic_vector(12 downto 0);
+    signal TbCfgBcStatusTable : std_logic_vector(7 downto 0);
+    signal TbCfgBcRtBus       : std_logic_vector(31 downto 0);
+    signal TbCfgBcFrameRsvd   : std_logic_vector(7 downto 0);
+    signal TbCmdBc            : std_logic_vector(4 downto 0);
+
+    type TbNatArr_t is array (natural range <>) of natural;
+
+    -- Command pulses of the BC (bit 0 start, 1 stop, 2 tick, 3 and 4 fail-safe release of bus A and B), counted by
+    -- the harness: cycles active, rising edges; cycles with all five active
+    signal TbCmdBcCyc : TbNatArr_t(0 to 4) := (others => 0);
+    signal TbCmdBcPls : TbNatArr_t(0 to 4) := (others => 0);
+    signal TbCmdBcAll : natural            := 0;
+
+    -- State inputs and events of the BC, driven by the test sequence (events: bit i sets the flag of IRQ bit 10 + i)
+    signal TbStatBcActive     : std_logic                     := '0';
+    signal TbStatBcState      : std_logic_vector(1 downto 0)  := (others => '0');
+    signal TbStatBcFrameNum   : std_logic_vector(7 downto 0)  := (others => '0');
+    signal TbStatBcFrameCount : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbEvBc             : std_logic_vector(9 downto 0)  := (others => '0');
 
     -- Default word of the illegal command tables at word address 0x0100 to 0x01FF (specification section 6)
     function tbTableDefault (addr : natural) return std_logic_vector;

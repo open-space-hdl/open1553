@@ -37,6 +37,8 @@ library work;
     use work.o1553_tb_bus_pkg.all;
     use work.o1553_tb_bus_var_pkg.all;
     use work.o1553_tb_msg_pkg.all;
+    use work.o1553_tb_rt_pkg.all;
+    use work.o1553_tb_rt_var_pkg.all;
     use work.o1553_regs_pkg.all;
     use work.o1553_core_tb_pkg.all;
     use work.o1553_core_tb_var_pkg.all;
@@ -46,11 +48,13 @@ library work;
 ---------------------------------------------------------------------------------------------------
 entity o1553_core_tb is
     generic (
-        runner_cfg     : string;
-        ClkFreqHz_g    : positive := 100_000_000;
-        SyncStages_g   : positive := 2;
-        RamRdLatency_g : positive := 1;
-        EccPipeline_g  : natural  := 1
+        runner_cfg         : string;
+        ClkFreqHz_g        : positive := 100_000_000;
+        SyncStages_g       : positive := 2;
+        RamRdLatency_g     : positive := 1;
+        EccPipeline_g      : natural  := 1;
+        IncludeBc_g        : boolean  := false;
+        AllowOpenProfile_g : boolean  := false
     );
 end entity;
 
@@ -58,6 +62,14 @@ end entity;
 -- Architecture
 ---------------------------------------------------------------------------------------------------
 architecture sim of o1553_core_tb is
+
+    function toBit (b : boolean) return std_logic is
+    begin
+        if b then
+            return '1';
+        end if;
+        return '0';
+    end function;
 
     constant Period_c  : time := 1 sec / ClkFreqHz_g;
     -- Latencies of the architectures (o1553_codec sections 4.1 and 7.6, o1553_rt section 8, o1553_host 5.1),
@@ -80,16 +92,48 @@ architecture sim of o1553_core_tb is
     constant Axi_c     : natural := 1;
     constant Word_c    : time    := 20 us;
 
+    -- BC role. Bus profile (o1553_bc architecture section 4) in the regions that the BC role leaves free: the frame
+    -- table and the status table at the reset values of BC_TABLES, the message list of frame index f (0 to 7) at
+    -- List_c + 64 x f, descriptors 0x60 to 0x6F (words 0x0600 to 0x06FF), their data buffers of 64 words from 0x1400
+    constant FrameTab_c   : natural := 16#0200#;
+    constant StTab_c      : natural := 16#0300#;
+    constant List_c       : natural := 16#0400#;
+    constant Desc0_c      : natural := 16#60#;
+    constant Buf0_c       : natural := 16#1400#;
+    -- Command words of the synchronization messages; result word before the BC writes it (code 15, never written)
+    constant CmdFs_c      : std_logic_vector(15 downto 0) := x"FBF1";
+    constant CmdTsm_c     : std_logic_vector(15 downto 0) := x"FFE1";
+    constant ResInit_c    : std_logic_vector(15 downto 0) := x"000F";
+    -- Cycles per microsecond; cycles from the first clock edge with Bc_TimeTick = '1' to Bc_FrameSync of frame 0 with
+    -- Cfg_BcTsDelay = 0 (o1553_bc architecture section 5.3)
+    constant Pre_c        : positive := ClkFreqHz_g / 1_000_000;
+    constant TickLat_c    : positive := SyncStages_g + 5;
+    -- CONTROL with RT_EN = '0' (reset value otherwise)
+    constant CtrlNoRt_c   : std_logic_vector(31 downto 0) := x"000F033E";
+    -- IRQ bits of the BC flags
+    constant FBcFrame_c   : natural := 10;
+    constant FBcBusy_c    : natural := 11;
+    constant FBcNotSent_c : natural := 12;
+    constant FBcLate_c    : natural := 13;
+    constant FBcMissing_c : natural := 14;
+    constant FBcEarly_c   : natural := 15;
+    constant FBcListEnd_c : natural := 16;
+    constant FBcStopped_c : natural := 17;
+    constant FBcRefused_c : natural := 18;
+    constant FBcRoleErr_c : natural := 19;
+
 begin
 
     test_runner_watchdog(runner, 1000 ms);
 
     i_th : entity work.o1553_core_th
         generic map (
-            ClkFreqHz_g    => ClkFreqHz_g,
-            SyncStages_g   => SyncStages_g,
-            RamRdLatency_g => RamRdLatency_g,
-            EccPipeline_g  => EccPipeline_g
+            ClkFreqHz_g        => ClkFreqHz_g,
+            SyncStages_g       => SyncStages_g,
+            RamRdLatency_g     => RamRdLatency_g,
+            EccPipeline_g      => EccPipeline_g,
+            IncludeBc_g        => IncludeBc_g,
+            AllowOpenProfile_g => AllowOpenProfile_g
         );
 
     p_main : process is
@@ -129,6 +173,29 @@ begin
         variable Seen_v  : std_logic_vector(1 downto 0);
         variable Ded_v   : boolean;
         variable Tf_v    : std_logic;
+        -- BC role
+        type     TbTimeArr_t is array (integer range <>) of time;
+
+        type TbBoolArr_t is array (integer range <>) of boolean;
+
+        variable Dly_v    : TbTimeArr_t(-20 to 40);
+        variable Comp_v   : TbBoolArr_t(-20 to 40);
+        variable T2_v     : time;
+        variable T3_v     : time;
+        variable I_v      : integer;
+        variable Fs0_v    : natural;
+        variable W_v      : std_logic_vector(15 downto 0);
+        variable Cnt0_v   : natural;
+        variable Rec0_v   : natural;
+        variable Rec_v    : natural;
+        variable Buf_v    : natural;
+        variable Wc_v     : natural;
+        variable Full_v   : natural;
+        variable Abort_v  : natural;
+        variable Behind_v : natural;
+        variable Open_v   : boolean;
+        variable Snap_v   : TbDataArr_t(0 to 63);
+        variable Snap2_v  : TbDataArr_t(0 to 63);
 
         procedure clk (n : natural := 1) is
         begin
@@ -568,6 +635,382 @@ begin
             memWrite(tbDesc(tr, sa, 2), x"0000");
         end procedure;
 
+        -------------------------------------------------------------------------------------------
+        -- BC role
+        -------------------------------------------------------------------------------------------
+        -- Descriptor number k of the profile, and its data buffers
+        function dsc (k : natural) return natural is
+        begin
+            return Desc0_c + k;
+        end function;
+
+        function bufOf (d : natural) return natural is
+        begin
+            return Buf0_c + 64 * (d - Desc0_c);
+        end function;
+
+        -- Bus model with the echo of the transceivers, logs cleared
+        procedure busClear is
+        begin
+            TbBus_v.clear;
+            TbBus_v.setEcho(0, true, 400 ns);
+            TbBus_v.setEcho(1, true, 400 ns);
+        end procedure;
+
+        -- Words of descriptor d that the BC writes: the result word at code 15, which the BC never writes, the status
+        -- words 0
+        procedure resInit (d : natural) is
+        begin
+            memWrite(16 * d + 8, ResInit_c);
+            memWrite(16 * d + 9, x"0000");
+            memWrite(16 * d + 10, x"0000");
+        end procedure;
+
+        -- Descriptor d: the host words 0 to 3
+        procedure descSet (
+            d    : natural;
+            ctrl : std_logic_vector(15 downto 0);
+            cw1  : std_logic_vector(15 downto 0);
+            cw2  : std_logic_vector(15 downto 0) := x"0000") is
+        begin
+            memWrite(16 * d, ctrl);
+            memWrite(16 * d + 1, cw1);
+            memWrite(16 * d + 2, cw2);
+            memWrite(16 * d + 3, std_logic_vector(to_unsigned(bufOf(d), 16)));
+            resInit(d);
+        end procedure;
+
+        -- Transmit buffer b of descriptor d: n words tbMsgWord(m, k)
+        procedure bufSet (
+            d : natural;
+            b : natural;
+            n : natural;
+            m : natural) is
+        begin
+
+            for k in 0 to n - 1 loop
+                memWrite(bufOf(d) + b * n + k, tbMsgWord(m, k));
+            end loop;
+
+        end procedure;
+
+        -- Slot i of the list of frame index f
+        procedure slotSet (
+            f     : natural;
+            i     : natural;
+            d     : natural;
+            last  : boolean;
+            timed : boolean := false;
+            t     : natural := 0) is
+            variable W0_v : std_logic_vector(15 downto 0);
+        begin
+            W0_v              := (others => '0');
+            W0_v(8 downto 0)  := std_logic_vector(to_unsigned(d, 9));
+            W0_v(12 downto 9) := std_logic_vector(to_unsigned(t / 65536, 4));
+            if timed then
+                W0_v(14) := '1';
+            end if;
+            if last then
+                W0_v(15) := '1';
+            end if;
+            memWrite(List_c + 64 * f + 2 * i, W0_v);
+            memWrite(List_c + 64 * f + 2 * i + 1, std_logic_vector(to_unsigned(t mod 65536, 16)));
+        end procedure;
+
+        -- Entry of frame index f in the frame table at tab: the message list at address a, or no messages (a < 0)
+        procedure frameAt (
+            f   : natural;
+            a   : integer;
+            tab : natural := FrameTab_c) is
+        begin
+            if a < 0 then
+                memWrite(tab + f, x"0000");
+            else
+                memWrite(tab + f, "100" & std_logic_vector(to_unsigned(a, 13)));
+            end if;
+        end procedure;
+
+        -- Entry of frame index f: the list of index l, or no messages (l < 0)
+        procedure frameSet (
+            f   : natural;
+            l   : integer;
+            tab : natural := FrameTab_c) is
+        begin
+            if l < 0 then
+                frameAt(f, -1, tab);
+            else
+                frameAt(f, List_c + 64 * l, tab);
+            end if;
+        end procedure;
+
+        -- BC registers of a run: number of frames, frame time in us, gap and time-out in us, bus per RT address, reserved
+        -- byte of the frame synchronization
+        procedure bcConfig (
+            n       : natural;
+            frameUs : natural;
+            gapUs   : natural;
+            toUs    : natural;
+            rtBus   : std_logic_vector(31 downto 0);
+            rsvd    : std_logic_vector(7 downto 0)) is
+        begin
+            regWrite(RegBcFrames_c, cyc(n));
+            regWrite(RegBcFrameTime_c, cyc(frameUs));
+            regWrite(RegBcGap_c, cyc(gapUs * Pre_c));
+            regWrite(RegBcTimeout_c, cyc(toUs * Pre_c));
+            regWrite(RegBcRtBus_c, rtBus);
+            regWrite(RegBcFrameRsvd_c, x"000000" & rsvd);
+        end procedure;
+
+        -- Start as the user guide describes it: CONTROL with RT_EN = '0', then BC_COMMAND.START; the BC active
+        procedure bcStart (
+            msg  : string;
+            ctrl : std_logic_vector(31 downto 0) := CtrlNoRt_c) is
+            variable D_v : std_logic_vector(31 downto 0);
+        begin
+            regWrite(RegControl_c, ctrl);
+            regWrite(RegBcCommand_c, x"00000001");
+            regRead(RegBcStatus_c, D_v);
+            check_value(D_v(0), '1', ERROR, msg & ": BC_STATUS.ACTIVE after the start");
+        end procedure;
+
+        -- Stop: the BC ends after the message in progress
+        procedure bcStop (
+            msg    : string;
+            waitUs : positive := 1000) is
+            variable D_v : std_logic_vector(31 downto 0);
+        begin
+            regWrite(RegBcCommand_c, x"00000002");
+            wait for waitUs * 1 us;
+            regRead(RegBcStatus_c, D_v);
+            check_value(D_v(2 downto 0), "000", ERROR, msg & ": BC inactive after the stop");
+        end procedure;
+
+        -- Waits for n further frame starts, then for the synchronization message of the last one
+        procedure waitFrames (
+            n   : natural;
+            msg : string) is
+            variable N_v : natural;
+        begin
+            N_v := TbFsCnt;
+            wait until TbFsCnt >= N_v + n for n * 6 ms + 10 ms;
+            check_value(TbFsCnt >= N_v + n, ERROR, msg & ": " & to_string(n) & " frame starts");
+            wait for 50 us;
+        end procedure;
+
+        -- Start time and frame number of entry k of the log of Bc_FrameSync
+        impure function fsTime (k : natural) return time is
+        begin
+            return TbFsTime(k mod 256);
+        end function;
+
+        impure function fsNum (k : natural) return TbRtWord_t is
+        begin
+            return x"00" & TbFsNum(k mod 256);
+        end function;
+
+        -- Result word of descriptor d: code, data words transferred and (b >= 0) the bus used
+        procedure bcResult (
+            d     : natural;
+            code  : natural;
+            words : natural;
+            b     : integer;
+            msg   : string) is
+            variable D_v : std_logic_vector(15 downto 0);
+        begin
+            memRead(16 * d + 8, D_v);
+            check_value(to_integer(unsigned(D_v(3 downto 0))), code, ERROR,
+                        msg & ": result code of descriptor 0x" & to_hstring(to_unsigned(d, 12)));
+            check_value(to_integer(unsigned(D_v(12 downto 7))), words, ERROR,
+                        msg & ": data words of descriptor 0x" & to_hstring(to_unsigned(d, 12)));
+            if b >= 0 then
+                check_value(D_v(4) = '1', b = 1, ERROR, msg & ": bus of descriptor 0x" & to_hstring(to_unsigned(d, 12)));
+            end if;
+        end procedure;
+
+        -- Log index on bus b of word number n (from 0) of the core with the command sync and data w, or -1
+        impure function findTx (
+            b : natural;
+            w : std_logic_vector(15 downto 0);
+            n : natural) return integer is
+            variable K_v : natural := 0;
+        begin
+
+            for i in 0 to TbBus_v.rxCount(b) - 1 loop
+                if TbBus_v.rxGet(b, i).Data = w and TbBus_v.rxGet(b, i).Sync = '1' then
+                    if K_v = n then
+                        return i;
+                    end if;
+                    K_v := K_v + 1;
+                end if;
+            end loop;
+
+            return -1;
+        end function;
+
+        -- Word k after occurrence n of command word w of the core on bus b; an error when it is not in the log
+        impure function rxWord (
+            b : natural;
+            w : std_logic_vector(15 downto 0);
+            n : natural;
+            k : natural := 0) return TbLog_t is
+            variable K_v : integer;
+        begin
+            K_v := findTx(b, w, n);
+            check_value(K_v >= 0 and K_v + k < TbBus_v.rxCount(b), ERROR,
+                        "word " & to_string(k) & " after command word 0x" & to_hstring(w) & " number " & to_string(n) &
+                        " on bus " & to_string(b));
+            if K_v < 0 or K_v + k >= TbBus_v.rxCount(b) then
+                return TbLogInit_c;
+            end if;
+            return TbBus_v.rxGet(b, K_v + k);
+        end function;
+
+        -- Command word w of the core on bus b only
+        procedure checkBus (
+            w   : std_logic_vector(15 downto 0);
+            b   : natural;
+            msg : string) is
+        begin
+            check_value(findTx(b, w, 0) >= 0, ERROR, msg & ": command word 0x" & to_hstring(w) & " on bus " &
+                        to_string(b));
+            check_value(findTx(1 - b, w, 0), -1, ERROR, msg & ": command word 0x" & to_hstring(w) & " not on bus " &
+                        to_string(1 - b));
+        end procedure;
+
+        -- Reference crossing of the last word that the models sent on either bus and that started before t
+        impure function lastSentRef (t : time) return time is
+            variable T_v : time := 0 ns;
+        begin
+
+            for b in 0 to 1 loop
+
+                for i in 0 to TbBus_v.sentCount(b) - 1 loop
+                    if TbBus_v.sentGet(b, i).TStart < t and TbBus_v.sentGet(b, i).TRef > T_v then
+                        T_v := TbBus_v.sentGet(b, i).TRef;
+                    end if;
+                end loop;
+
+            end loop;
+
+            return T_v;
+        end function;
+
+        -- Last status word that RT rt sent in the log of the RT model, 0 without one
+        impure function lastStatus (rt : natural) return TbRtWord_t is
+            variable S_v : TbRtWord_t := x"0000";
+            variable M_v : TbRtMsg_t;
+        begin
+
+            for i in 0 to TbRt_v.msgCount - 1 loop
+                M_v := TbRt_v.msgGet(i);
+                if M_v.RtToRt then
+                    if M_v.Resp and to_integer(unsigned(M_v.Cmd2(15 downto 11))) = rt then
+                        S_v := M_v.Status;
+                    end if;
+                    if M_v.Resp2 and to_integer(unsigned(M_v.Cmd1(15 downto 11))) = rt then
+                        S_v := M_v.Status2;
+                    end if;
+                elsif M_v.Resp and to_integer(unsigned(M_v.Cmd1(15 downto 11))) = rt then
+                    S_v := M_v.Status;
+                end if;
+            end loop;
+
+            return S_v;
+        end function;
+
+        -- Data word of the last mode command with command word 1 cw that the RT model received or sent
+        impure function rtModeData (cw : std_logic_vector(15 downto 0)) return TbRtWord_t is
+            variable D_v : TbRtWord_t := x"DEAD";
+            variable M_v : TbRtMsg_t;
+        begin
+
+            for i in 0 to TbRt_v.msgCount - 1 loop
+                M_v := TbRt_v.msgGet(i);
+                if M_v.Cmd1 = cw then
+                    D_v := M_v.ModeData;
+                end if;
+            end loop;
+
+            return D_v;
+        end function;
+
+        -- A BC flag set by its event: Irq with its enable alone, cleared by a written '1'
+        procedure bcFlag (
+            f   : natural;
+            msg : string) is
+            variable D_v : std_logic_vector(31 downto 0);
+            variable M_v : std_logic_vector(31 downto 0);
+        begin
+            M_v    := (others => '0');
+            M_v(f) := '1';
+            regRead(RegIrqFlags_c, D_v);
+            check_value(D_v(f), '1', ERROR, msg & ": IRQ_FLAGS bit " & to_string(f) & " set by its event");
+            check_value(TbIrq, '0', ERROR, msg & ": no Irq without the enable");
+            regWrite(RegIrqEnable_c, M_v);
+            check_value(TbIrq, '1', ERROR, msg & ": Irq with the enable of bit " & to_string(f));
+            regWrite(RegIrqEnable_c, x"00000000");
+            regWrite(RegIrqFlags_c, M_v);
+            regRead(RegIrqFlags_c, D_v);
+            check_value(D_v(f), '0', ERROR, msg & ": IRQ_FLAGS bit " & to_string(f) & " cleared by a written 1");
+        end procedure;
+
+        -- Event record idx of the BC: command word 1, result code, data words, interrupt requested, frame number
+        procedure checkRecord (
+            idx   : natural;
+            cw    : std_logic_vector(15 downto 0);
+            code  : natural;
+            words : natural;
+            irq   : std_logic;
+            frame : natural;
+            msg   : string) is
+            variable D_v : std_logic_vector(15 downto 0);
+        begin
+            memCheck(tbLog(idx, 0), cw, msg & ": record " & to_string(idx) & ", command word");
+            memRead(tbLog(idx, 2), D_v);
+            check_value(to_integer(unsigned(D_v(3 downto 0))), code, ERROR, msg & ": record " & to_string(idx) &
+                        ", result code");
+            check_value(to_integer(unsigned(D_v(14 downto 9))), words, ERROR, msg & ": record " & to_string(idx) &
+                        ", data words");
+            check_value(D_v(15), irq, ERROR, msg & ": record " & to_string(idx) & ", interrupt requested");
+            memRead(tbLog(idx, 7), D_v);
+            check_value(D_v(15), '1', ERROR, msg & ": record " & to_string(idx) & " of the BC");
+            check_value(to_integer(unsigned(D_v(7 downto 0))), frame, ERROR, msg & ": record " & to_string(idx) &
+                        ", frame number");
+        end procedure;
+
+        -- The words that the BC writes in the profile of TC-CORE-17 apart from the latch words (words 8 to 12 and 14
+        -- of descriptors 0, 1 and 11, the status table) and LOG_WR_IDX
+        procedure bcSnap (snap : out TbDataArr_t) is
+            variable D_v : std_logic_vector(31 downto 0);
+            variable N_v : natural := 0;
+            variable K_v : natural;
+        begin
+            snap := (snap'range => x"0000");
+
+            for k in 0 to 2 loop
+                K_v := k;
+                if k = 2 then
+                    K_v := 11;
+                end if;
+
+                for w in 8 to 14 loop
+                    if w /= 13 then
+                        memRead(16 * dsc(K_v) + w, snap(N_v));
+                        N_v := N_v + 1;
+                    end if;
+                end loop;
+
+            end loop;
+
+            for r in 0 to 31 loop
+                memRead(StTab_c + r, snap(N_v));
+                N_v := N_v + 1;
+            end loop;
+
+            regRead(RegLogWrIdx_c, D_v);
+            snap(N_v) := D_v(15 downto 0);
+        end procedure;
+
     -- Comment for the style checker: subprograms above, statements below
     begin
         test_runner_setup(runner, runner_cfg);
@@ -599,7 +1042,7 @@ begin
                 txMsg(0, 3, 2);
                 expectNoReply("transmit command during the initialisation");
                 waitInit;
-                regCheck(RegId_c, x"15530001", "ID");
+                regCheck(RegId_c, x"15530002", "ID: register map 0.2");
                 regCheck(RegControl_c, x"000F033F", "CONTROL reset value");
                 regCheck(RegRespTime_c, cyc(Resp6_c), "RESP_TIME reset value: 6.0 us");
                 regCheck(RegRtAddress_c, x"00000105", "RT_ADDRESS: address 5, valid");
@@ -1525,6 +1968,949 @@ begin
                 doReset;
                 memCheck(tbBuf('1', 3, 0, 0), x"0000", "buffer memory initialised by Rst");
                 regCheck(RegControl_c, x"000F033F", "CONTROL at its reset value");
+
+            elsif run("test_bc_frames") then
+
+                -- TC-CORE-15: the BC role at the ports and through the host port. Run A: a profile of three frames in
+                -- the MIL profile; runs B and C: every field of the run changed; run D: the profile check; run E: time
+                -- synchronization; then the remaining BC flags. RT 3 and RT 6 are present, RT 9 is absent.
+                doReset;
+                W_v := x"000" & '0' & toBit(AllowOpenProfile_g) & "11";
+                regCheck(RegCoreStatus_c, x"0000" & W_v, "CORE_STATUS: BC_INCLUDED, OPEN_PROFILE");
+                TbRt_v.clear;
+                TbRt_v.setPresent(3, true);
+                TbRt_v.setPresent(6, true);
+                TbRt_v.setVector(6, x"0B16");
+                -- GHDL 6.0.0 stops the elaboration of the RT model with "bad elaboration order of objects" unless the
+                -- sequence calls setStatusBits, setVector and setBitWord of TbRt_v
+                TbRt_v.setBitWord(6, x"0B19");
+
+                for k in 0 to 31 loop
+                    TbRt_v.setWord(3, '1', 2, k, tbMsgWord(300, k));
+                    TbRt_v.setWord(6, '1', 5, k, tbMsgWord(600, k));
+                end loop;
+
+                -- Frame index 0: BC to RT (bus A, record and interrupt), RT to BC (bus B), mode code 2 (bus of
+                -- BC_RT_BUS); index 1: RT to RT (bus A), mode code 17 with its data word (bus B), mode code 16 receiving
+                -- its data word (bus of BC_RT_BUS); index 2: broadcast mode code 17 on subaddress 0 with its data word,
+                -- mode code 2 to the absent RT 9, broadcast mode code 1
+                descSet(dsc(0), x"0030", tbCmd(3, '0', 1, 4));
+                bufSet(dsc(0), 0, 4, 80);
+                descSet(dsc(1), x"0001", tbCmd(3, '1', 2, 3));
+                descSet(dsc(2), x"0002", tbCmd(3, '1', 31, 2));
+                descSet(dsc(3), x"0004", tbCmd(3, '0', 4, 2), tbCmd(6, '1', 5, 2));
+                descSet(dsc(4), x"0001", tbCmd(6, '0', 31, 17), x"1234");
+                descSet(dsc(5), x"0003", tbCmd(6, '1', 31, 16));
+                descSet(dsc(6), x"0000", tbCmd(31, '0', 0, 17), x"5678");
+                descSet(dsc(7), x"0000", tbCmd(9, '1', 31, 2));
+                descSet(dsc(8), x"0002", tbCmd(31, '1', 31, 1));
+
+                for l in 0 to 2 loop
+
+                    for i in 0 to 2 loop
+                        slotSet(l, i, dsc(3 * l + i), i = 2);
+                    end loop;
+
+                    frameSet(l, l);
+                end loop;
+
+                -- Run A: N = 3, D = 2000 us, gap 6 us, time-out 16 us, RT 3 on bus B, broadcast on bus A, reserved
+                -- byte 0xA5
+                regWrite(RegBcControl_c, x"00000001");
+                bcConfig(3, 2000, 6, 16, x"00000008", x"A5");
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                busClear;
+                Fs0_v := TbFsCnt;
+                bcStart("run A");
+                waitFrames(2, "run A");
+                regRead(RegBcStatus_c, Rd_v);
+                check_value(Rd_v(2 downto 0), "101", ERROR, "run A: BC_STATUS active and running");
+                check_value(Rd_v(15 downto 8), x"01", ERROR, "run A: BC_STATUS.FRAME_NUM in frame 1");
+                regRead(RegBcFrameCount_c, Rd2_v);
+                waitFrames(1, "run A");
+                regRead(RegBcFrameCount_c, Rd_v);
+                check_value(to_integer(unsigned(Rd_v(15 downto 0))) - to_integer(unsigned(Rd2_v(15 downto 0))), 1, ERROR,
+                            "run A: BC_FRAME_COUNT counts the frames");
+                waitFrames(1, "run A");
+                wait for 1 ms;
+                bcStop("run A");
+                check_value(TbFsCnt - Fs0_v, 4, ERROR, "run A: four frame starts");
+                regRead(RegBcFrameCount_c, Rd_v);
+                memCheck(16 * dsc(0) + 12, Rd_v(15 downto 0), "run A: frame count of the last execution");
+
+                -- Frames every D with the frame synchronization message on bus A (BC_RT_BUS bit 31), its data word,
+                -- Bc_FrameSync txLatency cycles before its sync with Bc_FrameNum
+                for i in 0 to 3 loop
+                    I_v := findTx(0, CmdFs_c, i);
+                    check_value(I_v >= 0, ERROR, "run A: frame synchronization message " & to_string(i));
+                    if I_v >= 0 then
+                        W_v := x"A5" & std_logic_vector(to_unsigned(i mod 3, 8));
+                        L_v := TbBus_v.rxGet(0, I_v + 1);
+                        check_value(L_v.Sync = '0' and L_v.Data = W_v, ERROR,
+                                    "run A: frame data word " & to_string(i) & ": reserved byte, frame number");
+                        check_value(TbBus_v.rxGet(0, I_v).TStart - fsTime(Fs0_v + i), TxLat_c * Period_c, ERROR,
+                                    "run A: Bc_FrameSync txLatency cycles before the sync, frame " & to_string(i));
+                        check_value(fsNum(Fs0_v + i), x"00" & W_v(7 downto 0), ERROR,
+                                    "run A: Bc_FrameNum of frame " & to_string(i));
+                        if i > 0 then
+                            check_value(TbBus_v.rxGet(0, I_v).TMidSync - rxWord(0, CmdFs_c, i - 1).TMidSync, 2000 us,
+                                        ERROR, "run A: frame " & to_string(i) & " D after the frame before");
+                        end if;
+                    end if;
+                end loop;
+
+                check_value(findTx(1, CmdFs_c, 0), -1, ERROR, "run A: no frame synchronization on bus B");
+                -- The bus of each message
+                checkBus(tbCmd(3, '0', 1, 4), 0, "run A, BC to RT");
+                checkBus(tbCmd(3, '1', 2, 3), 1, "run A, RT to BC");
+                checkBus(tbCmd(3, '1', 31, 2), 1, "run A, mode code 2 to RT 3, BC_RT_BUS bit 3");
+                checkBus(tbCmd(3, '0', 4, 2), 0, "run A, RT to RT");
+                checkBus(tbCmd(6, '0', 31, 17), 1, "run A, mode code 17");
+                checkBus(tbCmd(6, '1', 31, 16), 0, "run A, mode code 16 to RT 6, BC_RT_BUS bit 6");
+                checkBus(tbCmd(31, '0', 0, 17), 0, "run A, broadcast mode code 17, bus A of its control word");
+                checkBus(tbCmd(9, '1', 31, 2), 0, "run A, mode code 2 to RT 9");
+                checkBus(tbCmd(31, '1', 31, 1), 0, "run A, broadcast mode code 1");
+                -- Gap after a word of the BC (the first command of frame 0 after the frame data word): exact; after a
+                -- received word: up to 2 cycles longer (o1553_bc specification section 3)
+                T_v := rxWord(0, tbCmd(3, '0', 1, 4), 0).TMidSync - rxWord(0, CmdFs_c, 0, 1).TRef;
+                check_value(T_v, 6 us, ERROR, "run A: BC_GAP after a word of the BC");
+                L_v := rxWord(1, tbCmd(3, '1', 2, 3), 0);
+                T_v := L_v.TMidSync - lastSentRef(L_v.TStart);
+                check_value(T_v >= 6 us and T_v <= 6 us + 2 * Period_c, ERROR,
+                            "run A: BC_GAP after a received word: " & to_string(T_v));
+                -- No response of RT 9 without line activity: decided BC_TIMEOUT + SyncStages_g + F + 2 cycles after the
+                -- reference crossing of its command, the next command presented 4 cycles later, its sync txLatency after
+                -- that
+                T_v := rxWord(0, tbCmd(31, '1', 31, 1), 0).TStart - rxWord(0, tbCmd(9, '1', 31, 2), 0).TRef;
+                check_value(T_v, (16 * Pre_c + SyncStages_g + F_c + 2 + 4 + TxLat_c) * Period_c, ERROR,
+                            "run A: no response decided at BC_TIMEOUT: " & to_string(T_v));
+
+                -- Data of the profile at the RT models and in the buffers of the BC
+                for k in 0 to 3 loop
+                    check_value(TbRt_v.getWord(3, '0', 1, k), tbMsgWord(80, k), ERROR,
+                                "run A: data word " & to_string(k) & " received by RT 3");
+                end loop;
+
+                memRead(16 * dsc(1) + 8, D16_v);
+                Buf_v := 3 * to_integer(unsigned(D16_v(6 downto 6)));
+
+                for k in 0 to 2 loop
+                    memCheck(bufOf(dsc(1)) + Buf_v + k, tbMsgWord(300, k),
+                             "run A: data word " & to_string(k) & " of RT 3 in the published buffer");
+                end loop;
+
+                for k in 0 to 1 loop
+                    check_value(TbRt_v.getWord(3, '0', 4, k), tbMsgWord(600, k), ERROR,
+                                "run A: RT to RT, data word " & to_string(k) & " of RT 6 received by RT 3");
+                end loop;
+
+                check_value(rtModeData(tbCmd(6, '0', 31, 17)), x"1234", ERROR, "run A: data word of mode code 17");
+                memRead(16 * dsc(5) + 8, D16_v);
+                memCheck(bufOf(dsc(5)) + to_integer(unsigned(D16_v(6 downto 6))), x"0B16", "run A: vector word of RT 6");
+                check_value(rtModeData(tbCmd(31, '0', 0, 17)), x"5678", ERROR,
+                            "run A: data word of the broadcast mode code 17");
+                -- Results, status words, status table
+                bcResult(dsc(0), 0, 4, 0, "run A");
+                bcResult(dsc(1), 0, 3, 1, "run A");
+                bcResult(dsc(2), 0, 0, 1, "run A");
+                bcResult(dsc(3), 0, 2, 0, "run A");
+                bcResult(dsc(4), 0, 0, 1, "run A");
+                bcResult(dsc(5), 0, 1, 0, "run A");
+                bcResult(dsc(6), 0, 0, 0, "run A");
+                bcResult(dsc(7), 1, 0, 0, "run A: no response of RT 9");
+                bcResult(dsc(8), 0, 0, 0, "run A");
+
+                for k in 0 to 8 loop
+                    memRead(16 * dsc(k) + 9, D16_v);
+
+                    case k is
+
+                        when 0 to 2 =>
+                            check_value(D16_v(15 downto 11), "00011", ERROR, "run A: status word of RT 3, " &
+                                        to_string(k));
+
+                        when 3 to 5 =>
+                            check_value(D16_v(15 downto 11), "00110", ERROR, "run A: status word of RT 6, " &
+                                        to_string(k));
+
+                        when others =>
+                            check_value(D16_v, x"0000", ERROR, "run A: no status word, " & to_string(k));
+
+                    end case;
+
+                end loop;
+
+                memRead(16 * dsc(3) + 10, D16_v);
+                check_value(D16_v(15 downto 11), "00011", ERROR, "run A: RT to RT, status word of the receiving RT 3");
+                memCheck(StTab_c + 3, lastStatus(3), "run A: status table, RT 3");
+                memCheck(StTab_c + 6, lastStatus(6), "run A: status table, RT 6");
+                memCheck(StTab_c + 9, x"0000", "run A: status table, RT 9 without a response");
+                -- Event records: descriptor 0 in both executions of frame 0, the error of RT 9 (CONTROL.LOG_ERRORS)
+                recIndex(N_v);
+                check_value(N_v, 3, ERROR, "run A: three records");
+                checkRecord(0, tbCmd(3, '0', 1, 4), 0, 4, '1', 0, "run A");
+                checkRecord(1, tbCmd(9, '1', 31, 2), 1, 0, '0', 2, "run A");
+                checkRecord(2, tbCmd(3, '0', 1, 4), 0, 4, '1', 0, "run A");
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(0), '1', ERROR, "run A: RECORD for the interrupt request of descriptor 0");
+                bcFlag(FBcFrame_c, "run A: BC_FRAME");
+                bcFlag(FBcStopped_c, "run A: BC_STOPPED");
+
+                -- Run B: the frame table at 0x0220 (frame 0 the list of index 2, frame 1 that of index 3) and the
+                -- status table at 0x0320, N = 2, D = 2500 us, gap 10 us, time-out 14 us with RT 3 answering 3 cycles
+                -- before it and RT 9 3 cycles after it, RT 3 on bus A and broadcast on bus B, reserved byte 0x3C; list 3
+                -- ends with a slot at 2200 us (mode code 2 to RT 6), before the latch window of 200 us
+                for k in 0 to 8 loop
+                    resInit(dsc(k));
+                end loop;
+
+                descSet(dsc(9), x"0000", tbCmd(6, '1', 31, 2));
+                slotSet(3, 0, dsc(0), false);
+                slotSet(3, 1, dsc(1), false);
+                slotSet(3, 2, dsc(2), false);
+                slotSet(3, 3, dsc(9), true, true, 2200);
+                frameSet(0, 2, 16#0220#);
+                frameSet(1, 3, 16#0220#);
+                regWrite(RegBcTables_c, x"00190220");
+                bcConfig(2, 2500, 10, 14, x"80000000", x"3C");
+                TbRt_v.setPresent(9, true);
+                TbRt_v.setRespTime(3, 14 us - 3 * Period_c);
+                TbRt_v.setRespTime(9, 14 us + 3 * Period_c);
+                memRead(StTab_c + 3, D2_v);
+                busClear;
+                Fs0_v := TbFsCnt;
+                bcStart("run B");
+                waitFrames(3, "run B");
+                wait for 1 ms;
+                bcStop("run B");
+
+                for i in 0 to 2 loop
+                    I_v := findTx(1, CmdFs_c, i);
+                    check_value(I_v >= 0, ERROR, "run B: frame synchronization message " & to_string(i) & " on bus B");
+                    if I_v >= 0 then
+                        W_v := x"3C" & std_logic_vector(to_unsigned(i mod 2, 8));
+                        check_value(TbBus_v.rxGet(1, I_v + 1).Data, W_v, ERROR,
+                                    "run B: frame data word " & to_string(i));
+                        check_value(TbBus_v.rxGet(1, I_v).TStart - fsTime(Fs0_v + i), TxLat_c * Period_c, ERROR,
+                                    "run B: Bc_FrameSync txLatency cycles before the sync, frame " & to_string(i));
+                        check_value(fsNum(Fs0_v + i), x"00" & W_v(7 downto 0), ERROR, "run B: Bc_FrameNum");
+                        if i > 0 then
+                            check_value(TbBus_v.rxGet(1, I_v).TMidSync - rxWord(1, CmdFs_c, i - 1).TMidSync, 2500 us,
+                                        ERROR, "run B: frame " & to_string(i) & " D after the frame before");
+                        end if;
+                    end if;
+                end loop;
+
+                check_value(findTx(0, CmdFs_c, 0), -1, ERROR, "run B: no frame synchronization on bus A");
+                T_v  := rxWord(1, CmdFs_c, 0).TStart;
+                T2_v := rxWord(1, CmdFs_c, 1).TStart;
+                T3_v := rxWord(1, CmdFs_c, 2).TStart;
+                -- The broadcast mode code 17 selects bus A in its control word, the broadcast mode code 1 the bus of
+                -- BC_RT_BUS (bit 31): bus A and bus B (BC-MF-08)
+                L_v := rxWord(0, tbCmd(31, '0', 0, 17), 0);
+                check_value(L_v.TStart > T_v and L_v.TStart < T2_v, ERROR, "run B: frame 0 with the list of index 2");
+                check_value(rxWord(0, tbCmd(3, '0', 1, 4), 0).TStart > T2_v and
+                            rxWord(0, tbCmd(3, '0', 1, 4), 0).TStart < T3_v, ERROR,
+                            "run B: frame 1 with the list of index 3");
+                checkBus(tbCmd(3, '1', 31, 2), 0, "run B, mode code 2 to RT 3, BC_RT_BUS bit 3");
+                checkBus(tbCmd(31, '0', 0, 17), 0, "run B, broadcast mode code 17, bus A of the control word");
+                checkBus(tbCmd(31, '1', 31, 1), 1, "run B, broadcast mode code 1, BC_RT_BUS bit 31");
+                T_v := L_v.TMidSync - rxWord(1, CmdFs_c, 0, 1).TRef;
+                check_value(T_v, 10 us, ERROR, "run B: BC_GAP after a word of the BC");
+                L_v := rxWord(1, tbCmd(3, '1', 2, 3), 0);
+                T_v := L_v.TMidSync - lastSentRef(L_v.TStart);
+                check_value(T_v >= 10 us and T_v <= 10 us + 2 * Period_c, ERROR,
+                            "run B: BC_GAP after a received word: " & to_string(T_v));
+                bcResult(dsc(0), 0, 4, 0, "run B: RT 3 3 cycles before BC_TIMEOUT");
+                bcResult(dsc(1), 0, 3, 1, "run B: RT 3 3 cycles before BC_TIMEOUT");
+                bcResult(dsc(2), 0, 0, 0, "run B: RT 3 3 cycles before BC_TIMEOUT");
+                bcResult(dsc(7), 1, 0, 0, "run B: RT 9 3 cycles after BC_TIMEOUT: no response");
+                bcResult(dsc(6), 0, 0, 0, "run B: broadcast on bus A of its control word");
+                bcResult(dsc(8), 0, 0, 1, "run B: broadcast on bus B of BC_RT_BUS bit 31");
+                bcResult(dsc(9), 0, 0, 0, "run B: slot at 2200 us before the latch window");
+                checkBus(tbCmd(6, '1', 31, 2), 0, "run B, slot at 2200 us");
+                memCheck(16#0320# + 3, lastStatus(3), "run B: status table at 0x0320, RT 3");
+                memCheck(16#0320# + 9, x"0000", "run B: status table at 0x0320, RT 9 late");
+                memCheck(StTab_c + 3, D2_v, "run B: status table at 0x0300 unchanged");
+
+                -- Run C: BC_LATCH_TIME 400 us, the latch window from 2100 us: the slot at 2200 us not sent (frame
+                -- guard)
+                resInit(dsc(9));
+                regWrite(RegBcLatchTime_c, cyc(400));
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                busClear;
+                bcStart("run C");
+                waitFrames(3, "run C");
+                wait for 1 ms;
+                bcStop("run C");
+                memRead(16 * dsc(9) + 8, D16_v);
+                check_value(D16_v(3 downto 0), x"A", ERROR, "run C: slot at 2200 us not sent, frame guard");
+                check_value(D16_v(14), '1', ERROR, "run C: slot at 2200 us, not sent bit");
+                check_value(findTx(0, tbCmd(6, '1', 31, 2), 0) + findTx(1, tbCmd(6, '1', 31, 2), 0), -2, ERROR,
+                            "run C: slot at 2200 us not on the bus");
+                bcFlag(FBcNotSent_c, "run C: BC_NOT_SENT");
+                regWrite(RegBcLatchTime_c, cyc(200));
+                TbRt_v.setRespTime(3, 8 us);
+                TbRt_v.setPresent(9, false);
+
+                -- Run D: the profile check. List of index 4: RT to RT (refused by the ECSS profile), a broadcast data
+                -- message to subaddress 7 (refused by the ECSS and the MIL profile, sent by the open profile), mode code
+                -- 2 (sent by every profile). BC_CONTROL.PROFILE "00", "01" and "10": the open profile with
+                -- AllowOpenProfile_g, otherwise the ECSS profile
+                descSet(dsc(10), x"0000", tbCmd(31, '0', 7, 2));
+                bufSet(dsc(10), 0, 2, 90);
+                slotSet(4, 0, dsc(3), false);
+                slotSet(4, 1, dsc(10), false);
+                slotSet(4, 2, dsc(2), true);
+                frameSet(0, 4);
+                regWrite(RegBcTables_c, x"00180200");
+                bcConfig(1, 2000, 6, 16, x"00000000", x"00");
+
+                for p in 0 to 2 loop
+                    resInit(dsc(2));
+                    resInit(dsc(3));
+                    resInit(dsc(10));
+                    regWrite(RegBcControl_c, std_logic_vector(to_unsigned(p, 32)));
+                    regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                    busClear;
+                    bcStart("run D, profile " & to_string(p));
+                    waitFrames(1, "run D");
+                    wait for 1 ms;
+                    bcStop("run D");
+                    Open_v := p = 2 and AllowOpenProfile_g;
+                    if p = 1 or Open_v then
+                        bcResult(dsc(3), 0, 2, 0, "run D, profile " & to_string(p) & ": RT to RT sent");
+                        checkBus(tbCmd(3, '0', 4, 2), 0, "run D, profile " & to_string(p) & ": RT to RT");
+                    else
+                        bcResult(dsc(3), 11, 0, -1, "run D, profile " & to_string(p) & ": RT to RT refused");
+                        check_value(findTx(0, tbCmd(3, '0', 4, 2), 0), -1, ERROR,
+                                    "run D, profile " & to_string(p) & ": RT to RT not on the bus");
+                    end if;
+                    if Open_v then
+                        bcResult(dsc(10), 0, 2, 0, "run D, open profile: broadcast data message sent");
+                        checkBus(tbCmd(31, '0', 7, 2), 0, "run D, open profile: broadcast data message");
+
+                        for k in 0 to 1 loop
+                            check_value(TbRt_v.getWord(3, '0', 7, k), tbMsgWord(90, k), ERROR,
+                                        "run D, open profile: broadcast data word " & to_string(k) & " at RT 3");
+                        end loop;
+
+                    else
+                        bcResult(dsc(10), 11, 0, -1, "run D, profile " & to_string(p) & ": broadcast data refused");
+                        check_value(findTx(0, tbCmd(31, '0', 7, 2), 0), -1, ERROR,
+                                    "run D, profile " & to_string(p) & ": broadcast data message not on the bus");
+                    end if;
+                    bcResult(dsc(2), 0, 0, 0, "run D, profile " & to_string(p) & ": mode code 2 sent");
+                    regRead(RegIrqFlags_c, Rd_v);
+                    check_value(Rd_v(FBcNotSent_c) = '1', not Open_v, ERROR,
+                                "run D, profile " & to_string(p) & ": BC_NOT_SENT for a refusal");
+                end loop;
+
+                -- Run E: time synchronization (MIL profile, frames without messages, N = 2, D = 2000 us). The tick at
+                -- the port: frames from number 1 until the first tick, frame 0 BC_TS_DELAY after the tick with the time
+                -- synchronization message, frame 1 D after it; without a further tick the last frame ends
+                -- BC_TICK_TIMEOUT after the tick (BC_TICK_MISSING); a tick in frame 0 is early (BC_TICK_EARLY)
+                frameSet(0, -1);
+                frameSet(1, -1);
+                regWrite(RegBcControl_c, x"00000005");
+                bcConfig(2, 2000, 6, 16, x"00000000", x"00");
+                regWrite(RegBcTsDelay_c, cyc(300));
+                regWrite(RegBcTickTimeout_c, cyc(5000));
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                busClear;
+                Fs0_v    := TbFsCnt;
+                bcStart("run E");
+                waitFrames(1, "run E, before the first tick");
+                check_value(fsNum(Fs0_v), x"0001", ERROR, "run E: frame number 1 before the first tick");
+                wait until rising_edge(TbClk);
+                TbBcTick <= '1';
+                T_v      := now;
+                clk(2);
+                TbBcTick <= '0';
+                N_v      := TbFsCnt;
+                waitFrames(2, "run E, after the tick");
+                check_value(fsTime(N_v) - T_v, 300 us + TickLat_c * Period_c, ERROR,
+                            "run E: frame 0 BC_TS_DELAY after the tick at Bc_TimeTick");
+                check_value(fsNum(N_v), x"0000", ERROR, "run E: frame 0");
+                check_value(rxWord(0, CmdTsm_c, 0, 1).Sync, '1', ERROR,
+                            "run E: time synchronization message without a data word");
+                check_value(fsTime(N_v + 1) - fsTime(N_v), 2000 us, ERROR, "run E: frame 1 D after frame 0");
+                check_value(fsNum(N_v + 1), x"0001", ERROR, "run E: frame 1");
+                waitFrames(1, "run E, missing tick");
+                T2_v     := fsTime(N_v + 2) - T_v;
+                check_value(T2_v >= 5000 us and T2_v <= 5010 us, ERROR,
+                            "run E: the last frame ends BC_TICK_TIMEOUT after the tick: " & to_string(T2_v));
+                check_value(fsNum(N_v + 2), x"0002", ERROR, "run E: numbering continues after the missing tick");
+                bcFlag(FBcMissing_c, "run E: BC_TICK_MISSING");
+                -- The next tick after the missing one: frame 0, not early
+                wait until rising_edge(TbClk);
+                TbBcTick <= '1';
+                T_v      := now;
+                clk(2);
+                TbBcTick <= '0';
+                N_v      := TbFsCnt;
+                waitFrames(1, "run E, tick after the missing one");
+                check_value(fsTime(N_v) - T_v, 300 us + TickLat_c * Period_c, ERROR,
+                            "run E: frame 0 BC_TS_DELAY after the next tick");
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(FBcEarly_c), '0', ERROR, "run E: a tick after the missing one is not early");
+                -- A tick 500 us into frame 0: early, frame 0 BC_TS_DELAY after it
+                wait for 450 us;
+                wait until rising_edge(TbClk);
+                TbBcTick <= '1';
+                T_v      := now;
+                clk(2);
+                TbBcTick <= '0';
+                N_v      := TbFsCnt;
+                waitFrames(1, "run E, early tick");
+                check_value(fsTime(N_v) - T_v, 300 us + TickLat_c * Period_c, ERROR,
+                            "run E: frame 0 BC_TS_DELAY after the early tick");
+                check_value(fsNum(N_v), x"0000", ERROR, "run E: frame 0 after the early tick");
+                bcFlag(FBcEarly_c, "run E: BC_TICK_EARLY");
+                bcStop("run E", 100);
+                -- BC_TS_DELAY 0: frame 0 waits for its latch walk (BC_LATE)
+                regWrite(RegBcTsDelay_c, cyc(0));
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                bcStart("run E, delay 0");
+                waitFrames(1, "run E, delay 0");
+                wait until rising_edge(TbClk);
+                TbBcTick <= '1';
+                clk(2);
+                TbBcTick <= '0';
+                waitFrames(1, "run E, delay 0, frame 0");
+                bcFlag(FBcLate_c, "run E: BC_LATE with BC_TS_DELAY 0");
+                bcStop("run E, delay 0", 100);
+                -- BC_CONTROL.TICK_SRC = '1': the tick at the port ignored, frame 0 BC_TS_DELAY after BC_COMMAND.TICK
+                regWrite(RegBcControl_c, x"0000000D");
+                regWrite(RegBcTsDelay_c, cyc(300));
+                busClear;
+                bcStart("run E, command tick");
+                waitFrames(1, "run E, command tick");
+                N_v      := TbFsCnt;
+                wait until rising_edge(TbClk);
+                TbBcTick <= '1';
+                clk(2);
+                TbBcTick <= '0';
+                wait for 400 us;
+                check_value(TbFsCnt, N_v, ERROR, "run E: the tick at the port ignored with TICK_SRC = '1'");
+                T_v      := now;
+                regWrite(RegBcCommand_c, x"00000004");
+                waitFrames(1, "run E, BC_COMMAND.TICK");
+                T2_v     := fsTime(N_v) - T_v;
+                check_value(T2_v >= 300 us and T2_v <= 300 us + 40 * Period_c, ERROR,
+                            "run E: frame 0 BC_TS_DELAY after BC_COMMAND.TICK: " & to_string(T2_v));
+                check_value(fsNum(N_v), x"0000", ERROR, "run E: frame 0 after BC_COMMAND.TICK");
+                check_value(findTx(0, CmdTsm_c, 0) >= 0, ERROR, "run E: time synchronization message after the command");
+                bcStop("run E, command tick", 100);
+
+                -- BC_BUSY: mode code 2 to RT 3 with the busy bit (list of index 5)
+                regWrite(RegBcControl_c, x"00000001");
+                bcConfig(1, 2000, 6, 16, x"00000000", x"00");
+                TbRt_v.setStatusBits(3, x"0008");
+                slotSet(5, 0, dsc(2), true);
+                frameSet(0, 5);
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                bcStart("busy");
+                waitFrames(1, "busy");
+                wait for 500 us;
+                bcStop("busy", 100);
+                TbRt_v.setStatusBits(3, x"0000");
+                bcFlag(FBcBusy_c, "BC_BUSY from a status word with the busy bit");
+                -- BC_LIST_END: a list of 256 slots without a last flag at 0x1800, slots 0 to 254 on demand without a
+                -- request (skipped), slot 255 the broadcast mode code 1, which is executed
+                descSet(dsc(11), x"0080", tbCmd(3, '1', 31, 2));
+
+                for i in 0 to 255 loop
+                    if i = 255 then
+                        memWrite(16#1800# + 2 * i, std_logic_vector(to_unsigned(dsc(8), 16)));
+                    else
+                        memWrite(16#1800# + 2 * i, std_logic_vector(to_unsigned(dsc(11), 16)));
+                    end if;
+                    memWrite(16#1800# + 2 * i + 1, x"0000");
+                end loop;
+
+                frameAt(0, 16#1800#);
+                resInit(dsc(8));
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                bcStart("list end");
+                waitFrames(1, "list end");
+                wait for 500 us;
+                bcStop("list end", 100);
+                bcResult(dsc(8), 0, 0, -1, "list end: slot 256 executed");
+                bcFlag(FBcListEnd_c, "BC_LIST_END");
+                -- BC_START_REFUSED: START with RT_EN = '1'
+                regWrite(RegControl_c, x"000F033F");
+                regWrite(RegBcCommand_c, x"00000001");
+                regRead(RegBcStatus_c, Rd_v);
+                check_value(Rd_v(0), '0', ERROR, "start with RT_EN = '1' refused");
+                bcFlag(FBcRefused_c, "BC_START_REFUSED");
+                -- BC_ROLE_ERR: ErrInj_RoleFlip while the BC is active
+                frameSet(0, 5);
+                bcStart("role error");
+                waitFrames(1, "role error");
+                wait until rising_edge(TbClk);
+                TbRoleFlip <= '1';
+                wait until rising_edge(TbClk);
+                TbRoleFlip <= '0';
+                wait for 100 us;
+                regRead(RegBcStatus_c, Rd_v);
+                check_value(Rd_v(0), '0', ERROR, "role error: BC inactive");
+                bcFlag(FBcRoleErr_c, "BC_ROLE_ERR");
+
+            elsif run("test_bc_start") then
+
+                -- TC-CORE-16: start conditions and the change of the role. Profile: one frame of 2000 us, a list of 256
+                -- slots at 0x1800, slots 0 to 254 on demand without a request (skipped), slot 255 the mode code 2 to RT 3
+                -- on bus A with a record and the last flag. Its latch walk (at least 768 cycles) is longer than the gap
+                -- after the status word of an RT message, so the first frame start comes at the end of the walk and shows
+                -- every cycle a request of the BC waited behind a request of the RT
+                doReset;
+                TbRt_v.clear;
+                TbRt_v.setPresent(3, true);
+                descSet(dsc(2), x"0010", tbCmd(3, '1', 31, 2));
+                descSet(dsc(11), x"0080", tbCmd(3, '1', 31, 2));
+
+                for i in 0 to 255 loop
+                    if i = 255 then
+                        memWrite(16#1800# + 2 * i, x"8000" or std_logic_vector(to_unsigned(dsc(2), 16)));
+                    else
+                        memWrite(16#1800# + 2 * i, std_logic_vector(to_unsigned(dsc(11), 16)));
+                    end if;
+                    memWrite(16#1800# + 2 * i + 1, x"0000");
+                end loop;
+
+                frameAt(0, 16#1800#);
+                regWrite(RegBcControl_c, x"00000001");
+                bcConfig(1, 2000, 4, 18, x"00000000", x"00");
+                -- Start with RT_EN = '1': refused, BC_START_REFUSED, the RT answers on. A start refused for an RT
+                -- message in progress cannot be produced at the ports (verification plan, TC-BC-01)
+                regWrite(RegBcCommand_c, x"00000001");
+                regRead(RegBcStatus_c, Rd_v);
+                check_value(Rd_v(0), '0', ERROR, "start with RT_EN = '1' refused");
+                bcFlag(FBcRefused_c, "start with RT_EN = '1'");
+                txMsg(0, 3, 2);
+                expectReply(3, st, Resp6_c, "the RT after the refused start");
+
+                -- A start right after a message of the RT: the RT receives 2 data words on subaddress 1 with a record;
+                -- CONTROL (RT_EN = '0') and BC_COMMAND.START are issued back to back at offsets of one cycle from 20
+                -- cycles before the end of the status word of the RT to 40 cycles after it. Every start is accepted, the
+                -- first frame correct; the RT message is either complete (published, counted, recorded before the record
+                -- of the BC) or ended by RT_EN = '0' (nothing published, RT-FT-04). Both outcomes occur, and at some
+                -- offsets with the message complete the first frame start is later than the earliest of the sweep: the
+                -- BC waited behind the last jobs of the RT, at most the cycles of these jobs
+                setCtrl('0', 1, rec => '1');
+                Full_v   := 0;
+                Abort_v  := 0;
+                Behind_v := 0;
+
+                for k in Dly_v'range loop
+                    regWrite(RegControl_c, x"000F033F");
+                    readRx(1, Buf_v, Wc_v, Cnt0_v);
+                    recIndex(Rec0_v);
+                    resInit(dsc(2));
+                    regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                    busClear;
+                    Fs0_v := TbFsCnt;
+                    rndData(2);
+                    rxMsg(0, 1, 2);
+                    tbWaitSent(0, 1 ms);
+                    -- End of the status word: the reference crossing of the last data word, the response time, 18.5 us
+                    -- from the mid-sync crossing to the end of the word
+                    T_v       := tbSentWord(0, MsgS0_v + MsgN_v - 1).TRef + Resp6_c * Period_c + 18.5 us + k * Period_c;
+                    wait for T_v - now - Period_c / 2;
+                    wait until rising_edge(TbClk);
+                    T2_v      := now;
+                    axilite_write(AXILITE_VVCT, Axi_c, to_unsigned(RegControl_c, 16), CtrlNoRt_c, "RT_EN = '0'");
+                    axilite_write(AXILITE_VVCT, Axi_c, to_unsigned(RegBcCommand_c, 16), x"00000001", "START");
+                    await_completion(AXILITE_VVCT, Axi_c, 10 ms);
+                    clk(2);
+                    regRead(RegBcStatus_c, Rd_v);
+                    check_value(Rd_v(0), '1', ERROR, "offset " & to_string(k) & ": start accepted");
+                    waitFrames(1, "offset " & to_string(k));
+                    Dly_v(k)  := fsTime(Fs0_v) - T2_v;
+                    wait for 200 us;
+                    bcStop("offset " & to_string(k), 100);
+                    check_value(findTx(0, CmdFs_c, 0) >= 0 and findTx(0, tbCmd(3, '1', 31, 2), 0) >= 0, ERROR,
+                                "offset " & to_string(k) & ": first frame of the BC on the bus");
+                    bcResult(dsc(2), 0, 0, 0, "offset " & to_string(k) & ": first frame of the BC");
+                    readRx(1, Buf_v, Wc_v, N_v);
+                    recIndex(Rec_v);
+                    Comp_v(k) := N_v = (Cnt0_v + 1) mod 65536;
+                    if Comp_v(k) then
+                        Full_v := Full_v + 1;
+                        checkReceived(1, 2, N_v, "offset " & to_string(k) & ": RT message complete");
+                        check_value((Rec_v - Rec0_v) mod 256, 2, ERROR,
+                                    "offset " & to_string(k) & ": record of the RT and of the BC");
+                        memCheck(tbLog(Rec0_v, 0), tbCmd(Addr_c, '0', 1, 2),
+                                 "offset " & to_string(k) & ": record of the RT, command word");
+                        memRead(tbLog(Rec0_v, 7), D16_v);
+                        check_value(D16_v(15), '0', ERROR, "offset " & to_string(k) & ": record of the RT first");
+                    else
+                        Abort_v := Abort_v + 1;
+                        check_value(N_v, Cnt0_v, ERROR, "offset " & to_string(k) & ": message ended, nothing published");
+                    end if;
+                    memCheck(tbLog((Rec_v + 255) mod 256, 0), tbCmd(3, '1', 31, 2),
+                             "offset " & to_string(k) & ": last record that of the BC");
+                end loop;
+
+                -- The earliest first frame start of the sweep, after the start, has no wait behind the RT
+                T3_v := Dly_v(Dly_v'low);
+
+                for k in Dly_v'range loop
+                    if Dly_v(k) < T3_v then
+                        T3_v := Dly_v(k);
+                    end if;
+                end loop;
+
+                for k in Dly_v'range loop
+                    if Comp_v(k) and Dly_v(k) > T3_v then
+                        Behind_v := Behind_v + 1;
+                    end if;
+                    check_value(Dly_v(k) - T3_v <= (MemLat_c + 26) * Period_c, ERROR,
+                                "offset " & to_string(k) & ": the BC waits at most for the last jobs of the RT, " &
+                                to_string((Dly_v(k) - T3_v) / Period_c) & " cycles");
+                end loop;
+
+                seqNote("start sweep: " & to_string(Full_v) & " offsets with the RT message complete, " &
+                        to_string(Abort_v) & " ended by RT_EN = '0', " & to_string(Behind_v) &
+                        " with the first frame start delayed behind the RT");
+                check_value(Full_v > 0 and Abort_v > 0, ERROR, "start sweep: both outcomes");
+                check_value(Behind_v > 0, ERROR, "start sweep: a request of the BC behind the last jobs of the RT");
+
+                -- In the BC role a command to the RT address of the core gets no status word, also with RT_EN = '1'
+                -- (bus B, which the profile does not use)
+                regWrite(RegControl_c, x"000F033F");
+                busClear;
+                bcStart("BC role");
+                waitFrames(1, "BC role");
+                wait for 150 us;
+                txMsg(1, 3, 2);
+                expectNoReply("BC role: command to the RT address of the core");
+                regWrite(RegControl_c, x"000F033F");
+                txMsg(1, 3, 2);
+                expectNoReply("BC role with RT_EN = '1'");
+                regRead(RegBcStatus_c, Rd_v);
+                check_value(Rd_v(0), '1', ERROR, "BC role: still active after RT_EN = '1'");
+                -- Stop with RT_EN = '0': the RT silent until RT_EN = '1', then it answers; its record follows those of
+                -- the BC
+                regWrite(RegControl_c, CtrlNoRt_c);
+                bcStop("stop");
+                recIndex(Rec0_v);
+                memRead(tbLog((Rec0_v + 255) mod 256, 7), D16_v);
+                check_value(D16_v(15), '1', ERROR, "stop: the last record that of the BC");
+                busClear;
+                txMsg(1, 3, 2);
+                expectNoReply("after the stop with RT_EN = '0'");
+                regWrite(RegControl_c, x"000F033F");
+                rndData(2);
+                rxMsg(1, 1, 2);
+                expectReply(1, st, Resp6_c, "after the stop with RT_EN = '1'");
+                wait for 50 us;
+                recIndex(Rec_v);
+                check_value((Rec_v - Rec0_v) mod 256, 1, ERROR, "after the stop: one record of the RT");
+                memCheck(tbLog(Rec0_v, 0), tbCmd(Addr_c, '0', 1, 2), "after the stop: record of the RT");
+                memRead(tbLog(Rec0_v, 7), D16_v);
+                check_value(D16_v(15), '0', ERROR, "after the stop: record of the RT after those of the BC");
+
+            elsif run("test_bc_role_error") then
+
+                -- TC-CORE-17: ErrInj_RoleFlip at the core port during a BC to RT message of 32 data words, during the
+                -- latch walk of a list of 256 slots and during the fetch of slot 0; then the RT works unaffected
+                doReset;
+                TbRt_v.clear;
+                TbRt_v.setPresent(3, true);
+                descSet(dsc(0), x"0000", tbCmd(3, '0', 1, 0));
+                bufSet(dsc(0), 0, 32, 70);
+                descSet(dsc(1), x"0010", tbCmd(3, '1', 31, 2));
+                descSet(dsc(11), x"0080", tbCmd(3, '1', 31, 2));
+                slotSet(0, 0, dsc(0), true);
+                slotSet(1, 0, dsc(1), true);
+                frameSet(0, 0);
+                regWrite(RegBcControl_c, x"00000001");
+                bcConfig(1, 2000, 4, 18, x"00000000", x"00");
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                -- During the transmission: the flip 200 us after the frame start, in data word 6 or 7; the transmission
+                -- ends within 20 us + txLatency + 2 cycles, nothing on either bus for 2 ms, no result written
+                busClear;
+                bcStart("transmission");
+                waitFrames(1, "transmission");
+                wait for 150 us;
+                wait until rising_edge(TbClk);
+                TbRoleFlip <= '1';
+                T_v        := now;
+                wait until rising_edge(TbClk);
+                TbRoleFlip <= '0';
+                wait for 2 ms;
+                N_v        := TbBus_v.txnCount(0);
+                check_value(N_v >= 2, ERROR, "transmission: the frame synchronization and the message");
+                if N_v >= 2 then
+                    check_value(TbBus_v.txnGet(0, N_v - 1).TStart < T_v, ERROR,
+                                "transmission: no transmission after the role error");
+                    T2_v := TbBus_v.txnGet(0, N_v - 1).TEnd - T_v;
+                    check_value(T2_v <= 20 us + (TxLat_c + 2) * Period_c, ERROR,
+                                "transmission: ends within 20 us + txLatency + 2 cycles of the error: " &
+                                to_string(T2_v));
+                end if;
+                check_value(TbBus_v.txnCount(1), 0, ERROR, "transmission: nothing on bus B");
+                regRead(RegBcStatus_c, Rd_v);
+                check_value(Rd_v(0), '0', ERROR, "transmission: BC_STATUS.ACTIVE = '0'");
+                memCheck(16 * dsc(0) + 8, ResInit_c, "transmission: no result of the aborted message");
+                bcFlag(FBcRoleErr_c, "transmission: BC_ROLE_ERR");
+
+                -- During the latch walk of a list of 256 slots without a last flag at 0x1800 (on demand without a
+                -- request; at least 768 cycles): the flip 300 cycles after the start; no frame start, no BC event but the
+                -- role error (no BC_LIST_END), no write of the BC
+                for i in 0 to 255 loop
+                    memWrite(16#1800# + 2 * i, std_logic_vector(to_unsigned(dsc(11), 16)));
+                    memWrite(16#1800# + 2 * i + 1, x"0000");
+                end loop;
+
+                frameAt(0, 16#1800#);
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                bcSnap(Snap_v);
+                Fs0_v      := TbFsCnt;
+                regWrite(RegControl_c, CtrlNoRt_c);
+                axilite_write(AXILITE_VVCT, Axi_c, to_unsigned(RegBcCommand_c, 16), x"00000001", "START");
+                await_completion(AXILITE_VVCT, Axi_c, 10 ms);
+                clk(300);
+                TbRoleFlip <= '1';
+                wait until rising_edge(TbClk);
+                TbRoleFlip <= '0';
+                wait for 2 ms;
+                check_value(TbFsCnt, Fs0_v, ERROR, "latch walk: no frame start");
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(19 downto 10), "1000000000", ERROR, "latch walk: no BC event but the role error");
+                bcSnap(Snap2_v);
+                check_value(Snap2_v = Snap_v, ERROR, "latch walk: no write of the BC");
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+
+                -- During the fetch of slot 0 (reads in flight): the flip at every cycle from 8 cycles before the end of
+                -- the frame synchronization message (its sync txLatency cycles after the frame start, two words of 40 H
+                -- cycles; the fetch starts at its end) to 40 cycles after it; no word of the slot, no write of the BC,
+                -- no BC event but the frame start and the role error
+                frameSet(0, 1);
+
+                for k in -8 to 40 loop
+                    busClear;
+                    Fs0_v := TbFsCnt;
+                    bcStart("fetch, offset " & to_string(k));
+                    -- The first frame may start before the start command has been read back
+                    if TbFsCnt = Fs0_v then
+                        wait until TbFsCnt > Fs0_v for 1 ms;
+                    end if;
+                    check_value(TbFsCnt > Fs0_v, ERROR, "fetch, offset " & to_string(k) & ": frame start");
+                    T_v := fsTime(Fs0_v) + (TxLat_c + 80 * H_c + k) * Period_c;
+                    check_value(T_v > now + Period_c, ERROR, "fetch, offset " & to_string(k) &
+                                ": the end of the frame synchronization message still ahead");
+                    if T_v > now + Period_c then
+                        wait for T_v - now - Period_c / 2;
+                    end if;
+                    wait until rising_edge(TbClk);
+                    TbRoleFlip <= '1';
+                    wait until rising_edge(TbClk);
+                    TbRoleFlip <= '0';
+                    wait for 200 us;
+                    regRead(RegBcStatus_c, Rd_v);
+                    check_value(Rd_v(0), '0', ERROR, "fetch, offset " & to_string(k) & ": BC inactive");
+                    check_value(TbFsCnt, Fs0_v + 1, ERROR, "fetch, offset " & to_string(k) & ": one frame start");
+                    check_value(findTx(0, tbCmd(3, '1', 31, 2), 0), -1, ERROR,
+                                "fetch, offset " & to_string(k) & ": no word of the slot");
+                    regRead(RegIrqFlags_c, Rd_v);
+                    check_value(Rd_v(19 downto 10), "1000000001", ERROR,
+                                "fetch, offset " & to_string(k) & ": no BC event but the frame start and the role error");
+                    regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                    bcSnap(Snap2_v);
+                    check_value(Snap2_v = Snap_v, ERROR, "fetch, offset " & to_string(k) & ": no write of the BC");
+                end loop;
+
+                -- Afterwards RT_EN = '1': the RT answers and publishes
+                regWrite(RegControl_c, x"000F033F");
+                rndData(4);
+                rxMsg(0, 1, 4);
+                expectReply(1, st, Resp6_c, "the RT after the role errors");
+                checkReceived(1, 4, 1, "the RT after the role errors");
+                txMsg(1, 3, 2);
+                expectReply(3, st, Resp6_c, "the RT after the role errors, transmit command");
+
+            elsif run("test_bc_memory_errors") then
+
+                -- TC-CORE-18: double errors through ErrInj_BitFlip in the bus profile, one at a time, the scrubber held:
+                -- frame table entry, slot word 0, the host words 0 to 3 of a descriptor, transmit data words 0 and 2
+                doReset;
+                TbRt_v.clear;
+                TbRt_v.setPresent(3, true);
+
+                for k in 0 to 31 loop
+                    TbRt_v.setWord(3, '1', 2, k, tbMsgWord(320, k));
+                end loop;
+
+                descSet(dsc(0), x"0000", tbCmd(3, '1', 31, 2));
+                descSet(dsc(1), x"0000", tbCmd(3, '0', 1, 4));
+                bufSet(dsc(1), 0, 4, 71);
+                descSet(dsc(2), x"0000", tbCmd(3, '1', 2, 2));
+                slotSet(0, 0, dsc(0), false);
+                slotSet(0, 1, dsc(1), false);
+                slotSet(0, 2, dsc(2), true);
+                frameSet(0, 0);
+                regWrite(RegBcControl_c, x"00000001");
+                bcConfig(1, 2000, 4, 18, x"00000000", x"00");
+                regWrite(RegControl_c, CtrlNoRt_c and not x"00000020");
+
+                for c in 0 to 7 loop
+
+                    -- c = 0 frame table entry, 1 slot word 0 of slot 1, 2 to 5 host word c - 2 of descriptor 0, 6 and 7
+                    -- transmit data word 0 and 2 of descriptor 1
+                    for k in 0 to 2 loop
+                        resInit(dsc(k));
+                    end loop;
+
+                    case c is
+
+                        when 0 =>
+                            injArm(3, 5);
+                            frameSet(0, 0);
+
+                        when 1 =>
+                            injArm(3, 5);
+                            slotSet(0, 1, dsc(1), false);
+
+                        when 2 to 5 =>
+                            memRead(16 * dsc(0) + c - 2, W_v);
+                            memWriteErr(16 * dsc(0) + c - 2, W_v, true);
+
+                        when others =>
+                            memWriteErr(bufOf(dsc(1)) + 2 * (c - 6), tbMsgWord(71, 2 * (c - 6)), true);
+
+                    end case;
+
+                    regRead(RegEccProtocol_c, Rd_v);
+                    regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                    busClear;
+                    bcStart("double error " & to_string(c), CtrlNoRt_c and not x"00000020");
+                    waitFrames(1, "double error " & to_string(c));
+                    wait for 700 us;
+                    bcStop("double error " & to_string(c), 100);
+
+                    case c is
+
+                        when 0 =>
+                            -- Frame without messages: nothing after the frame synchronization message
+                            check_value(TbBus_v.rxCount(0), 2, ERROR, "frame table entry: frame without messages");
+
+                            for k in 0 to 2 loop
+                                memCheck(16 * dsc(k) + 8, ResInit_c, "frame table entry: no result " & to_string(k));
+                            end loop;
+
+                            frameSet(0, 0);
+
+                        when 1 =>
+                            -- Slot 1: its descriptor unknown, not written, no further slot of the frame
+                            bcResult(dsc(0), 0, 0, 0, "slot 1: slot 0 executed");
+                            memCheck(16 * dsc(1) + 8, ResInit_c, "slot 1: its descriptor not written");
+                            memCheck(16 * dsc(2) + 8, ResInit_c, "slot 1: no further slot");
+                            check_value(findTx(0, tbCmd(3, '0', 1, 4), 0), -1, ERROR, "slot 1: not on the bus");
+                            slotSet(0, 1, dsc(1), false);
+
+                        when 2 to 5 =>
+                            -- Not sent, code 9
+                            bcResult(dsc(0), 9, 0, -1, "descriptor word " & to_string(c - 2));
+                            memRead(16 * dsc(0) + 8, D16_v);
+                            check_value(D16_v(14), '1', ERROR, "descriptor word " & to_string(c - 2) & ": not sent");
+                            check_value(findTx(0, tbCmd(3, '1', 31, 2), 0), -1, ERROR,
+                                        "descriptor word " & to_string(c - 2) & ": not on the bus");
+                            memWrite(16 * dsc(0) + c - 2, W_v);
+                            bcResult(dsc(1), 0, 4, 0, "descriptor word " & to_string(c - 2) & ": next slot sent");
+
+                        when others =>
+                            -- Data word k of 4: k data words on the bus, code 9
+                            N_v := 2 * (c - 6);
+                            bcResult(dsc(1), 9, N_v, 0, "transmit data word " & to_string(N_v));
+                            I_v := findTx(0, tbCmd(3, '0', 1, 4), 0);
+                            K_v := 0;
+                            if I_v >= 0 then
+
+                                for i in I_v + 1 to TbBus_v.rxCount(0) - 1 loop
+                                    exit when TbBus_v.rxGet(0, i).Sync = '1';
+                                    K_v := K_v + 1;
+                                end loop;
+
+                            end if;
+                            check_value(K_v, N_v, ERROR, "transmit data word " & to_string(N_v) &
+                                        ": the transmission ends before the word");
+                            memWrite(bufOf(dsc(1)) + N_v, tbMsgWord(71, N_v));
+
+                    end case;
+
+                    if c /= 0 then
+                        regRead(RegIrqFlags_c, Rd_v);
+                        Tf_v := '0';
+                        if c <= 5 then
+                            Tf_v := '1';
+                        end if;
+                        check_value(Rd_v(FBcNotSent_c), Tf_v, ERROR,
+                                    "double error " & to_string(c) & ": BC_NOT_SENT");
+                    end if;
+                    -- Reads of the word: the latch walk and the fetch for the slot word and the control word, the
+                    -- latch walk for the frame table entry, the fetch or the data read for the others
+                    regRead(RegEccProtocol_c, Rd_v);
+                    N_v := 1;
+                    if c = 1 or c = 2 then
+                        N_v := 2;
+                    end if;
+                    check_value(to_integer(unsigned(Rd_v(31 downto 16))), N_v, ERROR,
+                                "double error " & to_string(c) & ": ECC_PROTOCOL double error count");
+                    check_value(Rd_v(15 downto 0), x"0000", ERROR,
+                                "double error " & to_string(c) & ": ECC_PROTOCOL no single error");
+                    regRead(RegIrqFlags_c, Rd_v);
+                    check_value(Rd_v(8), '1', ERROR, "double error " & to_string(c) & ": ECC_DED");
+                end loop;
+
+            elsif run("test_no_bc") then
+
+                -- TC-CORE-19 (IncludeBc_g = false): the BC registers without effect, the RT answers on
+                doReset;
+                regCheck(RegCoreStatus_c, x"00000001", "CORE_STATUS.BC_INCLUDED = '0'");
+                regWrite(RegBcControl_c, x"0000000F");
+                bcConfig(4, 2000, 6, 16, x"FFFFFFFF", x"5A");
+                regWrite(RegBcTickTimeout_c, cyc(5000));
+                regWrite(RegBcTsDelay_c, cyc(100));
+                regWrite(RegBcLatchTime_c, cyc(100));
+                regWrite(RegBcTables_c, x"00190220");
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                busClear;
+                Fs0_v := TbFsCnt;
+                N_v   := TbFsNumOther;
+                regWrite(RegControl_c, CtrlNoRt_c);
+                regWrite(RegBcCommand_c, x"00000037");
+
+                -- Bc_TimeTick and ErrInj_RoleFlip toggled for 5 ms
+                for i in 0 to 249 loop
+                    TbBcTick   <= not TbBcTick;
+                    TbRoleFlip <= not TbRoleFlip;
+                    wait for 20 us;
+                    if i = 100 then
+                        regWrite(RegBcCommand_c, x"00000004");
+                    end if;
+                end loop;
+
+                TbBcTick   <= '0';
+                TbRoleFlip <= '0';
+                check_value(TbBus_v.rxCount(0) + TbBus_v.rxCount(1), 0, ERROR, "no word of a BC on the bus");
+                check_value(TbFsCnt, Fs0_v, ERROR, "Bc_FrameSync '0'");
+                check_value(TbFsNumOther, N_v, ERROR, "Bc_FrameNum '0'");
+                regCheck(RegBcStatus_c, x"00000000", "BC_STATUS reads 0");
+                regCheck(RegBcFrameCount_c, x"00000000", "BC_FRAME_COUNT reads 0");
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(19 downto 10), "0000000000", ERROR, "no BC flag");
+                -- The RT answers on
+                regWrite(RegControl_c, x"000F033F");
+                regWrite(RegBcCommand_c, x"00000001");
+                txMsg(0, 3, 2);
+                expectReply(3, st, Resp6_c, "the RT in a core without the BC");
+                rndData(3);
+                rxMsg(1, 1, 3);
+                expectReply(1, st, Resp6_c, "the RT in a core without the BC, bus B");
+                checkReceived(1, 3, 1, "the RT in a core without the BC");
 
             end if;
 

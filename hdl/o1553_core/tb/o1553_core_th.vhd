@@ -6,8 +6,9 @@
 ---------------------------------------------------------------------------------------------------
 -- Description
 ---------------------------------------------------------------------------------------------------
--- Harness of the o1553_core testbench: clock, the core, the bus model of tb/ on both buses, the UVVM
--- AXI4-Lite VVC as the host, the monitor of the host reads and the log of the indications.
+-- Harness of the o1553_core testbench: clock, the core, the bus model and the remote terminal model of
+-- tb/ on both buses, the UVVM AXI4-Lite VVC as the host, the monitor of the host reads, the log of the
+-- indications and the log of the frame start outputs of the BC.
 --
 -- Documentation: hdl/o1553_core/docs/verification_plan.md
 
@@ -28,10 +29,12 @@ library work;
 ---------------------------------------------------------------------------------------------------
 entity o1553_core_th is
     generic (
-        ClkFreqHz_g    : positive;
-        SyncStages_g   : positive;
-        RamRdLatency_g : positive;
-        EccPipeline_g  : natural
+        ClkFreqHz_g        : positive;
+        SyncStages_g       : positive;
+        RamRdLatency_g     : positive;
+        EccPipeline_g      : natural;
+        IncludeBc_g        : boolean;
+        AllowOpenProfile_g : boolean
     );
 end entity;
 
@@ -86,11 +89,13 @@ begin
 
     i_dut : entity work.o1553_core
         generic map (
-            ClkFreq_g      => real(ClkFreqHz_g),
-            ScrubPeriod_g  => 0.0,
-            SyncStages_g   => SyncStages_g,
-            RamRdLatency_g => RamRdLatency_g,
-            EccPipeline_g  => EccPipeline_g
+            ClkFreq_g          => real(ClkFreqHz_g),
+            ScrubPeriod_g      => 0.0,
+            SyncStages_g       => SyncStages_g,
+            RamRdLatency_g     => RamRdLatency_g,
+            EccPipeline_g      => EccPipeline_g,
+            IncludeBc_g        => IncludeBc_g,
+            AllowOpenProfile_g => AllowOpenProfile_g
         )
         port map (
             Clk               => TbClk,
@@ -127,7 +132,11 @@ begin
             Rt_ResetReq       => TbResetReq,
             Rt_SelfTestReq    => TbSelfTest,
             ErrInj_BitFlip    => TbErrInjFlip,
-            ErrInj_Valid      => TbErrInjValid
+            ErrInj_Valid      => TbErrInjValid,
+            Bc_TimeTick       => TbBcTick,
+            Bc_FrameSync      => TbBcFrameSync,
+            Bc_FrameNum       => TbBcFrameNum,
+            ErrInj_RoleFlip   => TbRoleFlip
         );
 
     i_axi : entity work.o1553_tb_axilite_master
@@ -165,6 +174,23 @@ begin
             Bus_RxP   => BusRxP,
             Bus_RxN   => BusRxN
         );
+
+    -- Remote terminals of the BC role (only the terminals that the test sequence makes present answer)
+    i_rt : entity work.o1553_tb_rt;
+
+    -- Frame start outputs: Bc_FrameSync is combinational, so a '1' seen at a rising edge was set in the cycle that
+    -- ends there
+    p_fs : process is
+    begin
+        wait until rising_edge(TbClk);
+        if TbBcFrameSync = '1' then
+            TbFsTime(TbFsCnt mod 256) <= now - Period_c;
+            TbFsNum(TbFsCnt mod 256)  <= TbBcFrameNum;
+            TbFsCnt                   <= TbFsCnt + 1;
+        elsif TbBcFrameNum /= x"00" then
+            TbFsNumOther <= TbFsNumOther + 1;
+        end if;
+    end process;
 
     -- Host port monitor: cycles from the read address handshake to the read data handshake, per read
     p_rdmon : process is

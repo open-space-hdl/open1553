@@ -23,4 +23,5 @@ hdl/o1553_bc/src/o1553_bc_seq.vhd
 hdl/o1553_bc/src/o1553_bc_sched.vhd
 hdl/o1553_bc/src/o1553_bc_mem.vhd
 hdl/o1553_bc/src/o1553_bc.vhd
+hdl/o1553_core/src/o1553_core_role.vhd
 hdl/o1553_core/src/o1553_core.vhd

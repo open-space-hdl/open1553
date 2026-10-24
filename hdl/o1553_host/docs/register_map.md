@@ -6,7 +6,7 @@ The same description generates the VHDL package `o1553_regs_pkg` and the C heade
 Byte addresses of 32-bit registers on the AXI4-Lite port (16-bit address). Addresses 0x0000 to 0x7FFF hold the
 registers; addresses and bits without a register or field read as zero, writes to them are ignored. Addresses 0x8000 to
 0xFFFF are the memory window: word w of the buffer memory at 0x8000 + 4 x w, in bits 15 to 0.
-The ID register reads 0x15530001.
+The ID register reads 0x15530002.
 
 | Access | Meaning |
 | --- | --- |
@@ -46,6 +46,20 @@ The ID register reads 0x15530001.
 | 0x0058 | [ECC_HOST](#ecc_host) | Errors of the host reads |
 | 0x005C | [ECC_SCRUB](#ecc_scrub) | Errors found by the scrubber |
 | 0x0060 | [SCRUB_PASSES](#scrub_passes) | Completed scrub passes |
+| 0x0064 | [BC_CONTROL](#bc_control) | Configuration of the BC, taken at its start (o1553_bc architecture section 3.1) |
+| 0x0068 | [BC_FRAMES](#bc_frames) | Frames per time synchronization cycle or per second, taken at the start |
+| 0x006C | [BC_FRAME_TIME](#bc_frame_time) | Frame duration, taken at the start |
+| 0x0070 | [BC_TICK_TIMEOUT](#bc_tick_timeout) | Time after a tick by which the next one is missing, taken at the start |
+| 0x0074 | [BC_TS_DELAY](#bc_ts_delay) | Tick to time synchronization message, taken at the start |
+| 0x0078 | [BC_LATCH_TIME](#bc_latch_time) | Latch window before each frame, taken at the start |
+| 0x007C | [BC_TIMEOUT](#bc_timeout) | No-response time-out of the BC in clock cycles at the ports, taken at the start |
+| 0x0080 | [BC_GAP](#bc_gap) | Intermessage gap of the BC in clock cycles at the ports, taken at the start |
+| 0x0084 | [BC_TABLES](#bc_tables) | Bus profile of the BC in the buffer memory, taken at the start |
+| 0x0088 | [BC_RT_BUS](#bc_rt_bus) | Bus per RT address for the messages that select it |
+| 0x008C | [BC_FRAME_RSVD](#bc_frame_rsvd) | Upper byte of the data word of the frame synchronization message |
+| 0x0090 | [BC_COMMAND](#bc_command) | Commands of the BC |
+| 0x0094 | [BC_STATUS](#bc_status) | State of the BC |
+| 0x0098 | [BC_FRAME_COUNT](#bc_frame_count) | Frames since the start of the BC |
 
 ## Fields
 
@@ -56,7 +70,7 @@ Address 0x0000: Identification of the core and version of the register map.
 | Bits | Field | Access | Reset | Description |
 | --- | --- | --- | --- | --- |
 | 31:16 | IDENT | RO | 0x1553 | Identification of Open1553 |
-| 15:0 | VERSION | RO | 1 | Version of the register map: 0.1 |
+| 15:0 | VERSION | RO | 2 | Version of the register map: 0.2 |
 
 ### CONTROL
 
@@ -193,6 +207,8 @@ Address 0x0038: State of the core.
 
 | Bits | Field | Access | Reset | Description |
 | --- | --- | --- | --- | --- |
+| 2 | OPEN_PROFILE | RO |  | The open profile of the BC can be selected (AllowOpenProfile_g) |
+| 1 | BC_INCLUDED | RO |  | The core includes the BC (IncludeBc_g) |
 | 0 | INIT_DONE | RO |  | Buffer memory initialised |
 
 ### TIME_TAG
@@ -225,6 +241,16 @@ Address 0x0048: Interrupt flags.
 
 | Bits | Field | Access | Reset | Description |
 | --- | --- | --- | --- | --- |
+| 19 | BC_ROLE_ERR | W1C | 0 | BC: the role copies were not complementary (Ev_BcRoleErr) |
+| 18 | BC_START_REFUSED | W1C | 0 | BC: a start was refused (Ev_BcStartRefused) |
+| 17 | BC_STOPPED | W1C | 0 | BC: stopped, also after control passed (Ev_BcStopped) |
+| 16 | BC_LIST_END | W1C | 0 | BC: a list without a last flag ended after 256 slots (Ev_BcListEnd) |
+| 15 | BC_TICK_EARLY | W1C | 0 | BC: the tick came early (Ev_BcTickEarly) |
+| 14 | BC_TICK_MISSING | W1C | 0 | BC: the tick is missing (Ev_BcTickMissing) |
+| 13 | BC_LATE | W1C | 0 | BC: a frame, time synchronization message or timed slot started late (Ev_BcLate) |
+| 12 | BC_NOT_SENT | W1C | 0 | BC: a message was not sent (Ev_BcNotSent) |
+| 11 | BC_BUSY | W1C | 0 | BC: a status word with the busy bit (Ev_BcBusy) |
+| 10 | BC_FRAME | W1C | 0 | BC: frame start (Ev_BcFrame) |
 | 9 | SCRUB_OVR | W1C | 0 | A scrub pass overran its period |
 | 8 | ECC_DED | W1C | 0 | A double error was detected |
 | 7 | ECC_SEC | W1C | 0 | A single error was corrected |
@@ -242,7 +268,7 @@ Address 0x004C: Interrupt enables, one per flag of IRQ_FLAGS.
 
 | Bits | Field | Access | Reset | Description |
 | --- | --- | --- | --- | --- |
-| 9:0 | ENABLE | RW | 0 | Enable of the flag with the same bit |
+| 19:0 | ENABLE | RW | 0 | Enable of the flag with the same bit |
 
 ### SYNC_DATA
 
@@ -286,3 +312,123 @@ Address 0x0060: Completed scrub passes.
 | Bits | Field | Access | Reset | Description |
 | --- | --- | --- | --- | --- |
 | 15:0 | PASSES | RO |  | Completed passes |
+
+### BC_CONTROL
+
+Address 0x0064: Configuration of the BC, taken at its start (o1553_bc architecture section 3.1).
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 3 | TICK_SRC | RW | 0 | Tick from Bc_TimeTick (0) or BC_COMMAND.TICK (1) (Cfg_BcTickSrc) |
+| 2 | TIME_SYNC | RW | 0 | Frames with time synchronization (Cfg_BcTimeSync) |
+| 1:0 | PROFILE | RW | 0 | Profile (Cfg_BcProfile): 00 ECSS, 01 MIL, 10 open (only with AllowOpenProfile_g), 11 ECSS |
+
+### BC_FRAMES
+
+Address 0x0068: Frames per time synchronization cycle or per second, taken at the start.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 8:0 | N | RW | 8 | Frames (Cfg_BcFrames), bounded to 1 (2 with time synchronization) to 256 |
+
+### BC_FRAME_TIME
+
+Address 0x006C: Frame duration, taken at the start.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 19:0 | D | RW | 0x1E848 | Frame duration in us (Cfg_BcFrameTime), bounded to at least 2000 |
+
+### BC_TICK_TIMEOUT
+
+Address 0x0070: Time after a tick by which the next one is missing, taken at the start.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 23:0 | TIMEOUT | RW | 0xF6950 | Tick time-out in us (Cfg_BcTickTimeout), bounded to at least the frame duration |
+
+### BC_TS_DELAY
+
+Address 0x0074: Tick to time synchronization message, taken at the start.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 15:0 | DELAY | RW | 0x3E8 | Delay in us (Cfg_BcTsDelay) |
+
+### BC_LATCH_TIME
+
+Address 0x0078: Latch window before each frame, taken at the start.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 9:0 | LATCH_TIME | RW | 0xC8 | Latch window in us (Cfg_BcLatchTime), bounded to 20 to 1000 |
+
+### BC_TIMEOUT
+
+Address 0x007C: No-response time-out of the BC in clock cycles at the ports, taken at the start.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 15:0 | TIMEOUT | RW | 18.0 us in cycles | Time-out (Cfg_BcTimeout), bounded to at least 14.0 us |
+
+### BC_GAP
+
+Address 0x0080: Intermessage gap of the BC in clock cycles at the ports, taken at the start.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 15:0 | GAP | RW | 4.0 us in cycles | Gap (Cfg_BcGap), bounded to at least 4.0 us |
+
+### BC_TABLES
+
+Address 0x0084: Bus profile of the BC in the buffer memory, taken at the start.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 23:16 | STATUS_TABLE | RW | 0x18 | Bits 12 to 5 of the word address of the status table (Cfg_BcStatusTable) |
+| 12:0 | FRAME_TABLE | RW | 0x200 | Word address of the frame table (Cfg_BcFrameTable) |
+
+### BC_RT_BUS
+
+Address 0x0088: Bus per RT address for the messages that select it.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 31:0 | BUS | RW | 0 | Bus B (1) or A (0) per RT address; bit 31 for broadcast and synchronization messages (Cfg_BcRtBus) |
+
+### BC_FRAME_RSVD
+
+Address 0x008C: Upper byte of the data word of the frame synchronization message.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 7:0 | RSVD | RW | 0 | Bits 15 to 8 of the data word (Cfg_BcFrameRsvd) |
+
+### BC_COMMAND
+
+Address 0x0090: Commands of the BC.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 5:4 | FS_CLR | W1 | 0 | Release the fail-safe state of bus B (5) or A (4) (Cmd_BcFsClr) |
+| 2 | TICK | W1 | 0 | Tick from the host (Cmd_BcTick) |
+| 1 | STOP | W1 | 0 | Stop after the message in progress (Cmd_BcStop) |
+| 0 | START | W1 | 0 | Start the BC (Cmd_BcStart) |
+
+### BC_STATUS
+
+Address 0x0094: State of the BC.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 15:8 | FRAME_NUM | RO |  | Number of the current frame (Stat_BcFrameNum) |
+| 2:1 | STATE | RO |  | 00 inactive, 01 waiting for the first frame, 10 running, 11 stopping (Stat_BcState) |
+| 0 | ACTIVE | RO |  | The BC is active (Stat_BcActive) |
+
+### BC_FRAME_COUNT
+
+Address 0x0098: Frames since the start of the BC.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 15:0 | COUNT | RO |  | Frame count, modulo 65536 (Stat_BcFrameCount) |
