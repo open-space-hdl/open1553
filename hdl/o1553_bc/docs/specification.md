@@ -198,7 +198,7 @@ Terms used below:
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |
-| BC-FT-01 | A double error in the frame table entry shall leave the frame without messages; one in a slot, in a host word or in the latch word of a descriptor shall leave the slot not sent (result code "memory"); each with the event "not sent". | D14 |
+| BC-FT-01 | A double error in the frame table entry shall leave the frame without messages; one in a slot shall end the messages of the frame at that slot and write nothing into a descriptor, since the slot names none; one in a host word or in the latch word of a descriptor shall leave the slot not sent (result code "memory"); each with the event "not sent". | D14 |
 | BC-FT-02 | A double error in transmit data word k shall end the transmission before that word: k data words are sent, result code "memory". | D14 |
 | BC-FT-03 | Every wait of the BC shall be bounded as in section 3, and every timer shall end its wait when it reaches or passes its limit (compare with `>=`). | none |
 | BC-FT-04 | A message on a bus whose transmitter is not enabled (`Stat_TxEn` = '0': disabled by the host, shut down or cut by the fail-safe timer) shall not be sent (result code "transmitter not available"); a transmission that ends after an underrun or an abort shall have the same result. The host command `Cmd_BcFsClr` shall release the fail-safe state of its bus (`Fs_Clr`). | MIL 4.4.1.3 |

@@ -349,7 +349,8 @@ given up.
 
 | Check | Source | Outcome |
 | --- | --- | --- |
-| Double error in the slot, the control word, a command word, the buffer address or the latch word | Memory jobs | Not sent, code 9 |
+| Double error in the slot | Memory jobs | No descriptor known: nothing written, no further slot in the frame, `Ev_BcNotSent` |
+| Double error in the control word, a command word, the buffer address, the latch word, the done count, the status table entry or data word 0 of a time message | Memory jobs | Not sent, code 9 |
 | On demand, latched request count = done count | Words 13, 14 | Skipped |
 | Service request condition, the last status word of the RT without the service request bit | Status table or the status word of the message just ended | Skipped |
 | Profile check (section 7) | Command words, control word, frame index, time since frame 0, data word 0 of a time message | Not sent, code 11 |
@@ -461,8 +462,9 @@ next slot while it waits for the response, so the decision is complete long befo
 - Every state machine has a `when others` branch to its idle state that is evaluated in every cycle (D15). All
   registers rely on the TMR of the synthesis tool, except the role state, which is protected by its complement
   (section 9); the tick input is synchronised with `SyncTmr_g` = true.
-- Double errors (D14): a double error in the frame table, a slot or a descriptor leaves the frame or slot without its
-  message (code 9); a transmit data word read with a double error is not presented, so the encoder ends the
-  transmission after the word before it (underrun) and the result is code 9.
+- Double errors (D14): a double error in the frame table leaves the frame without messages, one in a slot ends the
+  messages of the frame at that slot, one in a descriptor leaves the slot without its message (code 9); a transmit
+  data word read with a double error is not presented, so the encoder ends the transmission after the word before it
+  (underrun) and the result is code 9.
 - Every wait is bounded (specification, section 3); the timers compare with `>=` (BC-FT-03).
 - The BC has no memory of its own; the buffer memory and its ECC belong to `o1553_host`.
