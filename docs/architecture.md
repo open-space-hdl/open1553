@@ -51,7 +51,7 @@ signals connect to ordinary I/O pins.
 
 Open1553 is an open MIL-STD-1553B implementation that is based on the Open Logic VHDL Library. The code lives in
 [open-space-hdl/open1553](https://github.com/open-space-hdl/open1553) under the PSI HDL Library License, Version 1.0,
-the licence of Open Logic. Open Logic is pinned to the tag `4.7.0-ft.10` (dc32368) of the branch `fault-tolerant` of
+the licence of Open Logic. Open Logic is pinned to the tag `4.7.0-ft.11` (227eecd) of the branch `fault-tolerant` of
 open-space-hdl/open-logic-ft, the fault-tolerant fork of Open Logic.
 
 ### References
@@ -60,7 +60,7 @@ open-space-hdl/open-logic-ft, the fault-tolerant fork of Open Logic.
 | --- | --- | --- |
 | \[MIL\] | MIL-STD-1553B, Digital time division command/response multiplex data bus | Notice 2, 8 September 1986 (requirements and numbering unchanged by Notices 3 and 4) |
 | \[ECSS\] | ECSS-E-ST-50-13C, Interface and communication protocol for MIL-STD-1553B data bus onboard spacecraft | 15 November 2008 |
-| \[OLO\] | [Open Logic, fault-tolerant fork, branch fault-tolerant](https://github.com/open-space-hdl/open-logic-ft/tree/fault-tolerant) | 4.7.0-ft.10 (dc32368) |
+| \[OLO\] | [Open Logic, fault-tolerant fork, branch fault-tolerant](https://github.com/open-space-hdl/open-logic-ft/tree/fault-tolerant) | 4.7.0-ft.11 (227eecd) |
 
 MIL-STD-1553C (28 February 2018) supersedes MIL-STD-1553B and keeps the clause numbers of its section 4; the
 appendix sections 10 and 30 of MIL-STD-1553B are the sections A.1 and A.2 of MIL-STD-1553C. This document uses the
