@@ -4,8 +4,10 @@
 
 Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit f498f9e, the integration of the BC
 into the core: `python run.py -p 1 --xunit-xml results.xml`, 331 tests of the repository, 331 passed, 0 skipped; the
-tests of `o1553_bc_tb` below. The checks of the testbench in section 7 ran on adfd986 and 51a46de, the last fault on
-f498f9e.
+tests of `o1553_bc_tb` below. TC-BC-21 ran again after its extension (section 2) on the testbench of 60643e7, in its
+three configurations: 3 of 3 passed, 0 skipped. TC-BC-09, TC-BC-18 and TC-BC-20, whose checks read each memory word
+into a variable since 811a2a8, ran again on that commit in all their configurations: 10 of 10 passed, 0 skipped. The
+checks of the testbench in section 7 ran on adfd986 and 51a46de, the faults of the last rows on f498f9e and 60643e7.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
@@ -46,6 +48,7 @@ Findings of the verification and their resolution:
 | The functional coverage review found every format except BC to RT on bus A only | Every format also on bus B (TC-BC-07 to TC-BC-10) |
 | The BC withdrawn from the role at a read that the memory had not taken yet kept that read in the count of the reads in flight: the queue of tags stayed offset by a read that never returns, and after the next start the latch walk never ended. Found at the core ports (`o1553_core` TC-CORE-17: no frame after a role error during the latch walk); TC-BC-02 did not reach the case, since its memory model took every request in its cycle | The withdrawn read leaves the count (architecture section 8.1); TC-BC-02 repeats the injection during the latch walk in four consecutive cycles with every request waiting one cycle, then runs a frame. The new case fails without the change (last fault of section 7) |
 | BC-FR-07 required every broadcast message on the bus of bit 31 of `Cfg_BcRtBus`, while BC-MF-08 and the RTL take the bus of a message from its control word. Found at the core ports (`o1553_core` TC-CORE-15: a broadcast with bus A selected in its control word on bus A while bit 31 selected bus B) | Both trace to MIL 4.6.3.1, which requires one active bus at a time: BC-FR-07 now states bit 31 for the synchronization messages and for a broadcast whose control word selects `Cfg_BcRtBus`. No change of the RTL or of the tests of this report |
+| The user guide states the result of a double error in every word that the BC reads before a message, and how the words that the BC reads before it writes them are repaired. TC-BC-21 injected only into descriptor words 0 to 3, the control word at the latch, a slot, the frame table, the transmit data and the message count | TC-BC-21 also injects into the result word, the done count, the latch word (after the latch walk of the frame), the status table entry of a slot with the service request condition and data word 0 of a time message (code 9 each); the message count keeps its double error across a new start and, written with 0 by the host while the BC is inactive, gives the next publication the count 1; the done count and the status table entry stay until they are written, the result word and the latch word are written again by the BC. BC-FT-01 names every word, BC-FT-06 the persistence and the repair. The faults D1 to D7 of section 7 fail the test case |
 
 ## 3. Timing checks
 
@@ -104,7 +107,9 @@ of the state machines are marked as excluded (`coverage off`), since they cannot
 
 Each of the following faults, inserted one at a time into the RTL of the BC (the file restored after the run), fails
 the test case listed in `c100`; the RTL of the repository passes all of them. 26 of the faults ran on commit adfd986;
-the 7 marked * and the one of the last note ran on 51a46de, after the changes of section 2.
+the 7 marked * and the one of the last note ran on 51a46de, after the changes of section 2; the withdrawn read on
+f498f9e; the faults D1 to D7 of the double errors and their repair on 60643e7 (each failed at the check of the word it
+concerns).
 
 | Block | Fault | Failing test case |
 | --- | --- | --- |
@@ -142,6 +147,13 @@ the 7 marked * and the one of the last note ran on 51a46de, after the changes of
 | Top level | Start with the RT enabled | TC-BC-01 |
 | Top level | Frame number one cycle after the frame start pulse | TC-BC-04 |
 | Memory jobs | A read withdrawn at a role error keeps its count of the reads in flight | TC-BC-02, and `o1553_core` TC-CORE-17 |
+| Memory jobs | D1: double error of the latch word ignored at the fetch | TC-BC-21 |
+| Memory jobs | D2: double error of the done count ignored at the fetch | TC-BC-21 |
+| Memory jobs | D3: double error of the result word ignored at the fetch | TC-BC-21 |
+| Memory jobs | D4: double error of the status table entry ignored | TC-BC-21 |
+| Memory jobs | D5: double error of data word 0 of a time message ignored | TC-BC-21 |
+| Sequencer | D6: message count written after a double error in its read (the error does not persist) | TC-BC-21 |
+| Sequencer | D7: double error of the message count kept from one fetch to the next (the repair has no effect) | TC-BC-21 |
 
 Notes on the faults:
 
