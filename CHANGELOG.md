@@ -10,6 +10,8 @@ version for a fix.
 
 - Verification: the test end compares the alert counters of every level itself and ends the simulation with a
   failure, whatever the stop limits of the test.
+- Open Logic 4.7.0-ft.11. Its changes (`olo_base_crc`, the constraint script of `olo_base_ram_sdp`) concern no
+  entity of the core.
 
 ## [0.1.0] - 2026-10-23
 
