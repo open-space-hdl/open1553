@@ -2165,6 +2165,9 @@ begin
                 end loop;
 
                 descSet(dsc(9), x"0000", tbCmd(6, '1', 31, 2));
+                -- BC to RT on bus B and RT to BC on bus A in this run, so that each format runs on both buses
+                memWrite(16 * dsc(0), x"0031");
+                memWrite(16 * dsc(1), x"0000");
                 slotSet(3, 0, dsc(0), false);
                 slotSet(3, 1, dsc(1), false);
                 slotSet(3, 2, dsc(2), false);
@@ -2209,20 +2212,22 @@ begin
                 -- BC_RT_BUS (bit 31): bus A and bus B (BC-MF-08)
                 L_v := rxWord(0, tbCmd(31, '0', 0, 17), 0);
                 check_value(L_v.TStart > T_v and L_v.TStart < T2_v, ERROR, "run B: frame 0 with the list of index 2");
-                check_value(rxWord(0, tbCmd(3, '0', 1, 4), 0).TStart > T2_v and
-                            rxWord(0, tbCmd(3, '0', 1, 4), 0).TStart < T3_v, ERROR,
+                check_value(rxWord(1, tbCmd(3, '0', 1, 4), 0).TStart > T2_v and
+                            rxWord(1, tbCmd(3, '0', 1, 4), 0).TStart < T3_v, ERROR,
                             "run B: frame 1 with the list of index 3");
+                checkBus(tbCmd(3, '0', 1, 4), 1, "run B, BC to RT on bus B");
+                checkBus(tbCmd(3, '1', 2, 3), 0, "run B, RT to BC on bus A");
                 checkBus(tbCmd(3, '1', 31, 2), 0, "run B, mode code 2 to RT 3, BC_RT_BUS bit 3");
                 checkBus(tbCmd(31, '0', 0, 17), 0, "run B, broadcast mode code 17, bus A of the control word");
                 checkBus(tbCmd(31, '1', 31, 1), 1, "run B, broadcast mode code 1, BC_RT_BUS bit 31");
                 T_v := L_v.TMidSync - rxWord(1, CmdFs_c, 0, 1).TRef;
                 check_value(T_v, 10 us, ERROR, "run B: BC_GAP after a word of the BC");
-                L_v := rxWord(1, tbCmd(3, '1', 2, 3), 0);
+                L_v := rxWord(0, tbCmd(3, '1', 2, 3), 0);
                 T_v := L_v.TMidSync - lastSentRef(L_v.TStart);
                 check_value(T_v >= 10 us and T_v <= 10 us + 2 * Period_c, ERROR,
                             "run B: BC_GAP after a received word: " & to_string(T_v));
-                bcResult(dsc(0), 0, 4, 0, "run B: RT 3 3 cycles before BC_TIMEOUT");
-                bcResult(dsc(1), 0, 3, 1, "run B: RT 3 3 cycles before BC_TIMEOUT");
+                bcResult(dsc(0), 0, 4, 1, "run B: RT 3 3 cycles before BC_TIMEOUT");
+                bcResult(dsc(1), 0, 3, 0, "run B: RT 3 3 cycles before BC_TIMEOUT");
                 bcResult(dsc(2), 0, 0, 0, "run B: RT 3 3 cycles before BC_TIMEOUT");
                 bcResult(dsc(7), 1, 0, 0, "run B: RT 9 3 cycles after BC_TIMEOUT: no response");
                 bcResult(dsc(6), 0, 0, 0, "run B: broadcast on bus A of its control word");
@@ -2265,6 +2270,8 @@ begin
                 frameSet(0, 4);
                 regWrite(RegBcTables_c, x"00180200");
                 bcConfig(1, 2000, 6, 16, x"00000000", x"00");
+                -- RT to RT on bus B in this run (on bus A in run A)
+                memWrite(16 * dsc(3), x"0005");
 
                 for p in 0 to 2 loop
                     resInit(dsc(2));
@@ -2279,11 +2286,11 @@ begin
                     bcStop("run D");
                     Open_v := p = 2 and AllowOpenProfile_g;
                     if p = 1 or Open_v then
-                        bcResult(dsc(3), 0, 2, 0, "run D, profile " & to_string(p) & ": RT to RT sent");
-                        checkBus(tbCmd(3, '0', 4, 2), 0, "run D, profile " & to_string(p) & ": RT to RT");
+                        bcResult(dsc(3), 0, 2, 1, "run D, profile " & to_string(p) & ": RT to RT sent");
+                        checkBus(tbCmd(3, '0', 4, 2), 1, "run D, profile " & to_string(p) & ": RT to RT");
                     else
                         bcResult(dsc(3), 11, 0, -1, "run D, profile " & to_string(p) & ": RT to RT refused");
-                        check_value(findTx(0, tbCmd(3, '0', 4, 2), 0), -1, ERROR,
+                        check_value(findTx(0, tbCmd(3, '0', 4, 2), 0) + findTx(1, tbCmd(3, '0', 4, 2), 0), -2, ERROR,
                                     "run D, profile " & to_string(p) & ": RT to RT not on the bus");
                     end if;
                     if Open_v then
