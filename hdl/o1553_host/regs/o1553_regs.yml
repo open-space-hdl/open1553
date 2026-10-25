@@ -16,14 +16,14 @@
 #   RC   read only; the read clears the counters
 # A reset value written as text depends on generics; status fields have none.
 
-id: 0x15530001
+id: 0x15530002
 
 registers:
   - name: ID
     offset: 0x0000
     description: Identification of the core and version of the register map
     fields:
-      - {name: VERSION, bits: "15:0", access: RO, reset: 0x0001, description: "Version of the register map: 0.1"}
+      - {name: VERSION, bits: "15:0", access: RO, reset: 0x0002, description: "Version of the register map: 0.2"}
       - {name: IDENT, bits: "31:16", access: RO, reset: 0x1553, description: Identification of Open1553}
 
   - name: CONTROL
@@ -134,6 +134,8 @@ registers:
     description: State of the core
     fields:
       - {name: INIT_DONE, bits: "0", access: RO, description: Buffer memory initialised}
+      - {name: BC_INCLUDED, bits: "1", access: RO, description: "The core includes the BC (IncludeBc_g)"}
+      - {name: OPEN_PROFILE, bits: "2", access: RO, description: "The open profile of the BC can be selected (AllowOpenProfile_g)"}
 
   - name: TIME_TAG
     offset: 0x003C
@@ -167,12 +169,22 @@ registers:
       - {name: ECC_SEC, bits: "7", access: W1C, reset: 0, description: A single error was corrected}
       - {name: ECC_DED, bits: "8", access: W1C, reset: 0, description: A double error was detected}
       - {name: SCRUB_OVR, bits: "9", access: W1C, reset: 0, description: A scrub pass overran its period}
+      - {name: BC_FRAME, bits: "10", access: W1C, reset: 0, description: "BC: frame start (Ev_BcFrame)"}
+      - {name: BC_BUSY, bits: "11", access: W1C, reset: 0, description: "BC: a status word with the busy bit (Ev_BcBusy)"}
+      - {name: BC_NOT_SENT, bits: "12", access: W1C, reset: 0, description: "BC: a message was not sent (Ev_BcNotSent)"}
+      - {name: BC_LATE, bits: "13", access: W1C, reset: 0, description: "BC: a frame, time synchronization message or timed slot started late (Ev_BcLate)"}
+      - {name: BC_TICK_MISSING, bits: "14", access: W1C, reset: 0, description: "BC: the tick is missing (Ev_BcTickMissing)"}
+      - {name: BC_TICK_EARLY, bits: "15", access: W1C, reset: 0, description: "BC: the tick came early (Ev_BcTickEarly)"}
+      - {name: BC_LIST_END, bits: "16", access: W1C, reset: 0, description: "BC: a list without a last flag ended after 256 slots (Ev_BcListEnd)"}
+      - {name: BC_STOPPED, bits: "17", access: W1C, reset: 0, description: "BC: stopped, also after control passed (Ev_BcStopped)"}
+      - {name: BC_START_REFUSED, bits: "18", access: W1C, reset: 0, description: "BC: a start was refused (Ev_BcStartRefused)"}
+      - {name: BC_ROLE_ERR, bits: "19", access: W1C, reset: 0, description: "BC: the role copies were not complementary (Ev_BcRoleErr)"}
 
   - name: IRQ_ENABLE
     offset: 0x004C
     description: Interrupt enables, one per flag of IRQ_FLAGS
     fields:
-      - {name: ENABLE, bits: "9:0", access: RW, reset: 0, description: Enable of the flag with the same bit}
+      - {name: ENABLE, bits: "19:0", access: RW, reset: 0, description: Enable of the flag with the same bit}
 
   - name: SYNC_DATA
     offset: 0x0050
@@ -206,3 +218,95 @@ registers:
     description: Completed scrub passes
     fields:
       - {name: PASSES, bits: "15:0", access: RO, description: Completed passes, modulo 65536}
+
+  - name: BC_CONTROL
+    offset: 0x0064
+    description: Configuration of the BC, taken at its start (o1553_bc architecture section 3.1)
+    fields:
+      - {name: PROFILE, bits: "1:0", access: RW, reset: 0, description: "Profile (Cfg_BcProfile): 00 ECSS, 01 MIL, 10 open (only with AllowOpenProfile_g), 11 ECSS"}
+      - {name: TIME_SYNC, bits: "2", access: RW, reset: 0, description: "Frames with time synchronization (Cfg_BcTimeSync)"}
+      - {name: TICK_SRC, bits: "3", access: RW, reset: 0, description: "Tick from Bc_TimeTick (0) or BC_COMMAND.TICK (1) (Cfg_BcTickSrc)"}
+
+  - name: BC_FRAMES
+    offset: 0x0068
+    description: Frames per time synchronization cycle or per second, taken at the start
+    fields:
+      - {name: N, bits: "8:0", access: RW, reset: 8, description: "Frames (Cfg_BcFrames), bounded to 1 (2 with time synchronization) to 256"}
+
+  - name: BC_FRAME_TIME
+    offset: 0x006C
+    description: Frame duration, taken at the start
+    fields:
+      - {name: D, bits: "19:0", access: RW, reset: 125000, description: "Frame duration in us (Cfg_BcFrameTime), bounded to at least 2000"}
+
+  - name: BC_TICK_TIMEOUT
+    offset: 0x0070
+    description: Time after a tick by which the next one is missing, taken at the start
+    fields:
+      - {name: TIMEOUT, bits: "23:0", access: RW, reset: 1010000, description: "Tick time-out in us (Cfg_BcTickTimeout), bounded to at least the frame duration"}
+
+  - name: BC_TS_DELAY
+    offset: 0x0074
+    description: Tick to time synchronization message, taken at the start
+    fields:
+      - {name: DELAY, bits: "15:0", access: RW, reset: 1000, description: "Delay in us (Cfg_BcTsDelay)"}
+
+  - name: BC_LATCH_TIME
+    offset: 0x0078
+    description: Latch window before each frame, taken at the start
+    fields:
+      - {name: LATCH_TIME, bits: "9:0", access: RW, reset: 200, description: "Latch window in us (Cfg_BcLatchTime), bounded to 20 to 1000"}
+
+  - name: BC_TIMEOUT
+    offset: 0x007C
+    description: No-response time-out of the BC in clock cycles at the ports, taken at the start
+    fields:
+      - {name: TIMEOUT, bits: "15:0", access: RW, reset: "18.0 us in cycles", description: "Time-out (Cfg_BcTimeout), bounded to at least 14.0 us"}
+
+  - name: BC_GAP
+    offset: 0x0080
+    description: Intermessage gap of the BC in clock cycles at the ports, taken at the start
+    fields:
+      - {name: GAP, bits: "15:0", access: RW, reset: "4.0 us in cycles", description: "Gap (Cfg_BcGap), bounded to at least 4.0 us"}
+
+  - name: BC_TABLES
+    offset: 0x0084
+    description: Bus profile of the BC in the buffer memory, taken at the start
+    fields:
+      - {name: FRAME_TABLE, bits: "12:0", access: RW, reset: 0x0200, description: "Word address of the frame table (Cfg_BcFrameTable)"}
+      - {name: STATUS_TABLE, bits: "23:16", access: RW, reset: 0x18, description: "Bits 12 to 5 of the word address of the status table (Cfg_BcStatusTable)"}
+
+  - name: BC_RT_BUS
+    offset: 0x0088
+    description: Bus per RT address for the messages that select it
+    fields:
+      - {name: BUS, bits: "31:0", access: RW, reset: 0, description: "Bus B (1) or A (0) per RT address; bit 31 for the synchronization messages and the broadcast messages whose control word selects this register (Cfg_BcRtBus)"}
+
+  - name: BC_FRAME_RSVD
+    offset: 0x008C
+    description: Upper byte of the data word of the frame synchronization message
+    fields:
+      - {name: RSVD, bits: "7:0", access: RW, reset: 0, description: "Bits 15 to 8 of the data word (Cfg_BcFrameRsvd)"}
+
+  - name: BC_COMMAND
+    offset: 0x0090
+    description: Commands of the BC
+    fields:
+      - {name: START, bits: "0", access: W1, reset: 0, description: "Start the BC (Cmd_BcStart)"}
+      - {name: STOP, bits: "1", access: W1, reset: 0, description: "Stop after the message in progress (Cmd_BcStop)"}
+      - {name: TICK, bits: "2", access: W1, reset: 0, description: "Tick from the host (Cmd_BcTick)"}
+      - {name: FS_CLR, bits: "5:4", access: W1, reset: 0, description: "Release the fail-safe state of bus B (5) or A (4) (Cmd_BcFsClr)"}
+
+  - name: BC_STATUS
+    offset: 0x0094
+    description: State of the BC
+    fields:
+      - {name: ACTIVE, bits: "0", access: RO, description: "The BC is active (Stat_BcActive)"}
+      - {name: STATE, bits: "2:1", access: RO, description: "00 inactive, 01 waiting for the first frame, 10 running, 11 stopping (Stat_BcState)"}
+      - {name: FRAME_NUM, bits: "15:8", access: RO, description: "Number of the current frame (Stat_BcFrameNum)"}
+
+  - name: BC_FRAME_COUNT
+    offset: 0x0098
+    description: Frames since the start of the BC
+    fields:
+      - {name: COUNT, bits: "15:0", access: RO, description: "Frame count, modulo 65536 (Stat_BcFrameCount)"}

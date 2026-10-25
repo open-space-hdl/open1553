@@ -2,11 +2,10 @@
 
 ## 1. Test results
 
-Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 51a46de:
-`python run.py -p 1 --xunit-xml results.xml`, 291 tests of the repository, 291 passed, 0 skipped; the tests of
-`o1553_bc_tb` below. The bus model of the shared bench changed with the BC (its log keeps up to 1024 transmissions per
-bus), so the run covers every testbench of the repository in all its configurations. The checks of the testbench in
-section 7 ran on adfd986 and 51a46de.
+Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit f498f9e, the integration of the BC
+into the core: `python run.py -p 1 --xunit-xml results.xml`, 331 tests of the repository, 331 passed, 0 skipped; the
+tests of `o1553_bc_tb` below. The checks of the testbench in section 7 ran on adfd986 and 51a46de, the last fault on
+f498f9e.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
@@ -45,6 +44,8 @@ Findings of the verification and their resolution:
 | Result code 13 ("stopped") was defined but no path wrote it: a stop lets the message complete, and a role error ends it without a result | Code 13 reserved (architecture section 4.7, specification section 5) |
 | Four faults of the RTL passed every test (section 7): the word count check of a status word alone, the frame guard of a slot that comes up after the gap, the latch walk after a skipped frame, the broadcast transmit rule of the ECSS profile | Tests added (TC-BC-12, TC-BC-17, TC-BC-18) |
 | The functional coverage review found every format except BC to RT on bus A only | Every format also on bus B (TC-BC-07 to TC-BC-10) |
+| The BC withdrawn from the role at a read that the memory had not taken yet kept that read in the count of the reads in flight: the queue of tags stayed offset by a read that never returns, and after the next start the latch walk never ended. Found at the core ports (`o1553_core` TC-CORE-17: no frame after a role error during the latch walk); TC-BC-02 did not reach the case, since its memory model took every request in its cycle | The withdrawn read leaves the count (architecture section 8.1); TC-BC-02 repeats the injection during the latch walk in four consecutive cycles with every request waiting one cycle, then runs a frame. The new case fails without the change (last fault of section 7) |
+| BC-FR-07 required every broadcast message on the bus of bit 31 of `Cfg_BcRtBus`, while BC-MF-08 and the RTL take the bus of a message from its control word. Found at the core ports (`o1553_core` TC-CORE-15: a broadcast with bus A selected in its control word on bus A while bit 31 selected bus B) | Both trace to MIL 4.6.3.1, which requires one active bus at a time: BC-FR-07 now states bit 31 for the synchronization messages and for a broadcast whose control word selects `Cfg_BcRtBus`. No change of the RTL or of the tests of this report |
 
 ## 3. Timing checks
 
@@ -140,6 +141,7 @@ the 7 marked * and the one of the last note ran on 51a46de, after the changes of
 | Top level | Role copies not compared | TC-BC-02 |
 | Top level | Start with the RT enabled | TC-BC-01 |
 | Top level | Frame number one cycle after the frame start pulse | TC-BC-04 |
+| Memory jobs | A read withdrawn at a role error keeps its count of the reads in flight | TC-BC-02, and `o1553_core` TC-CORE-17 |
 
 Notes on the faults:
 

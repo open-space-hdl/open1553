@@ -42,12 +42,11 @@ section 6 of the specification, `MemLatency` from the formula of HI-MEM-03.
 | `l2` | 100 MHz, 1, 0, 0.0 | Smallest `MemLatency` (2) |
 | `l7` | 100 MHz, 4, 2, 0.0 | Largest `MemLatency` (7) |
 | `p1` | 100 MHz, 1, 1, 1.0e-3 | Scrub pacer |
-| `c100_bc` | 100 MHz, 1, 1, 0.0, `IncludeBc_g` and `AllowOpenProfile_g` true | The two fields of `CORE_STATUS` (phase b) |
+| `c100_bc` | 100 MHz, 1, 1, 0.0, `IncludeBc_g` and `AllowOpenProfile_g` true | The two fields of `CORE_STATUS` |
 
 `IncludeBc_g` and `AllowOpenProfile_g` are false in every configuration except `c100_bc`. The tests marked "all" run in
 every configuration except `c100_bc`, the others in `c100`; TC-HI-15 also runs in `c100_bc`. Every test runs under a
-VUnit watchdog, and every wait has a time-out. A test case marked "phase b" in its ID comes with the integration of the
-BC into the host interface.
+VUnit watchdog, and every wait has a time-out.
 
 ## 3. Test cases
 
@@ -66,8 +65,8 @@ BC into the host interface.
 | `test_time_base` (TC-HI-11) | One tick every `ClkFreq_g` / 1 MHz cycles; `Time_Tag` and `TIME_TAG` count microseconds from 0 after the reset (all) | HI-TB-02, HI-IF-05 |
 | `test_reset_input` (TC-HI-12) | Reset pulses of one cycle, shorter than a cycle and long: `Rst` asserted and released after the synchroniser; registers, flags, indices and time tag back at their reset values; the memory initialised again | HI-TB-01, HI-IF-08, HI-FT-01 |
 | `test_scrub_pacer` (TC-HI-13) | In `p1`: one scrub pass per millisecond (`SCRUB_PASSES`); a pass that the traffic of the requester model holds back beyond its period sets `SCRUB_OVR` | HI-MEM-01, HI-EV-03 |
-| `test_two_engines` (TC-HI-14, phase b) | Both requester models together with the host accesses of TC-HI-07: the BC model runs its shapes with up to 15 reads in flight and requests in every cycle while the RT model runs the RT shapes, with reads of both interleaved cycle by cycle; every request of the RT accepted in its cycle or in the next, never later, whatever the BC requests; requests of the BC accepted when neither the host access nor the RT takes the memory; every response on the port of its read, in the order of that port, with the data of the reference model (address-dependent data, the two engines on different address ranges and on the same words); the BC model withdraws a request that waits and stops requesting with reads in flight: no access of the withdrawn request, its reads in flight answered on its port only, nothing on the port of the RT; double errors injected into reads of each engine reach only that engine and count in `ECC_PROTOCOL` (all) | HI-MEM-02, HI-MEM-05, HI-MEM-06, HI-IF-09, HI-ECC-03 |
-| `test_bc_registers` (TC-HI-15, phase b) | Register map 0.2: `ID.VERSION` = 0x0002; the BC registers at their reset values (`BC_TIMEOUT` = 18.0 us and `BC_GAP` = 4.0 us in cycles, the others of architecture section 3.3); every BC configuration field drives its input of the BC and only that input, `RT_EN` and `LOG_ERRORS` those of the RT and of the BC; `BC_STATUS` and `BC_FRAME_COUNT` show random values of the state inputs of the BC; every field of `BC_COMMAND` alone and together gives one-cycle pulses on `Cmd_BcStart`, `Cmd_BcStop`, `Cmd_BcTick` and each bit of `Cmd_BcFsClr`, and reads 0; each of the ten BC flags set by its `Ev_Bc*` input, cleared by a written '1', set by an event in the cycle of the clear, with its enable on `Irq`; `CORE_STATUS.BC_INCLUDED` and `OPEN_PROFILE` as the generics (in `c100` and `c100_bc`) | HI-RF-06, HI-RF-07, HI-RF-08, HI-EV-06, HI-CF-04, HI-IF-10 |
+| `test_two_engines` (TC-HI-14) | Both requester models together with the host accesses of TC-HI-07: the BC model runs its shapes (the jobs of `o1553_bc`, latch walks of up to 15 reads in consecutive cycles) and requests in every cycle while the RT model runs the RT shapes, with reads of both interleaved cycle by cycle; every request of the RT accepted in its cycle or in the next, never later, whatever the BC requests; requests of the BC accepted when neither the host access nor the RT takes the memory; every response on the port of its read, in the order of that port, with the data of the reference model (address-dependent data, the two engines on different address ranges and on the same words); the BC model withdraws a request that waits and stops requesting with reads in flight: no access of the withdrawn request, its reads in flight answered on its port only, nothing on the port of the RT; double errors injected into reads of each engine reach only that engine and count in `ECC_PROTOCOL` (all) | HI-MEM-02, HI-MEM-05, HI-MEM-06, HI-IF-09, HI-ECC-03 |
+| `test_bc_registers` (TC-HI-15) | Register map 0.2: `ID.VERSION` = 0x0002; the BC registers at their reset values (`BC_TIMEOUT` = 18.0 us and `BC_GAP` = 4.0 us in cycles, the others of architecture section 3.3); every BC configuration field drives its input of the BC and only that input, `RT_EN` and `LOG_ERRORS` those of the RT and of the BC; `BC_STATUS` and `BC_FRAME_COUNT` show random values of the state inputs of the BC; every field of `BC_COMMAND` alone and together gives one-cycle pulses on `Cmd_BcStart`, `Cmd_BcStop`, `Cmd_BcTick` and each bit of `Cmd_BcFsClr`, and reads 0; each of the ten BC flags set by its `Ev_Bc*` input, cleared by a written '1', set by an event in the cycle of the clear, with its enable on `Irq`; `CORE_STATUS.BC_INCLUDED` and `OPEN_PROFILE` as the generics (in `c100` and `c100_bc`) | HI-RF-06, HI-RF-07, HI-RF-08, HI-EV-06, HI-CF-04, HI-IF-10 |
 | `lint/synth_check.py` | Elaboration and synthesis of `o1553_host` at 16, 100 and 400 MHz and with `MemLatency` 2 and 7, without latches; a clock frequency the codec does not accept stops with its message | HI-CF-01, HI-CF-02, HI-CF-03 |
 
 ## 4. Negative tests
@@ -82,6 +81,7 @@ BC into the host interface.
 | Host write lost or host read not answered while the protocol engine requests the memory in every cycle | TC-HI-07 (host reads against the reference model, protocol sweep of every word) |
 | Request of the RT waiting more than one cycle while the BC requests in every cycle | TC-HI-14 (the RT requester model fails on a second wait cycle) |
 | Response delivered to the wrong engine, or a response of a withdrawn request | TC-HI-14 (each requester model fails on a response without a read of its own in flight) |
+| Request of the BC waiting two cycles in which the RT makes no request | TC-HI-14 (the BC requester model fails on the second such cycle) |
 
 ## 5. Functional coverage
 
@@ -93,7 +93,7 @@ BC into the host interface.
 | `FLAG` | HI-EV-03 | every interrupt flag set, cleared, set in the cycle of the clear | 100 % |
 | `LATENCY` | HI-MEM-03 | `MemLatency` 2, 3, 7 | 100 % |
 | `WAIT` | HI-MEM-02 | protocol request accepted at once, after one wait cycle | 100 % |
-| `ENGINES` | HI-MEM-02, HI-MEM-05 | RT and BC request in one cycle, BC behind the host access, BC behind the RT, responses of host, RT and BC in consecutive cycles, BC request withdrawn, BC reads in flight after its last request | 100 % |
+| `ENGINES` | HI-MEM-02, HI-MEM-05 | RT and BC request in one cycle, BC behind the host access, BC behind the RT, responses of the RT and the BC in consecutive cycles while a host read of the memory window is in flight, BC request withdrawn, BC reads in flight after its last request | 100 % |
 
 ## 6. Generic coverage
 

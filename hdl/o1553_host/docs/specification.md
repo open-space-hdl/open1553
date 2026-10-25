@@ -19,7 +19,7 @@ and the time base of the core.
 
 The module connects to the AXI4-Lite master of the host, to `o1553_rt` (memory port, event log, time tag,
 configuration, state and indications), to `o1553_bc` (memory port, event log, time tag, configuration, commands,
-state and events; phase b, register map 0.2) and to `o1553_codec` (bus configuration and bus state). All blocks run
+state and events; register map 0.2) and to `o1553_codec` (bus configuration and bus state). All blocks run
 in `Clk`; only the reset input is asynchronous. Clause references: MIL = MIL-STD-1553B (Notice 2), ECSS =
 ECSS-E-ST-50-13C. The architecture decisions (D) and interpretations (I) are those of the core
 [architecture](../../../docs/architecture.md), section 6; the memory map is that of `o1553_rt` (architecture section
@@ -27,7 +27,7 @@ ECSS-E-ST-50-13C. The architecture decisions (D) and interpretations (I) are tho
 
 Terms used below:
 
-- Protocol engine: a block that accesses the buffer memory for the bus protocol: the RT and, from phase b, the BC,
+- Protocol engine: a block that accesses the buffer memory for the bus protocol: the RT and the BC,
   each through a memory port of its own (D8, D20).
 - Memory window: the upper half of the address space of the host port, one 16-bit memory word per 32-bit location.
 - Record: one entry of the event log of `o1553_rt` (8 words in the buffer memory).

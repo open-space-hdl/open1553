@@ -56,6 +56,22 @@ package o1553_core_tb_pkg is
     signal TbRdRespLast : std_logic_vector(1 downto 0) := "00";
     signal TbRdLatClr   : boolean                      := false;
 
+    -- BC role: tick and role injection (test sequence); frame start outputs of the core, logged by the harness: count
+    -- of the cycles with Bc_FrameSync = '1', the start time of entry i mod 256 of these cycles with Bc_FrameNum, the
+    -- cycles in which Bc_FrameNum is not 0 without Bc_FrameSync
+    type TbTimeArr256_t is array (0 to 255) of time;
+
+    type TbByteArr256_t is array (0 to 255) of std_logic_vector(7 downto 0);
+
+    signal TbBcTick      : std_logic      := '0';
+    signal TbRoleFlip    : std_logic      := '0';
+    signal TbBcFrameSync : std_logic;
+    signal TbBcFrameNum  : std_logic_vector(7 downto 0);
+    signal TbFsCnt       : natural        := 0;
+    signal TbFsTime      : TbTimeArr256_t := (others => 0 ns);
+    signal TbFsNum       : TbByteArr256_t := (others => x"00");
+    signal TbFsNumOther  : natural        := 0;
+
     -- Bus controller process of the host sequence tests (TC-CORE-08, TC-CORE-09)
     type TbBcMode_t is (TbBcOff, TbBcReceive, TbBcTransmit);
 

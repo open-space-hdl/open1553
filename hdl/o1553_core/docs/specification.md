@@ -3,7 +3,7 @@
 ## 1. Overview
 
 `o1553_core` is the top level of Open1553: a MIL-STD-1553B remote terminal on a dual-redundant bus with the ECSS RT
-services and, with `IncludeBc_g` (phase b), a bus controller, programmed by the host through one AXI4-Lite port. It
+services and, with `IncludeBc_g`, a bus controller, programmed by the host through one AXI4-Lite port. It
 connects the bus interface (`o1553_codec`), the remote terminal (`o1553_rt`), the bus controller (`o1553_bc`) and the
 host interface (`o1553_host`) in one clock domain. Its one function of its own is the role of D20 (`o1553_core_role`):
 which engine drives the encoder and the fail-safe release, the RT held disabled in the BC role, and the record events of
@@ -29,7 +29,7 @@ Terms used below:
 | --- | --- | --- |
 | CORE-IF-01 | The core shall provide the external interfaces of the architecture (section 6): clock `Clk`, asynchronous reset input `Rst`, the AXI4-Lite host port `S_AxiLite_*` with 16-bit address and 32-bit data, the interrupt `Irq`, the transceiver signals `Bus_TxP`, `Bus_TxN`, `Bus_TxInh`, `Bus_RxP`, `Bus_RxN`, `Bus_RxEn` of both buses (index 0 bus A, 1 bus B), the address straps `Rt_Addr` and `Rt_AddrParity`, the indications `Rt_TimeSync`, `Rt_FrameSync`, `Rt_SyncData`, `Rt_ResetReq`, `Rt_SelfTestReq` and the error injection `ErrInj_BitFlip`, `ErrInj_Valid` of the buffer memory. | MIL 4.5.2 (D1, D2, D3, D7, D10, D17, D19) |
 | CORE-IF-02 | The host port shall give access to the registers of `o1553_host` (register map of `o1553_regs.yml`) and to the buffer memory with the memory map of `o1553_rt` (architecture section 7.7). | (D7) |
-| CORE-IF-03 | The core shall provide the interfaces of the BC (phase b): the tick input `Bc_TimeTick`, the frame start outputs `Bc_FrameSync` and `Bc_FrameNum` and the role injection `ErrInj_RoleFlip`, and the generics `IncludeBc_g` and `AllowOpenProfile_g`. | ECSS 8.2.2.1c, 8.3.1.1i (D20, D22, D25) |
+| CORE-IF-03 | The core shall provide the interfaces of the BC: the tick input `Bc_TimeTick`, the frame start outputs `Bc_FrameSync` and `Bc_FrameNum` and the role injection `ErrInj_RoleFlip`, and the generics `IncludeBc_g` and `AllowOpenProfile_g`. | ECSS 8.2.2.1c, 8.3.1.1i (D20, D22, D25) |
 
 ### 2.2 Structure
 
@@ -38,7 +38,7 @@ Terms used below:
 | CORE-ST-01 | The core shall contain `o1553_codec`, `o1553_rt` and `o1553_host`, connected as in the internal interfaces of the architecture (section 6), all in `Clk`. The reset input shall be synchronised once (`o1553_host`, HI-TB-01), and its output shall reset all three modules. | (D1) |
 | CORE-ST-02 | The generics shall be passed consistently: `ClkFreq_g` to the three modules, `SyncStages_g` to `o1553_codec` and `o1553_rt`, `RamRdLatency_g`, `EccPipeline_g` and `ScrubPeriod_g` to `o1553_host`, and `MemLatency_g` = `RamRdLatency_g` + `EccPipeline_g` + 1 to `o1553_rt` (HI-CF-02). | none |
 | CORE-ST-03 | Each output of a module shall drive the input of the module that the architecture names for it, and the inputs of the modules that the core does not use shall have their inactive value; no module output that the architecture names shall stay unconnected. | none |
-| CORE-ST-04 | From phase b the core shall also contain `o1553_core_role` between the protocol engines and the codec and, with `IncludeBc_g` = true, `o1553_bc`, both reset by the synchronised reset. `o1553_bc` shall get `ClkFreq_g`, the `SyncStages_g` of the codec, `MemLatency_g` = `RamRdLatency_g` + `EccPipeline_g` + 1 and `AllowOpenProfile_g`; `o1553_host` shall get `IncludeBc_g` and `AllowOpenProfile_g`. | (D20) |
+| CORE-ST-04 | The core shall also contain `o1553_core_role` between the protocol engines and the codec and, with `IncludeBc_g` = true, `o1553_bc`, both reset by the synchronised reset. `o1553_bc` shall get `ClkFreq_g`, the `SyncStages_g` of the codec, `MemLatency_g` = `RamRdLatency_g` + `EccPipeline_g` + 1 and `AllowOpenProfile_g`; `o1553_host` shall get `IncludeBc_g` and `AllowOpenProfile_g`. | (D20) |
 
 ### 2.3 Function of the terminal
 
@@ -67,7 +67,7 @@ Terms used below:
 | CORE-FT-03 | A single error in any region shall be corrected on its way to the bus and to the host, counted, and written back by the scrubber. | none (D14) |
 | CORE-FT-04 | A double error in a receive status word or a message count shall stay until the host writes the word: every following message to that subaddress shall end as CORE-FT-01 states (error code 10 or 14 in its record) and set BIT word bit 4. An illegal command shall neither read nor write the status word, the message count or the buffers of its subaddress. After the host has made the subaddress illegal in its table entry, read `RT_STATUS.MSG_ACTIVE` = '0', waited the publication bound of the RT (`MemLatency` + 18 cycles), written both words with 0 and made the subaddress legal again, the next valid message to that subaddress shall be published with the message count 1. | MIL 4.3.3.5.3.11 (D9, D14) |
 
-### 2.6 Bus controller (phase b)
+### 2.6 Bus controller
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |
@@ -75,7 +75,7 @@ Terms used below:
 | CORE-BC-02 | The timing of the BC shall be that of the `o1553_bc` specification measured at the core ports: the gap and the no-response time-out between the transceiver ports (BC-TM-01, BC-TM-02), `Bc_FrameSync` `txLatency` cycles before the start of the sync of each synchronization message at `Bus_TxP`/`Bus_TxN` with `Bc_FrameNum` valid (BC-FR-06), frame 0 after `Bc_TimeTick` with the tick latency of `o1553_bc` architecture section 5.3. | MIL 4.3.3.7, 4.3.3.9; ECSS 8.3.1.1i (I16, I19) |
 | CORE-BC-03 | A double error in a word of the bus profile that the BC reads (frame table entry, slot, descriptor word, transmit data word) shall be contained as BC-FT-01 and BC-FT-02 state, and counted and flagged as CORE-FT-02 states. | MIL 4.3.3.5.3.11 (D14) |
 
-### 2.7 Role (phase b)
+### 2.7 Role
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |

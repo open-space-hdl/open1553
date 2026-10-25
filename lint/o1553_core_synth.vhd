@@ -26,11 +26,13 @@ library open1553;
 ---------------------------------------------------------------------------------------------------
 entity o1553_core_synth is
     generic (
-        ClkFreqHz_g     : positive := 100_000_000;
-        ScrubPeriodUs_g : natural  := 0;
-        SyncStages_g    : positive := 2;
-        RamRdLatency_g  : positive := 1;
-        EccPipeline_g   : natural  := 1
+        ClkFreqHz_g        : positive := 100_000_000;
+        ScrubPeriodUs_g    : natural  := 0;
+        SyncStages_g       : positive := 2;
+        RamRdLatency_g     : positive := 1;
+        EccPipeline_g      : natural  := 1;
+        IncludeBc_g        : boolean  := false;
+        AllowOpenProfile_g : boolean  := false
     );
     port (
         Clk               : in    std_logic;
@@ -67,7 +69,11 @@ entity o1553_core_synth is
         Rt_ResetReq       : out   std_logic;
         Rt_SelfTestReq    : out   std_logic;
         ErrInj_BitFlip    : in    std_logic_vector(eccCodewordWidth(16) - 1 downto 0) := (others => '0');
-        ErrInj_Valid      : in    std_logic                                           := '0'
+        ErrInj_Valid      : in    std_logic                                           := '0';
+        Bc_TimeTick       : in    std_logic                                           := '0';
+        Bc_FrameSync      : out   std_logic;
+        Bc_FrameNum       : out   std_logic_vector(7 downto 0);
+        ErrInj_RoleFlip   : in    std_logic                                           := '0'
     );
 end entity;
 
@@ -80,11 +86,13 @@ begin
 
     i_core : entity open1553.o1553_core
         generic map (
-            ClkFreq_g      => real(ClkFreqHz_g),
-            ScrubPeriod_g  => real(ScrubPeriodUs_g) / 1.0e6,
-            SyncStages_g   => SyncStages_g,
-            RamRdLatency_g => RamRdLatency_g,
-            EccPipeline_g  => EccPipeline_g
+            ClkFreq_g          => real(ClkFreqHz_g),
+            ScrubPeriod_g      => real(ScrubPeriodUs_g) / 1.0e6,
+            SyncStages_g       => SyncStages_g,
+            RamRdLatency_g     => RamRdLatency_g,
+            EccPipeline_g      => EccPipeline_g,
+            IncludeBc_g        => IncludeBc_g,
+            AllowOpenProfile_g => AllowOpenProfile_g
         )
         port map (
             Clk               => Clk,
@@ -121,7 +129,11 @@ begin
             Rt_ResetReq       => Rt_ResetReq,
             Rt_SelfTestReq    => Rt_SelfTestReq,
             ErrInj_BitFlip    => ErrInj_BitFlip,
-            ErrInj_Valid      => ErrInj_Valid
+            ErrInj_Valid      => ErrInj_Valid,
+            Bc_TimeTick       => Bc_TimeTick,
+            Bc_FrameSync      => Bc_FrameSync,
+            Bc_FrameNum       => Bc_FrameNum,
+            ErrInj_RoleFlip   => ErrInj_RoleFlip
         );
 
 end architecture;

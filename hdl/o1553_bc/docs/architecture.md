@@ -83,7 +83,7 @@ The register names are those of `o1553_host` (register map 0.2, host architectur
 | `Cfg_BcGap` | 16 | `BC_GAP` | start | 4.0 us in cycles | Intermessage gap in cycles, bounded to at least 8`H` (4.0 us) |
 | `Cfg_BcFrameTable` | 13 | `BC_TABLES.FRAME_TABLE` | start | 0x0200 | Word address of the frame table |
 | `Cfg_BcStatusTable` | 8 | `BC_TABLES.STATUS_TABLE` | start | 0x0300 | Word address of the status table, bits 12 to 5 (32-word aligned) |
-| `Cfg_BcRtBus` | 32 | `BC_RT_BUS` | at once | 0 | Bus per RT address ('1' = bus B); bit 31 for broadcast and synchronization messages |
+| `Cfg_BcRtBus` | 32 | `BC_RT_BUS` | at once | 0 | Bus per RT address ('1' = bus B); bit 31 for the synchronization messages and for broadcast messages whose control word selects this register |
 | `Cfg_BcFrameRsvd` | 8 | `BC_FRAME_RSVD` | at once | 0 | Bits 15 to 8 of the data word of the frame synchronization message |
 
 ### 3.2 Commands
@@ -413,7 +413,8 @@ Read responses come back in the order of the reads; a queue of tags (up to 15 re
 destination. When the BC becomes inactive (BC-RO-02) every tag of the queue becomes stale and the count of reads in
 flight stays: their responses still return to the port of the BC and are dropped, with no memory write, record,
 event or word following, also when the BC starts again before they have returned, since the stale tags stay ahead of
-the tags of the new reads.
+the tags of the new reads. A tag is counted when its read is presented; a read that the memory has not taken when the
+BC becomes inactive is withdrawn and never returns, so its tag leaves the count.
 
 ### 8.2 Latch walk
 

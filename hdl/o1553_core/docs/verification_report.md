@@ -2,24 +2,29 @@
 
 ## 1. Test results
 
-Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 0380f24, whose sources and
-testbenches are those of release 0.1.0 (0358bc8): `python run.py -p 2 --xunit-xml results.xml`, 201 tests of the
-repository, 201 passed, 0 skipped; the tests of `o1553_core_tb` below.
+Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit f498f9e, the core with the BC:
+`python run.py -p 1 --xunit-xml results.xml`, 331 tests of the repository, 331 passed, 0 skipped; the tests of
+`o1553_core_tb` and `o1553_core_role_tb` below. TC-CORE-15 ran again in its five configurations on 1cea24d,
+with BC to RT, RT to BC and RT to RT messages also on the other bus (functional coverage, section 4).
 
-The QuestaSim regression of release 0.1.0 (0358bc8) passes with code coverage and in the optimised run without it,
-201 of 201 tests each, 0 skipped; section 6 gives the code coverage.
+The QuestaSim regression and the code coverage of section 6 are those of release 0.1.0 (0358bc8, the core without
+the BC, 201 of 201 tests with and without code coverage); they are repeated with the next release.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
-| `o1553_core_tb` | 38 (13 test cases in `c100`; 5 of them also in `c16`, `c400`, `s4`, `l2` and `l7`) | 38 |
+| `o1553_core_tb` | 63 (the 13 test cases of the RT role in `c100` and `c100_bc`, 5 of them also in `c16`, `c400`, `s4`, `l2` and `l7`; of the BC role TC-CORE-15 in `c100_bc`, `c16_bc`, `c400_bc`, `l7_bc` and `c100_open`, TC-CORE-17 in the four BC configurations, TC-CORE-16 and TC-CORE-18 in `c100_bc`, TC-CORE-19 in `c100`) | 63 |
+| `o1553_core_role_tb` | 7 (TC-CORE-20; `test_role_log_coincidence` with the assertion stop level failure) | 7 |
 
 ## 2. Summary
 
-All test cases pass; every one of the 19 requirements of the specification is covered by a test case
+All test cases pass; every one of the 31 requirements of the specification is covered by a test case
 ([compliance matrix](../../../docs/compliance.md)). The tests cross every seam between `o1553_codec`, `o1553_rt` and
-`o1553_host` (verification plan, section 5) at the ports of the core: the bus model on both buses with the echo of the
-transceivers, the AXI4-Lite VVC on the host port, the straps, the error injection and the indications. VSG reports no
-errors and no warnings. The core synthesises with `ghdl --synth` without latches in the configurations of section 5.
+`o1553_host`, and of `o1553_bc` and `o1553_core_role` in the BC role (verification plan, section 5), at the ports of
+the core: the bus model on both buses with the echo of the transceivers, the RT model of the shared bench on both
+buses in the BC role, the AXI4-Lite VVC on the host port, the straps, the tick, the error injections and the
+indications. `o1553_core_role_tb` checks every output of the role cycle by cycle against a reference model. VSG
+reports no errors and no warnings. The core synthesises with `ghdl --synth` without latches in the configurations of
+section 5.
 
 Findings of the verification and their resolution:
 
@@ -28,6 +33,9 @@ Findings of the verification and their resolution:
 | Nine faults of the connections passed every test of the first round (section 7): the line activity of the buses swapped, the contiguity of the words, the abort of a transmission, the suppressed status word, the time tag of the records, two status conditions swapped, the frame and the health service swapped, the records of errors always enabled, the buffer and pending bits of `TX_IN_USE` swapped | TC-CORE-02: word count too high, data words not contiguous (gap 0.6 us), the time tag of the records, broadcast mode commands; TC-CORE-05: each status condition alone, `LOG_ERRORS`; TC-CORE-06: `TX_IN_USE` of buffer 1, the record of a message on a shut-down bus; TC-CORE-11: the frame and the health service alone; TC-CORE-12: a transmission aborted by a command on the other bus; TC-CORE-04: illegal commands at `rtRespMin` under host traffic |
 | A double error in a receive status word or a message count stays: the RT reads these words before it writes them and stops at the double error, so every later message to the subaddress ends with error code 10 or 14 and sets the terminal flag, and the host was not to write them (D9) | The host repairs the descriptor while the subaddress is illegal and no message uses it, with the publication bound of the RT (CORE-FT-04, user guide section 7); TC-CORE-10 checks the persistence, that an illegal command reads no word of the descriptor, and the publication with the message count 1 after the repair |
 | A double error read by the data job of a message that a new command supersedes reached the new receive message in one clock cycle (found in `o1553_rt`, TC-RT-11) | The RT ignores that result (`o1553_rt` architecture, section 6.2); the double error is still reported: TC-CORE-10 sweeps the new command over the data job and checks that whenever `ECC_PROTOCOL` counts the double error, `ECC_DED`, BIT word bit 4 and the terminal flag of the next status word are set, and that the new message is published without the message error (CORE-FT-02) |
+| BC-FR-07 required every broadcast on the bus of bit 31 of `BC_RT_BUS`, while BC-MF-08 and `o1553_bc` take the bus of a message from its control word (TC-CORE-15: a broadcast with bus A in its control word on bus A while bit 31 selected bus B) | BC-FR-07 corrected: bit 31 for the synchronization messages and for a broadcast whose control word selects `BC_RT_BUS`; no change of the RTL |
+| After a role error during the latch walk no frame started any more: `o1553_bc_mem` kept a read withdrawn at the role error in its count of the reads in flight (TC-CORE-17, 49 restarts without a frame) | The withdrawn read leaves the count (`o1553_bc` architecture section 8.1); TC-BC-02 repeats the case at the unit level, and both fail without the change (section 7) |
+| Two items of TC-CORE-16 cannot be produced at the ports: a start refused for an RT message in progress, and a start in the first cycle after a message of the RT. The start needs `RT_EN` = '0', with which the RT ends a message at once (RT-FT-04), and two register writes land at least 3 cycles apart | TC-BC-01 verifies the refusal for an RT message in progress; TC-CORE-16 sweeps the start cycle by cycle across the end of an RT message (section 3) |
 | The order of reads and writes at the host port: `olo_axi_lite_slave` serves a waiting read before a waiting write, so a master that issues reads continuously can delay its writes (TC-CORE-04 with the AXI4-Lite VVC, which runs its read and write channels independently) | A property of the host port, stated in the notes for the user guide (`o1553_host` architecture, section 9); a processor that issues its accesses in program order is not affected |
 
 Defects of the testbench found while bringing it up, all corrected before the runs of this report: data words of a
@@ -43,6 +51,13 @@ matters), the terminal flag after a double error of a host read not expected (th
 | Transmit sequence of D9 against back-to-back transmit commands (TC-CORE-09) | every transmitted message one version (CORE-BO-02) | 161 to 198 versions per configuration, 731 to 904 waits for `TX_IN_USE` (with `PENDING` in `c16`, `l7`, `s4`); every transmitted message one version, versions in order |
 | Host reads beside the messages at `rtRespMin` (TC-CORE-04) | within 64 cycles (HI-HP-04) | `MemLatency` + 3 cycles: 5 (`l2`), 6 (`c100`, `c16`, `c400`, `s4`), 10 (`l7`) |
 | Response time at the ports (TC-CORE-04, all configurations) | `RESP_TIME`, bounded to `rtRespMin` to 24`H`, within one cycle (CORE-RT-02) | within one cycle for every value, receive, transmit and mode commands, also at `rtRespMin` with host traffic |
+| Frames of the BC (TC-CORE-15, every BC configuration) | every `D` (BC-FR-01); `Bc_FrameSync` `txLatency` cycles before the sync (CORE-BC-02) | exactly `D` (2000 us and 2500 us) between the mid-sync crossings of consecutive synchronization messages; `Bc_FrameSync` exactly 2 cycles before the start of the sync, with `Bc_FrameNum` |
+| Gap of the BC (TC-CORE-15) | `BC_GAP` (BC-TM-01) | after a word of the BC exactly `BC_GAP` (6 us and 10 us); after a received word `BC_GAP` to `BC_GAP` + 2 cycles |
+| No-response time-out of the BC (TC-CORE-15) | `BC_TIMEOUT` (BC-TM-02, BC-TM-03) | an RT answering 3 cycles before `BC_TIMEOUT` accepted, 3 cycles after it no response; without line activity the next command starts `BC_TIMEOUT` + `SyncStages_g` + F + 6 cycles + `txLatency` after the reference crossing |
+| Time synchronization (TC-CORE-15) | frame 0 `BC_TS_DELAY` after the tick (CORE-BC-02) | from `Bc_TimeTick` exactly `BC_TS_DELAY` + `SyncStages_g` + 5 cycles; from `BC_COMMAND.TICK` within `BC_TS_DELAY` + 40 cycles of the write; the last frame ends `BC_TICK_TIMEOUT` + 0 to 10 us after the tick without a further tick |
+| Start right after a message of the RT (TC-CORE-16) | the publication and the record of the RT complete (CORE-RL-04) | 61 offsets of the start, one cycle apart: 45 with the RT message complete, 16 with the message ended by `RT_EN` = '0'; at 10 offsets the first frame start of the BC later than the earliest of the sweep (a request of the BC behind the last jobs of the RT), by at most `MemLatency` + 26 cycles |
+| Transmission at a role error (TC-CORE-17, every BC configuration) | ends within 20 us + `txLatency` + 2 cycles (CORE-RL-03) | within the bound; no transmission on either bus for 2 ms after it |
+| Double errors in the bus profile (TC-CORE-18) | counted in `ECC_PROTOCOL` (CORE-BC-03) | one count per read of the word: frame table entry 1, slot word and control word 2 (latch walk and fetch), the other host words and the transmit data words 1 |
 
 The request pattern of the RT on its memory port is a measured property of the RT verification report (longest run 10
 requests, at most 11 in any 64 cycles); the host interface takes the memory for one cycle per host access, so the RT
@@ -56,6 +71,8 @@ waits at most one cycle whatever the pattern.
 | `HOST_RACE` | Receive reads repeated after a publication, transmit switches that waited for `TX_IN_USE` with `PENDING` and with `BUF` (TC-CORE-08, TC-CORE-09; `PENDING` in `c16`, `s4` and `l7`) |
 | `DED_REGION` | Receive control word, transmit control word, table entry, receive status word, message count, transmit data word, event record word, receive data word (TC-CORE-10, all configurations) |
 | `RESPONSE_TIME` | Below the minimum, `rtRespMin`, 6.0 us, 12.0 us, above the maximum (TC-CORE-04, all configurations) |
+| `ROLE` | Start refused by `RT_EN`; starts right after a message of the RT, with a request of the BC behind its last jobs (TC-CORE-16); role error while waiting for the first frame (latch walk), while transmitting and with the reads of a fetch in flight (TC-CORE-17); stop; command to the own RT address in the BC role (TC-CORE-16) |
+| `BC_FORMAT` | BC to RT, RT to BC, RT to RT, mode commands without and with data word, broadcast, each on bus A and on bus B (TC-CORE-15) |
 
 ## 5. Generic ranges
 
@@ -66,6 +83,8 @@ waits at most one cycle whatever the pattern.
 | `RamRdLatency_g` | 1 to 4 | 1, 4 | 1, 4 |
 | `EccPipeline_g` | 0 to 2 | 0, 1, 2 | 0, 1, 2 |
 | `ScrubPeriod_g` | 0.0 or at least 1 ms | 0.0 (1 ms in `o1553_host_tb`) | 0.0, 1 ms; 999 us stops with the message of HI-CF-03 |
+| `IncludeBc_g` | false, true | false, true | false, true, at the ends of the ranges above; 125 MHz with the BC stops with the message of CD-CF-01 |
+| `AllowOpenProfile_g` | false, true | false, true (`c100_open`) | false, true |
 
 ## 6. Code coverage
 
@@ -80,7 +99,8 @@ cases among those run for the fault; test cases without a configuration ran in `
 
 In the first round 31 of 45 faults failed a test case. After the extensions of the testbench (section 2), the run
 over all 46 faults (with the memory latency two cycles too short added) gives 41 of 46; the 5 others are listed after
-the table with the reason.
+the table with the reason. The 46 faults ran again on f498f9e, the core with the BC role, with the same result, and
+four faults of the connections of the BC were added (4 of 4).
 
 | Block | Fault | Failing test case |
 | --- | --- | --- |
@@ -125,6 +145,10 @@ the table with the reason.
 | Host interface and RT | Loopback monitor always enabled | TC-CORE-05 |
 | Host interface and RT | Error injection not connected | TC-CORE-10 |
 | Host interface and RT | Indication of mode code 1 not at the port | TC-CORE-06 |
+| BC role | `Bc_TimeTick` not connected | TC-CORE-15 |
+| BC role | `ErrInj_RoleFlip` not connected | TC-CORE-17 |
+| BC role | The RT enabled by `CONTROL.RT_EN` alone, not through the role | TC-CORE-16 |
+| BC role | `IncludeBc_g` and `AllowOpenProfile_g` of the host swapped | TC-CORE-15 |
 
 These faults pass every test, since no behaviour at the ports of the core depends on them:
 
@@ -139,3 +163,11 @@ The checks of CORE-FT-04 in TC-CORE-10 rest on the RT: an illegal command neithe
 the message count of its subaddress. Two faults of `o1553_rt_seq`, inserted one at a time, fail TC-CORE-10 in `c100`:
 an illegal command that starts the receive data job (it reads the receive status word with the double error) and an
 illegal command that publishes its message (it reads the message count with the double error).
+
+Each of these faults of `o1553_core_role`, inserted one at a time, fails the tests of `o1553_core_role_tb` (all
+seven, since the bench compares every output in every cycle), except the removed assertion, which only
+`test_role_log_coincidence` can see: the stream from the RT in the BC role, the stream from the BC in the RT role,
+`Tx_Ready` to both engines, the result to the active engine instead of the owner, the owner following the role
+during a transmission, the abort of the BC only, the abort of the RT only, `Fs_Clr` of both engines ORed, `Fs_Clr`
+of the RT in the BC role, the push of one engine only, `Log_Irq` of the other engine, the RT enable without the role,
+the assertion removed (13 of 13, on f498f9e).

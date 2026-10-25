@@ -2393,6 +2393,36 @@ begin
                 runFrames(1);
                 checkResult(258, 0, 0, "after the role errors");
 
+                -- Injection during the latch walk while the memory makes every request wait one cycle, at four
+                -- consecutive cycles: a read request not yet taken is withdrawn and never returns, so it must leave the
+                -- count of the reads in flight; the next start runs its frame with every message
+                TbMem_v.setWait(TbWaitAlways);
+
+                for k in 0 to 3 loop
+                    startBc;
+
+                    for i in 1 to 300 + k loop
+                        wait until rising_edge(TbClk);
+                    end loop;
+
+                    TbRoleFlip <= '1';
+                    wait until rising_edge(TbClk);
+                    TbRoleFlip <= '0';
+                    wait for 100 us;
+                    check_value(TbStatActive, '0', ERROR, "walk with waits, injection " & to_string(k) & ": inactive");
+                end loop;
+
+                TbMem_v.setWait(TbWaitNone);
+
+                -- Slots 0 and 1 run in the first 1500 us of the frame (slot 2 is timed at 3000 us)
+                for d in 256 to 257 loop
+                    TbMem_v.bcInit(d * 16 + 8, ResInit_c);
+                end loop;
+
+                runFrames(1);
+                checkResult(256, 0, 32, "after the injections with a read waiting, slot 0");
+                checkResult(257, 1, 0, "after the injections with a read waiting, slot 1");
+
             elsif run("test_stop") then
                 logAligned("TC-BC-03 stop command");
                 profileInit(2);
