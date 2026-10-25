@@ -759,17 +759,18 @@ CORE-BC-03), and counted and flagged as every other double error:
 | Frame table entry, read by the latch walk | The frame has no messages; `BC_NOT_SENT` |
 | Slot | The descriptor of the slot is unknown: nothing is written into it, and the frame has no further messages; `BC_NOT_SENT` |
 | Control word, read by the latch walk | Latch word bit 5; the message is not sent in that frame (result code 9) |
-| Word read for the message: descriptor words 0 to 3, the latch word, the done count, the status table entry of a slot with the service request condition, data word 0 of a time message | The message is not sent: result code 9, `BC_NOT_SENT` |
+| Word read for the message: descriptor words 0 to 3, the result word, the latch word, the done count, the status table entry of a slot with the service request condition, data word 0 of a time message | The message is not sent: result code 9, `BC_NOT_SENT` |
 | Transmit data word k | The transmission ends before that word: k data words are sent, result code 9 |
 | Message count, read for the publication | The message is sent but its data is not published: result code 14 |
 
 The host rewrites the words it owns (frame table entries, slots, descriptor words 0 to 7, transmit buffers); the BC
 writes the result, the status words, the frame count and the latch word again with the next execution or latch walk.
 The message count, the done count and the status table entries are read by the BC before it writes them and keep a
-double error: every later execution of that descriptor ends with result code 14 or 9, and a slot with the service
-request condition to that RT with code 9, until a message of the BC receives a valid status word of the RT (status
-table) or the host writes the word. The host writes such a word while the BC is inactive, after a stop: the message
-count and the status table entry with 0, the done count with the request count of the control word.
+double error, also across a stop and a start: every later execution of that descriptor ends with result code 14 or 9,
+and a slot with the service request condition to that RT with code 9, until the word is written. The BC writes a
+status table entry with the next valid status word of its RT; the host writes such a word while the BC is inactive,
+after a stop: the message count and the status table entry with 0, the done count with the request count of the
+control word (BC-FT-06). After the repair of a message count, the next message publishes with the count 1.
 
 The integrator:
 

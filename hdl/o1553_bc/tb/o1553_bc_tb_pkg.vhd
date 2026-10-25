@@ -132,6 +132,12 @@ package o1553_bc_tb_pkg is
             addr : natural;
             data : std_logic_vector(15 downto 0));
 
+        -- Host write of a word of the BC while the BC is inactive (the repair of a double error, user guide section
+        -- 7): the word stays a word of the BC, and the write clears its injected error
+        procedure hostRepair (
+            addr : natural;
+            data : std_logic_vector(15 downto 0));
+
         impure function hostRead (addr : natural) return std_logic_vector;
 
         -- Descriptor idx with its data buffers at buf, n words each; rx: the BC writes them
@@ -271,6 +277,14 @@ package body o1553_bc_tb_pkg is
         begin
             Mem_v(addr) := data;
             Own_v(addr) := TbOwnBc;
+        end procedure;
+
+        procedure hostRepair (
+            addr : natural;
+            data : std_logic_vector(15 downto 0)) is
+        begin
+            Mem_v(addr) := data;
+            Err_v(addr) := TbMemOk;
         end procedure;
 
         impure function hostRead (addr : natural) return std_logic_vector is
