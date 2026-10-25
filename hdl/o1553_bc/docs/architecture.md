@@ -350,7 +350,7 @@ given up.
 | Check | Source | Outcome |
 | --- | --- | --- |
 | Double error in the slot | Memory jobs | No descriptor known: nothing written, no further slot in the frame, `Ev_BcNotSent` |
-| Double error in the control word, a command word, the buffer address, the latch word, the done count, the status table entry or data word 0 of a time message | Memory jobs | Not sent, code 9 |
+| Double error in the control word, a command word, the buffer address, the result word, the latch word, the done count, the status table entry or data word 0 of a time message | Memory jobs | Not sent, code 9 |
 | On demand, latched request count = done count | Words 13, 14 | Skipped |
 | Service request condition, the last status word of the RT without the service request bit | Status table or the status word of the message just ended | Skipped |
 | Profile check (section 7) | Command words, control word, frame index, time since frame 0, data word 0 of a time message | Not sent, code 11 |

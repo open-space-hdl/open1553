@@ -186,11 +186,11 @@ Requirements of the module specifications and the test cases that verify them.
 
 | Module | Requirements | Verified by a test case | Planned test cases only | Without a test case |
 | --- | --- | --- | --- | --- |
-| `o1553_bc` | 90 | 90 | - | - |
+| `o1553_bc` | 91 | 91 | - | - |
 | `o1553_codec` | 39 | 39 | - | - |
 | `o1553_core` | 31 | 31 | - | - |
 | `o1553_host` | 45 | 45 | - | - |
 | `o1553_rt` | 88 | 88 | - | - |
 
-Requirements: 293; of tested modules without a test case: 0, with planned test cases only: 0; test cases of the plans
+Requirements: 294; of tested modules without a test case: 0, with planned test cases only: 0; test cases of the plans
 not run by a testbench: 0.

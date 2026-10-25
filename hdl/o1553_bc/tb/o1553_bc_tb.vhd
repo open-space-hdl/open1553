@@ -88,17 +88,19 @@ begin
         );
 
     p_seq : process is
-        variable L_v  : TbLog_t;
-        variable E_v  : TbEv_t;
-        variable N0_v : integer;
-        variable K_v  : integer;
-        variable T_v  : time;
-        variable T2_v : time;
-        variable W_v  : std_logic_vector(15 downto 0);
-        variable Ok_v : boolean;
-        variable F_v  : TbRtFaultCfg_t;
-        variable K2_v : natural;
-        variable I_v  : integer;
+        variable L_v   : TbLog_t;
+        variable E_v   : TbEv_t;
+        variable N0_v  : integer;
+        variable K_v   : integer;
+        variable T_v   : time;
+        variable T2_v  : time;
+        variable W_v   : std_logic_vector(15 downto 0);
+        variable Rd1_v : std_logic_vector(15 downto 0);
+        variable Rd2_v : std_logic_vector(15 downto 0);
+        variable Ok_v  : boolean;
+        variable F_v   : TbRtFaultCfg_t;
+        variable K2_v  : natural;
+        variable I_v   : integer;
 
         -- UVVM warns when the time stamp of a log message has more decimals than it prints: log on whole
         -- microseconds
@@ -436,12 +438,15 @@ begin
             words : natural;
             msg   : string) is
             variable R_v : std_logic_vector(15 downto 0);
+            variable S_v : std_logic_vector(15 downto 0);
+            variable C_v : std_logic_vector(15 downto 0);
         begin
             R_v := result(d);
             if to_integer(unsigned(R_v(3 downto 0))) /= code or to_integer(unsigned(R_v(12 downto 7))) /= words then
-                log(ID_SEQUENCER, msg & ": result word 0x" & to_hstring(R_v) & ", status 0x" &
-                                  to_hstring(TbMem_v.hostRead(d * 16 + 9)) & ", count " &
-                                  to_hstring(TbMem_v.hostRead(d * 16 + 11)));
+                S_v := TbMem_v.hostRead(d * 16 + 9);
+                C_v := TbMem_v.hostRead(d * 16 + 11);
+                log(ID_SEQUENCER, msg & ": result word 0x" & to_hstring(R_v) & ", status 0x" & to_hstring(S_v) &
+                                  ", count " & to_hstring(C_v));
             end if;
             check_value(to_integer(unsigned(R_v(3 downto 0))), code, ERROR, msg & ": result code");
             check_value(to_integer(unsigned(R_v(12 downto 7))), words, ERROR, msg & ": data words transferred");
@@ -1372,10 +1377,12 @@ begin
                     check_value(TbMem_v.hostRead(d * 16 + 10), tbStatus(4), ERROR,
                                 "status of the receiving RT in word 10 of " & to_string(d));
                     -- Both command words contiguous
-                    L_v := rxWord(0, TbMem_v.hostRead(d * 16 + 1), 0);
-                    check_value(rxWord(0, TbMem_v.hostRead(d * 16 + 1), 0, 1).Data, TbMem_v.hostRead(d * 16 + 2),
-                                ERROR, "command word 2 after command word 1 of " & to_string(d));
-                    check_value(rxWord(0, TbMem_v.hostRead(d * 16 + 1), 0, 1).TStart, L_v.TStart + Word_c, ERROR,
+                    Rd1_v := TbMem_v.hostRead(d * 16 + 1);
+                    Rd2_v := TbMem_v.hostRead(d * 16 + 2);
+                    L_v   := rxWord(0, Rd1_v, 0);
+                    check_value(rxWord(0, Rd1_v, 0, 1).Data, Rd2_v, ERROR,
+                                "command word 2 after command word 1 of " & to_string(d));
+                    check_value(rxWord(0, Rd1_v, 0, 1).TStart, L_v.TStart + Word_c, ERROR,
                                 "command words contiguous in " & to_string(d));
                 end loop;
 
@@ -1414,9 +1421,10 @@ begin
                 check_value(busAWords, 0, ERROR, "bus B: no message word on bus A");
                 check_value(TbMem_v.hostRead(257 * 16 + 9), tbStatus(12), ERROR, "bus B: status of the transmitting RT");
                 check_value(TbMem_v.hostRead(257 * 16 + 10), tbStatus(4), ERROR, "bus B: status of the receiving RT");
-                check_value(rxWord(1, TbMem_v.hostRead(257 * 16 + 1), 0, 1).Data, TbMem_v.hostRead(257 * 16 + 2), ERROR,
-                            "bus B: command word 2 after command word 1");
-                K_v := 1 when result(257)(6) = '1' else 0;
+                Rd1_v := TbMem_v.hostRead(257 * 16 + 1);
+                Rd2_v := TbMem_v.hostRead(257 * 16 + 2);
+                check_value(rxWord(1, Rd1_v, 0, 1).Data, Rd2_v, ERROR, "bus B: command word 2 after command word 1");
+                K_v   := 1 when result(257)(6) = '1' else 0;
 
                 for k in 0 to 31 loop
                     check_value(TbMem_v.hostRead(bufOf(257) + 32 * K_v + k), std_logic_vector(to_unsigned(16#CB00# + k,
@@ -2156,9 +2164,10 @@ begin
                             check_value(W_v(14), '1', ERROR, "ECSS: not sent " & to_string(d));
                             -- Record of the refusal: command word, code, not sent
                             if K2_v < TbEv_v.count(TbEvLogPush) then
-                                N0_v := 16#0800# + 8 * to_integer(unsigned(TbEv_v.get(TbEvLogPush, K2_v).Data(7 downto 0)));
-                                check_value(TbMem_v.hostRead(N0_v), TbMem_v.hostRead(d * 16 + 1), ERROR,
-                                            "record of " & to_string(d) & ": command word");
+                                N0_v  := 16#0800# + 8 * to_integer(unsigned(TbEv_v.get(TbEvLogPush, K2_v).Data(7 downto 0)));
+                                Rd1_v := TbMem_v.hostRead(N0_v);
+                                Rd2_v := TbMem_v.hostRead(d * 16 + 1);
+                                check_value(Rd1_v, Rd2_v, ERROR, "record of " & to_string(d) & ": command word");
                                 check_value(TbMem_v.hostRead(N0_v + 2)(3 downto 0), x"B", ERROR,
                                             "record of " & to_string(d) & ": code");
                                 check_value(TbMem_v.hostRead(N0_v + 7)(9), '1', ERROR,
@@ -2891,10 +2900,12 @@ begin
                     E_v      := TbEv_v.get(TbEvLogPush, r);
                     N0_v     := 16#0800# + 8 * to_integer(unsigned(E_v.Data(7 downto 0)));
                     W_v      := result(K2_v);
-                    check_value(TbMem_v.hostRead(N0_v), TbMem_v.hostRead(K2_v * 16 + 1), ERROR,
-                                "record of " & to_string(K2_v) & ": command word 1");
-                    check_value(TbMem_v.hostRead(N0_v + 1), TbMem_v.hostRead(K2_v * 16 + 9), ERROR,
-                                "record of " & to_string(K2_v) & ": status word");
+                    Rd1_v    := TbMem_v.hostRead(N0_v);
+                    Rd2_v    := TbMem_v.hostRead(K2_v * 16 + 1);
+                    check_value(Rd1_v, Rd2_v, ERROR, "record of " & to_string(K2_v) & ": command word 1");
+                    Rd1_v    := TbMem_v.hostRead(N0_v + 1);
+                    Rd2_v    := TbMem_v.hostRead(K2_v * 16 + 9);
+                    check_value(Rd1_v, Rd2_v, ERROR, "record of " & to_string(K2_v) & ": status word");
                     L_v.Data := TbMem_v.hostRead(N0_v + 2);
                     check_value(L_v.Data(4 downto 0), W_v(4 downto 0), ERROR,
                                 "record of " & to_string(K2_v) & ": code and bus");
@@ -2927,12 +2938,13 @@ begin
                     check_value(L_v.Data(8), W_v(13), ERROR, "record of " & to_string(K2_v) & ": late");
                     -- Time tag at the presentation of the command word (txLatency before its sync)
                     if K2_v /= 260 then
-                        K_v  := 2 when K2_v = 264 else 3 when K2_v = 265 else 0;
-                        L_v  := rxWord(0, TbMem_v.hostRead(K2_v * 16 + 1), K_v);
-                        N0_v := I_v + (L_v.TStart - TxLatency_c * Period_c - T2_v) / 1 us;
-                        K_v  := 16#0800# + 8 * to_integer(unsigned(E_v.Data(7 downto 0)));
-                        K_v  := 65536 * to_integer(unsigned(TbMem_v.hostRead(K_v + 6))) +
-                                to_integer(unsigned(TbMem_v.hostRead(K_v + 5)));
+                        K_v   := 2 when K2_v = 264 else 3 when K2_v = 265 else 0;
+                        L_v   := rxWord(0, TbMem_v.hostRead(K2_v * 16 + 1), K_v);
+                        N0_v  := I_v + (L_v.TStart - TxLatency_c * Period_c - T2_v) / 1 us;
+                        K_v   := 16#0800# + 8 * to_integer(unsigned(E_v.Data(7 downto 0)));
+                        Rd1_v := TbMem_v.hostRead(K_v + 6);
+                        Rd2_v := TbMem_v.hostRead(K_v + 5);
+                        K_v   := 65536 * to_integer(unsigned(Rd1_v)) + to_integer(unsigned(Rd2_v));
                         check_value(K_v >= N0_v - 1 and K_v <= N0_v + 1, ERROR,
                                     "record of " & to_string(K2_v) & ": time tag " & to_string(K_v) & ", expected " &
                                     to_string(N0_v));
@@ -3044,13 +3056,129 @@ begin
                 runFrames(1);
                 checkResult(258, 14, 4, "message count");
                 check_value(result(258)(6), W_v(6), ERROR, "not published");
-                TbMem_v.setErr(258 * 16 + 11, TbMemOk);
+                -- The BC reads the message count before it writes it: the double error stays, also after a new start
+                runFrames(1);
+                checkResult(258, 14, 4, "message count, again");
+                check_value(result(258)(6), W_v(6), ERROR, "message count, again: not published");
+                -- Repair of user guide section 7: the host writes the count with 0 while the BC is inactive, and the
+                -- next execution publishes the other buffer with the count 1
+                TbMem_v.hostRepair(258 * 16 + 11, x"0000");
+                runFrames(1);
+                checkResult(258, 0, 4, "message count repaired");
+                check_value(result(258)(6), not W_v(6), ERROR, "message count repaired: published");
+                check_value(TbMem_v.hostRead(258 * 16 + 11), x"0001", ERROR, "message count repaired: count 1");
+                I_v := 4 when result(258)(6) = '1' else 0;
+
+                for k in 0 to 3 loop
+                    check_value(TbMem_v.hostRead(bufOf(258) + I_v + k), std_logic_vector(to_unsigned(16#5300# + k, 16)),
+                                ERROR, "message count repaired: data word " & to_string(k));
+                end loop;
+
+                -- Result word of 256 (read at the fetch for the published buffer): not sent, code 9. The BC writes the
+                -- result word, so the next execution has no error
+                TbMem_v.setErr(256 * 16 + 8, TbMemDouble);
+                runFrames(1);
+                checkResult(256, 9, 0, "result word");
+                check_value(result(256)(14), '1', ERROR, "result word: not sent");
+                check_value(TbEv_v.count(TbEvNotSent), 1, ERROR, "result word: event");
+                runFrames(1);
+                checkResult(256, 0, 0, "result word written by the BC");
+                check_value(TbEv_v.count(TbEvNotSent), 0, ERROR, "result word written by the BC: no event");
+
+                -- Done count of 256 (read at every fetch): not sent, code 9. The BC writes it only after an on-demand
+                -- message, so the double error stays until the host writes it with the request count of the control
+                -- word (0) while the BC is inactive
+                TbMem_v.bcInit(256 * 16 + 8, ResInit_c);
+                TbMem_v.setErr(256 * 16 + 14, TbMemDouble);
+                runFrames(1);
+                checkResult(256, 9, 0, "done count");
+                check_value(result(256)(14), '1', ERROR, "done count: not sent");
+                check_value(TbEv_v.count(TbEvNotSent), 1, ERROR, "done count: event");
+                runFrames(1);
+                check_value(TbEv_v.count(TbEvNotSent), 1, ERROR, "done count, again: event");
+                TbMem_v.hostRepair(256 * 16 + 14, x"0000");
+                runFrames(1);
+                checkResult(256, 0, 0, "done count repaired");
+                check_value(TbEv_v.count(TbEvNotSent), 0, ERROR, "done count repaired: no event");
+
+                -- Latch word of 256, after the latch walk of the frame has written it: not sent, code 9. The walk of the
+                -- next frame starts 200 us before its start (2800 us after this one) and takes a few microseconds
+                TbMem_v.bcInit(256 * 16 + 8, ResInit_c);
+                TbEv_v.clear;
+                startBc;
+                waitFrames(1);
+                wait for frameStart(0) + 2900 us - now;
+                TbMem_v.setErr(256 * 16 + 13, TbMemDouble);
+                waitFrames(1);
+                wait for 1500 us;
+                pulse(TbCmdStop);
+                wait for 1 ms;
+                check_value(TbStatActive, '0', ERROR, "latch word: BC stopped");
+                checkResult(256, 9, 0, "latch word");
+                check_value(result(256)(14), '1', ERROR, "latch word: not sent");
+                check_value(TbEv_v.count(TbEvNotSent), 1, ERROR, "latch word: event");
+                -- The latch walk after the next start writes the latch word again
+                runFrames(1);
+                checkResult(256, 0, 0, "latch word written by the BC");
+                check_value(TbEv_v.count(TbEvNotSent), 0, ERROR, "latch word written by the BC: no event");
+
                 -- Single errors: the memory delivers the corrected data
                 TbMem_v.bcInit(256 * 16 + 8, ResInit_c);
                 TbMem_v.setErr(256 * 16 + 1, TbMemSingle);
                 runFrames(1);
                 TbMem_v.setErr(256 * 16 + 1, TbMemOk);
                 checkResult(256, 0, 0, "single error corrected");
+
+                -- Status table entry of RT 5, read for the service request condition of 259 (mode code 16): not sent,
+                -- code 9. The entry keeps the double error until the BC writes it with a valid status word of RT 5 or
+                -- the host writes it while the BC is inactive; the condition is then evaluated (status word without the
+                -- service request bit: skipped)
+                descSet(259, x"0040", tbCmd(5, '1', 31, 16));
+                slotSet(0, 0, 259, true);
+                TbMem_v.setErr(StTab_c + 5, TbMemDouble);
+                runFrames(1);
+                checkResult(259, 9, 0, "status table entry");
+                check_value(result(259)(14), '1', ERROR, "status table entry: not sent");
+                check_value(TbEv_v.count(TbEvNotSent), 1, ERROR, "status table entry: event");
+                runFrames(1);
+                check_value(TbEv_v.count(TbEvNotSent), 1, ERROR, "status table entry, again: event");
+                -- Mode code 2 to RT 5 (256) before 259 in two frames: the BC writes the entry
+                slotSet(0, 0, 256, false);
+                slotSet(0, 1, 259, true);
+                runFrames(2);
+                slotSet(0, 0, 259, true);
+                TbMem_v.bcInit(259 * 16 + 8, ResInit_c);
+                T_v := now;
+                runFrames(1);
+                check_value(result(259), ResInit_c, ERROR, "status table entry written by the BC: slot skipped");
+                check_value(TbEv_v.count(TbEvNotSent), 0, ERROR, "status table entry written by the BC: no event");
+                check_value(msgsOf(tbCmd(5, '1', 31, 16), T_v, now), 0, ERROR,
+                            "status table entry written by the BC: no message");
+                -- The host writes the entry
+                TbMem_v.setErr(StTab_c + 5, TbMemDouble);
+                runFrames(1);
+                check_value(TbEv_v.count(TbEvNotSent), 1, ERROR, "status table entry, second injection: event");
+                TbMem_v.hostRepair(StTab_c + 5, x"0000");
+                TbMem_v.bcInit(259 * 16 + 8, ResInit_c);
+                runFrames(1);
+                check_value(result(259), ResInit_c, ERROR, "status table entry repaired: slot skipped");
+                check_value(TbEv_v.count(TbEvNotSent), 0, ERROR, "status table entry repaired: no event");
+
+                -- Data word 0 of a time message (read at the fetch for the rules of the ECSS profile): not sent, code 9
+                descSet(260, x"0000", tbCmd(5, '0', 29, 3));
+                bufSet(260, 0, 3, 0);
+                slotSet(0, 0, 260, true);
+                TbMem_v.setErr(bufOf(260), TbMemDouble);
+                T_v := now;
+                runFrames(1);
+                TbMem_v.setErr(bufOf(260), TbMemOk);
+                checkResult(260, 9, 0, "time message data word 0");
+                check_value(result(260)(14), '1', ERROR, "time message data word 0: not sent");
+                check_value(TbEv_v.count(TbEvNotSent), 1, ERROR, "time message data word 0: event");
+                check_value(msgsOf(tbCmd(5, '0', 29, 3), T_v, now), 0, ERROR, "time message data word 0: no message");
+                -- Without the error the time message is sent
+                runFrames(1);
+                checkResult(260, 0, 3, "time message");
 
             elsif run("test_ownership") then
                 logAligned("TC-BC-23 publication and sequence lock of the host");
