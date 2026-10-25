@@ -88,17 +88,19 @@ begin
         );
 
     p_seq : process is
-        variable L_v  : TbLog_t;
-        variable E_v  : TbEv_t;
-        variable N0_v : integer;
-        variable K_v  : integer;
-        variable T_v  : time;
-        variable T2_v : time;
-        variable W_v  : std_logic_vector(15 downto 0);
-        variable Ok_v : boolean;
-        variable F_v  : TbRtFaultCfg_t;
-        variable K2_v : natural;
-        variable I_v  : integer;
+        variable L_v   : TbLog_t;
+        variable E_v   : TbEv_t;
+        variable N0_v  : integer;
+        variable K_v   : integer;
+        variable T_v   : time;
+        variable T2_v  : time;
+        variable W_v   : std_logic_vector(15 downto 0);
+        variable Rd1_v : std_logic_vector(15 downto 0);
+        variable Rd2_v : std_logic_vector(15 downto 0);
+        variable Ok_v  : boolean;
+        variable F_v   : TbRtFaultCfg_t;
+        variable K2_v  : natural;
+        variable I_v   : integer;
 
         -- UVVM warns when the time stamp of a log message has more decimals than it prints: log on whole
         -- microseconds
@@ -436,12 +438,15 @@ begin
             words : natural;
             msg   : string) is
             variable R_v : std_logic_vector(15 downto 0);
+            variable S_v : std_logic_vector(15 downto 0);
+            variable C_v : std_logic_vector(15 downto 0);
         begin
             R_v := result(d);
             if to_integer(unsigned(R_v(3 downto 0))) /= code or to_integer(unsigned(R_v(12 downto 7))) /= words then
-                log(ID_SEQUENCER, msg & ": result word 0x" & to_hstring(R_v) & ", status 0x" &
-                                  to_hstring(TbMem_v.hostRead(d * 16 + 9)) & ", count " &
-                                  to_hstring(TbMem_v.hostRead(d * 16 + 11)));
+                S_v := TbMem_v.hostRead(d * 16 + 9);
+                C_v := TbMem_v.hostRead(d * 16 + 11);
+                log(ID_SEQUENCER, msg & ": result word 0x" & to_hstring(R_v) & ", status 0x" & to_hstring(S_v) &
+                                  ", count " & to_hstring(C_v));
             end if;
             check_value(to_integer(unsigned(R_v(3 downto 0))), code, ERROR, msg & ": result code");
             check_value(to_integer(unsigned(R_v(12 downto 7))), words, ERROR, msg & ": data words transferred");
@@ -1372,10 +1377,12 @@ begin
                     check_value(TbMem_v.hostRead(d * 16 + 10), tbStatus(4), ERROR,
                                 "status of the receiving RT in word 10 of " & to_string(d));
                     -- Both command words contiguous
-                    L_v := rxWord(0, TbMem_v.hostRead(d * 16 + 1), 0);
-                    check_value(rxWord(0, TbMem_v.hostRead(d * 16 + 1), 0, 1).Data, TbMem_v.hostRead(d * 16 + 2),
-                                ERROR, "command word 2 after command word 1 of " & to_string(d));
-                    check_value(rxWord(0, TbMem_v.hostRead(d * 16 + 1), 0, 1).TStart, L_v.TStart + Word_c, ERROR,
+                    Rd1_v := TbMem_v.hostRead(d * 16 + 1);
+                    Rd2_v := TbMem_v.hostRead(d * 16 + 2);
+                    L_v   := rxWord(0, Rd1_v, 0);
+                    check_value(rxWord(0, Rd1_v, 0, 1).Data, Rd2_v, ERROR,
+                                "command word 2 after command word 1 of " & to_string(d));
+                    check_value(rxWord(0, Rd1_v, 0, 1).TStart, L_v.TStart + Word_c, ERROR,
                                 "command words contiguous in " & to_string(d));
                 end loop;
 
@@ -1414,9 +1421,10 @@ begin
                 check_value(busAWords, 0, ERROR, "bus B: no message word on bus A");
                 check_value(TbMem_v.hostRead(257 * 16 + 9), tbStatus(12), ERROR, "bus B: status of the transmitting RT");
                 check_value(TbMem_v.hostRead(257 * 16 + 10), tbStatus(4), ERROR, "bus B: status of the receiving RT");
-                check_value(rxWord(1, TbMem_v.hostRead(257 * 16 + 1), 0, 1).Data, TbMem_v.hostRead(257 * 16 + 2), ERROR,
-                            "bus B: command word 2 after command word 1");
-                K_v := 1 when result(257)(6) = '1' else 0;
+                Rd1_v := TbMem_v.hostRead(257 * 16 + 1);
+                Rd2_v := TbMem_v.hostRead(257 * 16 + 2);
+                check_value(rxWord(1, Rd1_v, 0, 1).Data, Rd2_v, ERROR, "bus B: command word 2 after command word 1");
+                K_v   := 1 when result(257)(6) = '1' else 0;
 
                 for k in 0 to 31 loop
                     check_value(TbMem_v.hostRead(bufOf(257) + 32 * K_v + k), std_logic_vector(to_unsigned(16#CB00# + k,
@@ -2156,9 +2164,10 @@ begin
                             check_value(W_v(14), '1', ERROR, "ECSS: not sent " & to_string(d));
                             -- Record of the refusal: command word, code, not sent
                             if K2_v < TbEv_v.count(TbEvLogPush) then
-                                N0_v := 16#0800# + 8 * to_integer(unsigned(TbEv_v.get(TbEvLogPush, K2_v).Data(7 downto 0)));
-                                check_value(TbMem_v.hostRead(N0_v), TbMem_v.hostRead(d * 16 + 1), ERROR,
-                                            "record of " & to_string(d) & ": command word");
+                                N0_v  := 16#0800# + 8 * to_integer(unsigned(TbEv_v.get(TbEvLogPush, K2_v).Data(7 downto 0)));
+                                Rd1_v := TbMem_v.hostRead(N0_v);
+                                Rd2_v := TbMem_v.hostRead(d * 16 + 1);
+                                check_value(Rd1_v, Rd2_v, ERROR, "record of " & to_string(d) & ": command word");
                                 check_value(TbMem_v.hostRead(N0_v + 2)(3 downto 0), x"B", ERROR,
                                             "record of " & to_string(d) & ": code");
                                 check_value(TbMem_v.hostRead(N0_v + 7)(9), '1', ERROR,
@@ -2891,10 +2900,12 @@ begin
                     E_v      := TbEv_v.get(TbEvLogPush, r);
                     N0_v     := 16#0800# + 8 * to_integer(unsigned(E_v.Data(7 downto 0)));
                     W_v      := result(K2_v);
-                    check_value(TbMem_v.hostRead(N0_v), TbMem_v.hostRead(K2_v * 16 + 1), ERROR,
-                                "record of " & to_string(K2_v) & ": command word 1");
-                    check_value(TbMem_v.hostRead(N0_v + 1), TbMem_v.hostRead(K2_v * 16 + 9), ERROR,
-                                "record of " & to_string(K2_v) & ": status word");
+                    Rd1_v    := TbMem_v.hostRead(N0_v);
+                    Rd2_v    := TbMem_v.hostRead(K2_v * 16 + 1);
+                    check_value(Rd1_v, Rd2_v, ERROR, "record of " & to_string(K2_v) & ": command word 1");
+                    Rd1_v    := TbMem_v.hostRead(N0_v + 1);
+                    Rd2_v    := TbMem_v.hostRead(K2_v * 16 + 9);
+                    check_value(Rd1_v, Rd2_v, ERROR, "record of " & to_string(K2_v) & ": status word");
                     L_v.Data := TbMem_v.hostRead(N0_v + 2);
                     check_value(L_v.Data(4 downto 0), W_v(4 downto 0), ERROR,
                                 "record of " & to_string(K2_v) & ": code and bus");
@@ -2927,12 +2938,13 @@ begin
                     check_value(L_v.Data(8), W_v(13), ERROR, "record of " & to_string(K2_v) & ": late");
                     -- Time tag at the presentation of the command word (txLatency before its sync)
                     if K2_v /= 260 then
-                        K_v  := 2 when K2_v = 264 else 3 when K2_v = 265 else 0;
-                        L_v  := rxWord(0, TbMem_v.hostRead(K2_v * 16 + 1), K_v);
-                        N0_v := I_v + (L_v.TStart - TxLatency_c * Period_c - T2_v) / 1 us;
-                        K_v  := 16#0800# + 8 * to_integer(unsigned(E_v.Data(7 downto 0)));
-                        K_v  := 65536 * to_integer(unsigned(TbMem_v.hostRead(K_v + 6))) +
-                                to_integer(unsigned(TbMem_v.hostRead(K_v + 5)));
+                        K_v   := 2 when K2_v = 264 else 3 when K2_v = 265 else 0;
+                        L_v   := rxWord(0, TbMem_v.hostRead(K2_v * 16 + 1), K_v);
+                        N0_v  := I_v + (L_v.TStart - TxLatency_c * Period_c - T2_v) / 1 us;
+                        K_v   := 16#0800# + 8 * to_integer(unsigned(E_v.Data(7 downto 0)));
+                        Rd1_v := TbMem_v.hostRead(K_v + 6);
+                        Rd2_v := TbMem_v.hostRead(K_v + 5);
+                        K_v   := 65536 * to_integer(unsigned(Rd1_v)) + to_integer(unsigned(Rd2_v));
                         check_value(K_v >= N0_v - 1 and K_v <= N0_v + 1, ERROR,
                                     "record of " & to_string(K2_v) & ": time tag " & to_string(K_v) & ", expected " &
                                     to_string(N0_v));
