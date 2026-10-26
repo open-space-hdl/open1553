@@ -453,6 +453,54 @@ begin
             check_value(to_integer(unsigned(R_v(12 downto 7))), words, ERROR, msg & ": data words transferred");
         end procedure;
 
+        -- Memory accesses of the BC for dur after a walk was replaced, each checked in the cycle after it is taken:
+        -- from the read of the frame table entry of index f on, the BC accesses no word of descriptor d and no slot
+        -- of the list of index g (the walk that was replaced)
+        procedure watchReplaced (
+            f   : natural;
+            g   : natural;
+            d   : natural;
+            dur : time;
+            msg : string) is
+            variable Rd_v : natural;
+            variable Wr_v : natural;
+            variable Te_v : time;
+            variable T_v  : time;
+            variable A_v  : natural;
+        begin
+            Rd_v := TbMem_v.rdCount;
+            Wr_v := TbMem_v.wrCount;
+            Te_v := time'high;
+            T_v  := now;
+
+            while now - T_v < dur loop
+                wait until rising_edge(TbClk);
+
+                while Rd_v < TbMem_v.rdCount loop
+                    A_v := TbMem_v.rdAddr(Rd_v);
+                    if TbMem_v.rdTime(Rd_v) > Te_v then
+                        check_value(A_v / 16 /= d and (A_v < List_c + 64 * g or A_v >= List_c + 64 * g + 512), ERROR,
+                                    msg & ": no read of the replaced walk, 0x" & to_hstring(to_unsigned(A_v, 16)));
+                    elsif A_v = FrameTab_c + f and Te_v = time'high then
+                        Te_v := TbMem_v.rdTime(Rd_v);
+                    end if;
+                    Rd_v := Rd_v + 1;
+                end loop;
+
+                while Wr_v < TbMem_v.wrCount loop
+                    A_v := TbMem_v.wrAddr(Wr_v);
+                    if TbMem_v.wrTime(Wr_v) > Te_v then
+                        check_value(A_v / 16 /= d, ERROR,
+                                    msg & ": no write of the replaced walk, 0x" & to_hstring(to_unsigned(A_v, 16)));
+                    end if;
+                    Wr_v := Wr_v + 1;
+                end loop;
+
+            end loop;
+
+            check_value(Te_v /= time'high, ERROR, msg & ": frame table entry read");
+        end procedure;
+
         -- Frame guard (TC-BC-17): message of format k in frame f, its worst-case end 1 us or more before (side 0)
         -- or after (side 1) the latch window at 1900 us. Worst case from the presentation (architecture section
         -- 6.5): 20 us per word of the BC, the time-out and 18.5 us per status word, 20 us per data word of an RT and
@@ -3064,7 +3112,7 @@ begin
                     T_v       := now;
                     wait until rising_edge(TbClk);
                     TbCmdTick <= '0';
-                    wait for 500 us;
+                    watchReplaced(0, 2, 259, 500 us, "tick " & to_string(t) & " during the walk");
                     pulse(TbCmdStop);
                     wait for 100 us;
                     check_value(TbMem_v.hostRead(258 * 16 + 13), x"0000", ERROR,
