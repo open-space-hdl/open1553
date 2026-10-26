@@ -88,19 +88,20 @@ begin
         );
 
     p_seq : process is
-        variable L_v   : TbLog_t;
-        variable E_v   : TbEv_t;
-        variable N0_v  : integer;
-        variable K_v   : integer;
-        variable T_v   : time;
-        variable T2_v  : time;
-        variable W_v   : std_logic_vector(15 downto 0);
-        variable Rd1_v : std_logic_vector(15 downto 0);
-        variable Rd2_v : std_logic_vector(15 downto 0);
-        variable Ok_v  : boolean;
-        variable F_v   : TbRtFaultCfg_t;
-        variable K2_v  : natural;
-        variable I_v   : integer;
+        variable L_v    : TbLog_t;
+        variable E_v    : TbEv_t;
+        variable N0_v   : integer;
+        variable K_v    : integer;
+        variable T_v    : time;
+        variable T2_v   : time;
+        variable W_v    : std_logic_vector(15 downto 0);
+        variable Rd1_v  : std_logic_vector(15 downto 0);
+        variable Rd2_v  : std_logic_vector(15 downto 0);
+        variable Ok_v   : boolean;
+        variable F_v    : TbRtFaultCfg_t;
+        variable K2_v   : natural;
+        variable I_v    : integer;
+        variable Tmax_v : time;
 
         -- UVVM warns when the time stamp of a log message has more decimals than it prints: log on whole
         -- microseconds
@@ -1588,6 +1589,36 @@ begin
                 check_value(T_v, (N0_v + 4 + TxLatency_c) * Period_c, ERROR,
                             "no response decided at the bound without activity");
 
+                -- Time-out boundary in quarter cycles: RT 8 + k answers mode code 2 with the mid-sync crossing of its
+                -- status word (k - 8) / 4 cycles after the time-out of 18.0 us, k = 0 to 20, in one frame. More than
+                -- 1.5 cycles before the time-out: a response; more than 1.5 cycles after it: no response (specification
+                -- section 3); in between either, with a single change from response to no response
+                profileInit(1);
+                frameSet(0);
+
+                for k in 0 to 20 loop
+                    TbRt_v.setPresent(8 + k, true);
+                    TbRt_v.setRespTime(8 + k, 18 us + (k - 8) * Period_c / 4);
+                    descSet(256 + k, x"0000", tbCmd(8 + k, '1', 31, 2));
+                    slotSet(0, k, 256 + k, k = 20);
+                end loop;
+
+                runFrames(1);
+                I_v := 0;
+
+                for k in 0 to 20 loop
+                    K_v := to_integer(unsigned(result(256 + k)(3 downto 0)));
+                    check_value(K_v = 0 or K_v = 1, ERROR, "time-out boundary, offset " & to_string(k - 8) &
+                                                           " quarter cycles: response or no response");
+                    if k < 2 then
+                        check_value(K_v, 0, ERROR, "time-out boundary, offset " & to_string(k - 8) & ": response");
+                    elsif k > 14 then
+                        check_value(K_v, 1, ERROR, "time-out boundary, offset " & to_string(k - 8) & ": no response");
+                    end if;
+                    check_value(K_v >= I_v, ERROR, "time-out boundary, offset " & to_string(k - 8) & ": single change");
+                    I_v := K_v;
+                end loop;
+
             elsif run("test_response_errors") then
                 logAligned("TC-BC-12 response validation");
                 profileInit(1);
@@ -2001,6 +2032,84 @@ begin
                 runFrames(3);
                 check_value(msgsOf(tbCmd(5, '1', 31, 2), T_v, now), 1, ERROR, "one message for two requests");
 
+                -- A request whose message is not sent stays (transmitter of bus B not enabled in frame S+1, code 8):
+                -- the message goes in the next frame that has the slot, and the done count then equals the request
+                -- count
+                profileInit(1);
+                descSet(261, x"0081", tbCmd(5, '1', 31, 2));
+                frameSet(0);
+                slotSet(0, 0, 261, true, true, 1000);
+                TbEv_v.clear;
+                startBc;
+                waitFrames(2);
+                wait for 100 us;
+                TbMem_v.hostWrite(261 * 16 + 0, x"0181");
+                wait for frameStart(1) + 2500 us - now;
+                TbCfgBusEn <= "01";
+                waitFrames(1);
+                wait for frameStart(2) + 1500 us - now;
+                checkResult(261, 8, 0, "request in a frame without the transmitter");
+                check_value(result(261)(14), '1', ERROR, "request in a frame without the transmitter: not sent");
+                check_value(TbMem_v.hostRead(261 * 16 + 14), x"0000", ERROR,
+                            "request in a frame without the transmitter: done count unchanged");
+                TbCfgBusEn <= "11";
+                waitFrames(2);
+                wait for 1500 us;
+                pulse(TbCmdStop);
+                wait for 1 ms;
+                check_value(msgsOf(tbCmd(5, '1', 31, 2), frameStart(2), frameStart(3)), 0, ERROR,
+                            "not sent in the frame without the transmitter");
+                check_value(msgsOf(tbCmd(5, '1', 31, 2), frameStart(3), frameStart(4)), 1, ERROR,
+                            "sent in the next frame");
+                check_value(msgsOf(tbCmd(5, '1', 31, 2), frameStart(4), now), 0, ERROR, "not sent again");
+                check_value(TbMem_v.hostRead(261 * 16 + 14), x"0001", ERROR, "done count after the message");
+
+                -- The same descriptor in two consecutive slots: the second is fetched before the results of the first
+                -- are written and takes them over (BC-DX-02, BC-SL-04). RT to BC: the first execution without a
+                -- response (code 1, nothing published), the second publishes the buffer that was not published, with
+                -- the message count incremented once
+                profileInit(1);
+
+                for k in 0 to 3 loop
+                    TbRt_v.setWord(5, '1', 3, k, std_logic_vector(to_unsigned(16#3300# + k, 16)));
+                end loop;
+
+                descSet(262, x"0000", tbCmd(5, '1', 3, 4));
+                frameSet(0);
+                slotSet(0, 0, 262, false);
+                slotSet(0, 1, 262, true);
+                TbRt_v.setFault(5, (Kind => TbRtNoResp, Arg => 0, WordFault => TbFaultNone, FaultBit => 0,
+                                    FaultTime => 0 ns, Count => 1));
+                T_v := now;
+                runFrames(1);
+                TbRt_v.setFault(5, TbRtNoFault_c);
+                check_value(msgsOf(tbCmd(5, '1', 3, 4), T_v, now), 2, ERROR, "same descriptor twice: two executions");
+                checkResult(262, 0, 4, "same descriptor twice, the first without a response");
+                check_value(result(262)(6), '1', ERROR, "same descriptor twice: buffer 1 published");
+                check_value(TbMem_v.hostRead(262 * 16 + 11), x"0001", ERROR, "same descriptor twice: message count 1");
+
+                for k in 0 to 3 loop
+                    check_value(TbMem_v.hostRead(bufOf(262) + 4 + k), std_logic_vector(to_unsigned(16#3300# + k, 16)),
+                                ERROR, "same descriptor twice: data word " & to_string(k));
+                end loop;
+
+                -- On demand: one request, the second slot takes the done count the first wrote and is skipped
+                descSet(263, x"0080", tbCmd(5, '1', 31, 2));
+                slotSet(0, 0, 263, false);
+                slotSet(0, 1, 263, true);
+                TbEv_v.clear;
+                startBc;
+                waitFrames(2);
+                wait for 100 us;
+                TbMem_v.hostWrite(263 * 16 + 0, x"0180");
+                waitFrames(2);
+                wait for 1500 us;
+                pulse(TbCmdStop);
+                wait for 1 ms;
+                check_value(msgsOf(tbCmd(5, '1', 31, 2), frameStart(0), now), 1, ERROR,
+                            "on demand in two consecutive slots: one message");
+                check_value(TbMem_v.hostRead(263 * 16 + 14), x"0001", ERROR, "on demand in two consecutive slots: done count");
+
             elsif run("test_wrap_around") then
                 logAligned("TC-BC-24 data wrap-around");
                 profileInit(1);
@@ -2098,6 +2207,39 @@ begin
                 check_value(TbEv_v.count(TbEvFsClr), 2, ERROR, "two Fs_Clr");
                 check_value(TbEv_v.get(TbEvFsClr, 0).Data(1 downto 0), "01", ERROR, "Fs_Clr of bus A only");
                 check_value(TbEv_v.get(TbEvFsClr, 1).Data(1 downto 0), "10", ERROR, "Fs_Clr of bus B only");
+
+                -- Transmitter of bus A disabled during a BC to RT message of 32 data words (timed at 1000 us, the bus
+                -- disabled 300 us after its start): code 8, the words after it not on the bus
+                profileInit(1);
+                descSet(258, x"0000", tbCmd(5, '0', 1, 0));
+                bufSet(258, 0, 32, 16#6600#);
+                frameSet(0);
+                slotSet(0, 0, 258, true, true, 1000);
+                TbBus_v.clear;
+                TbEv_v.clear;
+                startBc;
+                waitFrames(1);
+                wait for frameStart(0) + 1300 us - now;
+                TbCfgBusEn <= "10";
+                wait for 500 us;
+                TbCfgBusEn <= "11";
+                wait for 500 us;
+                pulse(TbCmdStop);
+                wait for 1 ms;
+                check_value(result(258)(3 downto 0), x"8", ERROR, "transmitter disabled during the message: code 8");
+                check_value(result(258)(14), '0', ERROR, "transmitter disabled during the message: started");
+                K_v        := findTx(0, tbCmd(5, '0', 1, 0), 0);
+                N0_v       := 0;
+                if K_v >= 0 then
+
+                    for i in K_v + 1 to TbBus_v.rxCount(0) - 1 loop
+                        exit when TbBus_v.rxGet(0, i).Sync = '1';
+                        N0_v := N0_v + 1;
+                    end loop;
+
+                end if;
+                check_value(K_v >= 0 and N0_v < 32, ERROR,
+                            "transmitter disabled during the message: " & to_string(N0_v) & " data words on the bus");
 
             elsif run("test_profile") then
                 logAligned("TC-BC-18 profile check");
@@ -2238,6 +2380,73 @@ begin
                                 "broadcast transmit command: nothing expected, next command after the gap");
                 end if;
 
+                -- Rules of MIL Table I per mode code and the formats of the RT to RT transfer, refused by the ECSS and
+                -- the MIL profile: 256 a mode code with T/R = '0' other than 17, 20 and 21; 257, 258 mode codes 20 and 21
+                -- with T/R = '1'; 259 to 262 the broadcast mode codes 0, 16, 18 and 19; 263 to 267 RT to RT transfers
+                -- with command word 1 a transmit command, command word 2 a receive command, command word 2 to
+                -- subaddress 0 or 31, both to the same RT (MIL 4.3.3.6.3); 268 the RT to RT bit with a mode command;
+                -- 269 a correct RT to RT transfer, sent by MIL. The terminals of the RT to RT transfers (9, 10) are
+                -- absent, so that the open profile sends them without a collision.
+                profileInit(1);
+                descSet(256, x"0000", tbCmd(5, '0', 31, 2));
+                descSet(257, x"0000", tbCmd(5, '1', 31, 20));
+                descSet(258, x"0000", tbCmd(5, '1', 31, 21));
+                descSet(259, x"0000", tbCmd(31, '1', 31, 0));
+                descSet(260, x"0000", tbCmd(31, '1', 31, 16));
+                descSet(261, x"0000", tbCmd(31, '1', 31, 18));
+                descSet(262, x"0000", tbCmd(31, '1', 31, 19));
+                descSet(263, x"0004", tbCmd(9, '1', 2, 1), tbCmd(10, '1', 3, 1));
+                descSet(264, x"0004", tbCmd(9, '0', 2, 1), tbCmd(10, '0', 3, 1));
+                descSet(265, x"0004", tbCmd(9, '0', 2, 1), tbCmd(10, '1', 0, 1));
+                descSet(266, x"0004", tbCmd(9, '0', 2, 1), tbCmd(10, '1', 31, 1));
+                descSet(267, x"0004", tbCmd(9, '0', 2, 1), tbCmd(9, '1', 3, 1));
+                descSet(268, x"0004", tbCmd(5, '1', 31, 2), tbCmd(6, '1', 3, 1));
+                descSet(269, x"0004", tbCmd(9, '0', 2, 1), tbCmd(10, '1', 3, 1));
+                frameSet(0);
+
+                for d in 256 to 269 loop
+                    slotSet(0, d - 256, d, d = 269);
+                end loop;
+
+                for p in 0 to 2 loop
+                    next when p = 2 and not AllowOpenProfile_g;
+                    TbCfgProfile <= "00" when p = 0 else "01" when p = 1 else "10";
+
+                    for d in 256 to 269 loop
+                        TbMem_v.bcInit(d * 16 + 8, ResInit_c);
+                    end loop;
+
+                    TbBus_v.clear;
+                    runFrames(1);
+
+                    for d in 256 to 269 loop
+                        W_v := result(d);
+                        if p = 2 or (p = 1 and d = 269) then
+                            check_value(W_v(14), '0', ERROR, "profile " & to_string(p) & " sends " & to_string(d));
+                            check_value(W_v(3 downto 0) /= x"F", ERROR,
+                                        "profile " & to_string(p) & ": result of " & to_string(d));
+                        else
+                            check_value(W_v(3 downto 0), x"B", ERROR, "profile " & to_string(p) & " refuses " & to_string(d));
+                            check_value(W_v(14), '1', ERROR, "profile " & to_string(p) & ": not sent " & to_string(d));
+                        end if;
+                    end loop;
+
+                    K_v := 14 when p = 0 else 13 when p = 1 else 0;
+                    check_value(TbEv_v.count(TbEvNotSent), K_v, ERROR,
+                                "profile " & to_string(p) & ": a not sent event per refusal");
+                    if p < 2 then
+                        check_value(findTx(0, tbCmd(5, '1', 31, 2), 0), -1, ERROR,
+                                    "profile " & to_string(p) & ": RT to RT bit with a mode command not on the bus");
+                    else
+                        -- Open profile: the mode command alone, as by command word 1 (architecture section 6.2)
+                        check_value(rxWord(0, tbCmd(5, '1', 31, 2), 0, 1).Data /= tbCmd(6, '1', 3, 1), ERROR,
+                                    "open profile: RT to RT bit with a mode command, no command word 2");
+                        checkResult(268, 0, 0, "open profile: RT to RT bit with a mode command");
+                        check_value(TbMem_v.hostRead(268 * 16 + 9)(15 downto 11), "00101", ERROR,
+                                    "open profile: RT to RT bit with a mode command, status word of RT 5");
+                    end if;
+                end loop;
+
             elsif run("test_time_message") then
                 logAligned("TC-BC-19 time message rules");
                 profileInit(8);
@@ -2319,6 +2528,31 @@ begin
                 slotSet(7, 0, 258, true);
                 runFrames(8);
                 checkResult(258, 0, 3, "no window without time synchronization");
+                -- Data word 0 of the latched transmit buffer (control word bit 3 = 1: buffer B): 256 with buffer A not
+                -- valid (upper byte not zero) and buffer B valid is sent with the words of buffer B; 257 with buffer A
+                -- valid and buffer B not valid is refused
+                profileInit(8);
+                descSet(256, x"0008", tbCmd(31, '0', 29, 3));
+                descSet(257, x"0008", tbCmd(31, '0', 29, 3));
+                bufSet(256, 0, 3, 16#0100#);
+                bufSet(256, 1, 3, 16#0000#);
+                bufSet(257, 0, 3, 16#0000#);
+                bufSet(257, 1, 3, 16#0100#);
+                frameSet(0);
+                slotSet(0, 0, 256, false);
+                slotSet(0, 1, 257, true);
+                TbBus_v.clear;
+                runFrames(1);
+                checkResult(256, 0, 3, "data word 0 of buffer B valid");
+                check_value(result(256)(6), '1', ERROR, "data word 0 of buffer B valid: buffer B sent");
+
+                for k in 0 to 2 loop
+                    check_value(rxWord(0, tbCmd(31, '0', 29, 3), 0, k + 1).Data, std_logic_vector(to_unsigned(k, 16)),
+                                ERROR, "data word 0 of buffer B valid: word " & to_string(k));
+                end loop;
+
+                checkResult(257, 11, 0, "data word 0 of buffer B not valid");
+                check_value(findTx(0, tbCmd(31, '0', 29, 3), 1), -1, ERROR, "data word 0 of buffer B not valid: not sent");
 
             elsif run("test_role_protection") then
                 logAligned("TC-BC-02 role copies and the error injection");
@@ -2496,6 +2730,165 @@ begin
                 check_value(rxWord(0, CmdFs_c, 0, 1).Data(7 downto 0), x"00", ERROR, "restart with frame number 0");
                 checkResult(257, 0, 0, "after the restart");
 
+                -- A stop while the slots of a list are fetched and refused one after the other (reserved mode code 9,
+                -- code 11, no message on the bus): the BC stops at once, without executing the slot it was fetching.
+                -- The stop sweeps cycle by cycle over more than two slot periods (memory without wait cycles): the slots
+                -- with a result are the first ones of the list, each refused, the BC is inactive 2 us after the stop,
+                -- and a later stop finds at least as many slots decided
+                profileInit(1);
+                TbMem_v.setWait(TbWaitNone);
+                TbCfgLogErrors <= '0';
+                TbCfgFrames    <= std_logic_vector(to_unsigned(1, 9));
+                frameSet(0);
+
+                for i in 0 to 31 loop
+                    descSet(256 + i, x"0000", tbCmd(5, '1', 31, 9));
+                    slotSet(0, i, 256 + i, i = 31);
+                end loop;
+
+                I_v := 0;
+
+                for k in 0 to 63 loop
+
+                    for i in 0 to 31 loop
+                        TbMem_v.bcInit((256 + i) * 16 + 8, ResInit_c);
+                    end loop;
+
+                    TbBus_v.clear;
+                    TbEv_v.clear;
+                    startBc;
+
+                    while TbEv_v.count(TbEvFrameSync) = 0 loop
+                        wait until rising_edge(TbClk);
+                    end loop;
+
+                    -- 1 us after the end of the frame synchronization message (its command word starts txLatency
+                    -- cycles after the frame start output), then k cycles
+                    wait for frameStart(0) + TxLatency_c * Period_c + 41 us - now;
+                    wait until rising_edge(TbClk);
+
+                    for c in 1 to k loop
+                        wait until rising_edge(TbClk);
+                    end loop;
+
+                    pulse(TbCmdStop);
+                    wait for 2 us;
+                    check_value(TbStatActive, '0', ERROR, "stop " & to_string(k) & " cycles into the list: inactive");
+                    check_value(TbEv_v.count(TbEvStopped), 1, ERROR, "stop " & to_string(k) & ": stopped event");
+                    check_value(TbBus_v.rxCount(0), 2, ERROR, "stop " & to_string(k) & ": no message");
+                    K_v := 0;
+
+                    for i in 0 to 31 loop
+                        W_v := result(256 + i);
+                        if W_v = ResInit_c then
+                            exit;
+                        end if;
+                        check_value(W_v(3 downto 0), x"B", ERROR, "stop " & to_string(k) & ": slot " & to_string(i) &
+                                                                  " refused");
+                        K_v := i + 1;
+                    end loop;
+
+                    for i in K_v to 31 loop
+                        check_value(result(256 + i), ResInit_c, ERROR,
+                                    "stop " & to_string(k) & ": slot " & to_string(i) & " not executed");
+                    end loop;
+
+                    check_value(K_v >= 1 and K_v < 32 and K_v >= I_v, ERROR,
+                                "stop " & to_string(k) & ": " & to_string(K_v) & " slots decided");
+                    I_v := K_v;
+                end loop;
+
+                -- A frame start while the slots of the list before are decided one after the other: the frame starts
+                -- at most 3 cycles late, with the event "late" exactly when it is late, and the rest of that list is
+                -- not executed (user guide section 6.12). Time synchronization, N = 2: in the first frame (index 1) mode
+                -- code 2 to RT 5, then 31 slots with mode code 2 to RT 6. A tick 70 us into the frame, during the first
+                -- message, makes the 31 slots not sent (code 10, frame guard) one after the other once that message has
+                -- ended, and frame 0 is due 24 us after the tick, while they are decided. The response time of RT 5
+                -- sweeps cycle by cycle over more than two slot periods (memory without wait cycles), so that the frame
+                -- start meets every cycle of the decision of a slot. The slots with a result are the first ones of the
+                -- list, not more for a later response; the message of frame 0 (mode code 2 to RT 6) is sent
+                profileInit(2);
+                TbMem_v.setWait(TbWaitNone);
+                TbCfgTimeSync    <= '1';
+                TbCfgTickSrc     <= '1';
+                TbCfgFrames      <= std_logic_vector(to_unsigned(2, 9));
+                TbCfgFrameTime   <= std_logic_vector(to_unsigned(2000, 20));
+                TbCfgTsDelay     <= std_logic_vector(to_unsigned(24, 16));
+                TbCfgTickTimeout <= std_logic_vector(to_unsigned(20000, 24));
+                descSet(256, x"0000", tbCmd(5, '1', 31, 2));
+                descSet(288, x"0000", tbCmd(6, '1', 31, 2));
+                frameSet(0);
+                slotSet(0, 0, 288, true);
+                frameSet(1);
+                slotSet(1, 0, 256, false);
+
+                for i in 1 to 31 loop
+                    descSet(256 + i, x"0000", tbCmd(6, '1', 31, 2));
+                    slotSet(1, i, 256 + i, i = 31);
+                end loop;
+
+                I_v    := 31;
+                Tmax_v := 0 ns;
+
+                for k in 0 to 63 loop
+                    TbRt_v.setRespTime(5, 8 us + k * Period_c);
+
+                    for i in 0 to 32 loop
+                        TbMem_v.bcInit((256 + i) * 16 + 8, ResInit_c);
+                    end loop;
+
+                    TbBus_v.clear;
+                    TbEv_v.clear;
+                    startBc;
+
+                    while TbEv_v.count(TbEvFrameSync) = 0 loop
+                        wait until rising_edge(TbClk);
+                    end loop;
+
+                    wait for frameStart(0) + 70 us - now;
+                    wait until rising_edge(TbClk);
+                    TbCmdTick <= '1';
+                    T_v       := now;
+                    wait until rising_edge(TbClk);
+                    TbCmdTick <= '0';
+                    wait for 200 us;
+                    pulse(TbCmdStop);
+                    wait for 100 us;
+                    T2_v      := TbEv_v.get(TbEvFrameSync, 1).T - (T_v + 24 us + TickLatCmd_c * Period_c);
+                    Tmax_v    := maximum(Tmax_v, T2_v);
+                    check_value(T2_v >= 0 ns and T2_v <= 3 * Period_c, ERROR,
+                                "response " & to_string(k) & ": frame 0 at most 3 cycles late: " & to_string(T2_v));
+                    check_value(TbEv_v.count(TbEvLate) = 1, T2_v > 0 ns, ERROR,
+                                "response " & to_string(k) & ": late event exactly when late");
+                    check_value(TbEv_v.get(TbEvFrameSync, 1).Data(7 downto 0), x"00", ERROR,
+                                "response " & to_string(k) & ": frame 0");
+                    checkResult(256, 0, 0, "response " & to_string(k) & ": the message during the tick");
+                    checkResult(288, 0, 0, "response " & to_string(k) & ": the list of frame 0");
+                    K_v       := 0;
+
+                    for i in 1 to 31 loop
+                        W_v := result(256 + i);
+                        if W_v = ResInit_c then
+                            exit;
+                        end if;
+                        check_value(W_v(3 downto 0), x"A", ERROR, "response " & to_string(k) & ": slot " & to_string(i) &
+                                                                  " not sent");
+                        K_v := i;
+                    end loop;
+
+                    for i in K_v + 1 to 31 loop
+                        check_value(result(256 + i), ResInit_c, ERROR,
+                                    "response " & to_string(k) & ": slot " & to_string(i) & " not executed");
+                    end loop;
+
+                    check_value(K_v >= 1 and K_v < 31 and K_v <= I_v, ERROR,
+                                "response " & to_string(k) & ": " & to_string(K_v) & " slots decided");
+                    I_v := K_v;
+                end loop;
+
+                log(ID_SEQUENCER, "frame start during the decisions of a list: at most " & to_string(Tmax_v / Period_c) &
+                                  " cycles late");
+
             elsif run("test_tick_faults") then
                 logAligned("TC-BC-06 missing and early ticks");
                 profileInit(8);
@@ -2610,6 +3003,83 @@ begin
                                     "frame 7 lasts D with a shorter tick time-out: " & to_string(T_v));
                     end if;
                 end if;
+
+                -- After a stop the ticks have no effect (BC-RO-02): stopped in frame 1 of 8 of a synchronized cycle, a
+                -- tick raises no early tick event, and the tick time-out of the last tick raises no missing tick event;
+                -- the next start runs frames from number 1 and, without a tick, raises no missing tick event either
+                TbCfgTickTimeout <= std_logic_vector(to_unsigned(4000, 24));
+                TbEv_v.clear;
+                startBc;
+                pulse(TbCmdTick);
+                waitFrames(2);
+                pulse(TbCmdStop);
+                wait for 100 us;
+                check_value(TbStatActive, '0', ERROR, "ticks after a stop: stopped");
+                TbBus_v.clear;
+                TbEv_v.clear;
+                pulse(TbCmdTick);
+                wait for 5 ms;
+                check_value(TbEv_v.count(TbEvTickEarly), 0, ERROR, "tick after a stop: no early tick event");
+                check_value(TbEv_v.count(TbEvTickMissing), 0, ERROR, "tick time-out after a stop: no missing tick event");
+                check_value(TbEv_v.count(TbEvFrame), 0, ERROR, "tick after a stop: no frame");
+                check_value(TbBus_v.rxCount(0) + TbBus_v.rxCount(1), 0, ERROR, "tick after a stop: no word");
+                startBc;
+                wait for 5 ms;
+                check_value(TbEv_v.get(TbEvFrameSync, 0).Data(7 downto 0), x"01", ERROR,
+                            "start after ticks while inactive: frames from number 1");
+                check_value(TbEv_v.count(TbEvTickMissing), 0, ERROR,
+                            "start after ticks while inactive: no missing tick event without a tick");
+                pulse(TbCmdStop);
+                wait for 100 us;
+
+                -- A tick during the latch walk of a list of 256 slots (index 2, descriptor 259 with buffer B and request
+                -- count 5 selected): the reads of that walk still in flight are dropped, and the walk of frame 0
+                -- latches its own descriptor 258 (buffer A, request count 0), whose message sends buffer A
+                -- (BC-LA-01, BC-TK-02). Four tick times across the walk
+                profileInit(3);
+                TbCfgFrames      <= std_logic_vector(to_unsigned(3, 9));
+                TbCfgTickTimeout <= std_logic_vector(to_unsigned(20000, 24));
+                descSet(258, x"0000", tbCmd(5, '0', 1, 2));
+                descSet(259, x"0508", tbCmd(6, '1', 31, 2));
+                bufSet(258, 0, 2, 16#A000#);
+                bufSet(258, 1, 2, 16#B000#);
+                frameSet(0);
+                frameSet(2);
+                slotSet(0, 0, 258, true);
+
+                for i in 0 to 255 loop
+                    slotSet(2, i, 259, i = 255);
+                end loop;
+
+                for t in 0 to 3 loop
+                    TbMem_v.bcInit(258 * 16 + 8, ResInit_c);
+                    TbMem_v.bcInit(258 * 16 + 13, x"FFFF");
+                    TbBus_v.clear;
+                    TbEv_v.clear;
+                    startBc;
+                    waitFrames(1);
+                    wait for frameStart(0) + 1800 us + 2 us + t * 1300 ns - now;
+                    wait until rising_edge(TbClk);
+                    TbCmdTick <= '1';
+                    T_v       := now;
+                    wait until rising_edge(TbClk);
+                    TbCmdTick <= '0';
+                    wait for 500 us;
+                    pulse(TbCmdStop);
+                    wait for 100 us;
+                    check_value(TbMem_v.hostRead(258 * 16 + 13), x"0000", ERROR,
+                                "tick " & to_string(t) & " during the walk: latch word of frame 0");
+                    checkResult(258, 0, 2, "tick " & to_string(t) & " during the walk: message of frame 0");
+
+                    for k in 0 to 1 loop
+                        W_v := std_logic_vector(to_unsigned(16#A000# + k, 16));
+                        check_value(rxWord(0, tbCmd(5, '0', 1, 2), 0, k + 1).Data, W_v, ERROR,
+                                    "tick " & to_string(t) & " during the walk: buffer A word " & to_string(k));
+                    end loop;
+
+                    check_value(TbEv_v.get(TbEvFrameSync, 1).T - T_v, 100 us + TickLatCmd_c * Period_c, ERROR,
+                                "tick " & to_string(t) & " during the walk: frame 0 on time");
+                end loop;
 
             elsif run("test_latch") then
                 logAligned("TC-BC-16 latch of the transmit data at the end of the frame");
@@ -2853,6 +3323,73 @@ begin
                             "frame 2: the list of index 2");
                 check_value(findTx(0, tbCmd(6, '1', 31, 2), 0), -1, ERROR, "the list of the skipped frame 1 not sent");
 
+                -- The line of bus A active over the nominal start of frame 1 (from 2700 us to 3300 us after frame 0) and
+                -- idle long before its latch window: frame 1 starts late, after the line and the gap, with its list and
+                -- the event "late"; frame 2 on its nominal time (BC-FR-08)
+                profileInit(3);
+
+                for f in 0 to 2 loop
+                    descSet(256 + f, x"0000", tbCmd(5 + f, '1', 31, 2));
+                    frameSet(f);
+                    slotSet(f, 0, 256 + f, true);
+                end loop;
+
+                TbBus_v.clear;
+                TbEv_v.clear;
+                startBc;
+                waitFrames(1);
+                wait for frameStart(0) + 1000 us - now;
+                TbBus_v.txPush(0, (Sync => '1', Data => x"0000", Gap => 0 ns, StartAt => frameStart(0) + 2700 us,
+                                   Fault => TbFaultExtra, FaultBit => 580, FaultTime => 0 ns, FaultTime2 => 0 ns,
+                                   GlitchAt => -1 ns, GlitchLen => 0 ns, GlitchLevel => 0));
+                waitFrames(2);
+                wait for 500 us;
+                pulse(TbCmdStop);
+                wait for 1 ms;
+                check_value(TbEv_v.count(TbEvLate), 1, ERROR, "line active over a frame start: one late event");
+                T_v := rxWord(0, CmdFs_c, 1).TMidSync - rxWord(0, CmdFs_c, 0).TMidSync;
+                check_value(T_v > 3300 us and T_v < 3330 us, ERROR,
+                            "line active over a frame start: frame 1 after the line: " & to_string(T_v));
+                check_value(rxWord(0, CmdFs_c, 1, 1).Data(7 downto 0), x"01", ERROR,
+                            "line active over a frame start: frame 1 number");
+                check_value(findTx(0, tbCmd(6, '1', 31, 2), 0) > findTx(0, CmdFs_c, 1), ERROR,
+                            "line active over a frame start: the list of frame 1");
+                checkResult(257, 0, 0, "line active over a frame start: the message of frame 1");
+                check_value(rxWord(0, CmdFs_c, 2).TMidSync - rxWord(0, CmdFs_c, 0).TMidSync, 6000 us, ERROR,
+                            "line active over a frame start: frame 2 on its nominal time");
+
+                -- Frame guard of the last frame of a synchronized cycle, whose latest end is the tick time-out: the
+                -- remaining cycles to its latch window exceed 2^30 when Cfg_BcTickTimeout x ClkFreq_g does (from 65 MHz
+                -- on) and saturate. The time-out is chosen so that the cycles less 2^30 would pass below the worst case
+                -- of the slot (timed at 1000 us) about 500 us after the frame start: the slot is sent. Then the time-out
+                -- at its bound 2^24 - 1 us (all configurations)
+                for c in 0 to 1 loop
+                    next when c = 0 and Pre_c < 65;
+                    profileInit(2);
+                    TbCfgProfile     <= "00";
+                    TbCfgTimeSync    <= '1';
+                    TbCfgTickSrc     <= '1';
+                    TbCfgFrames      <= std_logic_vector(to_unsigned(2, 9));
+                    TbCfgFrameTime   <= std_logic_vector(to_unsigned(2000, 20));
+                    TbCfgLatchTime   <= std_logic_vector(to_unsigned(200, 10));
+                    TbCfgTsDelay     <= std_logic_vector(to_unsigned(100, 16));
+                    K_v              := 2 ** 30 / Pre_c + 500 + 100 + 2000 + 200 when c = 0 else 2 ** 24 - 1;
+                    TbCfgTickTimeout <= std_logic_vector(to_unsigned(K_v, 24));
+                    descSet(256, x"0000", tbCmd(5, '1', 31, 2));
+                    frameSet(1);
+                    slotSet(1, 0, 256, true, true, 1000);
+                    TbEv_v.clear;
+                    startBc;
+                    pulse(TbCmdTick);
+                    T_v              := now;
+                    wait for T_v + 100 us + 2000 us + 1500 us - now;
+                    pulse(TbCmdStop);
+                    wait for 1 ms;
+                    checkResult(256, 0, 0, "tick time-out " & to_string(K_v) & " us: slot of the last frame");
+                    check_value(msgsOf(tbCmd(5, '1', 31, 2), T_v + 2100 us, now), 1, ERROR,
+                                "tick time-out " & to_string(K_v) & " us: sent in the last frame");
+                end loop;
+
             elsif run("test_event_log") then
                 logAligned("TC-BC-20 event records and events");
                 profileInit(2);
@@ -3016,6 +3553,19 @@ begin
                 check_value(result(258), ResInit_c, ERROR, "slot 1: no further slot");
                 check_value(TbEv_v.count(TbEvNotSent), 1, ERROR, "slot 1: not sent event");
 
+                -- Word 1 of slot 1 (the start time, which only the fetch reads): the same
+                for d in 256 to 258 loop
+                    TbMem_v.bcInit(d * 16 + 8, ResInit_c);
+                end loop;
+
+                TbMem_v.setErr(List_c + 3, TbMemDouble);
+                runFrames(1);
+                TbMem_v.setErr(List_c + 3, TbMemOk);
+                checkResult(256, 0, 0, "slot 1 word 1: slot 0 executed");
+                check_value(result(257), ResInit_c, ERROR, "slot 1 word 1: its descriptor not written");
+                check_value(result(258), ResInit_c, ERROR, "slot 1 word 1: no further slot");
+                check_value(TbEv_v.count(TbEvNotSent), 1, ERROR, "slot 1 word 1: not sent event");
+
                 -- Each host word of a descriptor (control word, also at the latch; command words; buffer pointer): not
                 -- sent, code 9, event
                 for w in 0 to 3 loop
@@ -3122,6 +3672,32 @@ begin
                 checkResult(256, 0, 0, "latch word written by the BC");
                 check_value(TbEv_v.count(TbEvNotSent), 0, ERROR, "latch word written by the BC: no event");
 
+                -- Control word of 256 with a double error at the latch walk of the next frame, rewritten by the host
+                -- after the walk: latch word bit 5, so not sent in that frame (code 9) although the fetch reads the
+                -- control word without an error; the walk of the frame after it latches the word again: sent
+                TbMem_v.bcInit(256 * 16 + 8, ResInit_c);
+                W_v := TbMem_v.hostRead(256 * 16);
+                TbEv_v.clear;
+                startBc;
+                waitFrames(1);
+                wait for frameStart(0) + 2000 us - now;
+                TbMem_v.setErr(256 * 16, TbMemDouble);
+                wait for frameStart(0) + 2900 us - now;
+                check_value(TbMem_v.hostRead(256 * 16 + 13)(5), '1', ERROR, "control word at the latch: latch word bit 5");
+                TbMem_v.hostRepair(256 * 16, W_v);
+                waitFrames(1);
+                wait for 500 us;
+                checkResult(256, 9, 0, "control word at the latch, rewritten after the walk");
+                check_value(result(256)(14), '1', ERROR, "control word at the latch, rewritten: not sent");
+                check_value(TbEv_v.count(TbEvNotSent), 1, ERROR, "control word at the latch, rewritten: event");
+                waitFrames(1);
+                wait for 500 us;
+                pulse(TbCmdStop);
+                wait for 1 ms;
+                checkResult(256, 0, 0, "control word latched again");
+                check_value(TbMem_v.hostRead(256 * 16 + 13)(5), '0', ERROR, "control word latched again: latch word");
+                check_value(TbEv_v.count(TbEvNotSent), 1, ERROR, "control word latched again: no further event");
+
                 -- Single errors: the memory delivers the corrected data
                 TbMem_v.bcInit(256 * 16 + 8, ResInit_c);
                 TbMem_v.setErr(256 * 16 + 1, TbMemSingle);
@@ -3163,6 +3739,17 @@ begin
                 runFrames(1);
                 check_value(result(259), ResInit_c, ERROR, "status table entry repaired: slot skipped");
                 check_value(TbEv_v.count(TbEvNotSent), 0, ERROR, "status table entry repaired: no event");
+                -- A double error in descriptor word 2 of 259, the status table entry read after it without an error:
+                -- not sent, code 9 (not skipped by the condition)
+                TbMem_v.setErr(259 * 16 + 2, TbMemDouble);
+                T_v := now;
+                runFrames(1);
+                TbMem_v.setErr(259 * 16 + 2, TbMemOk);
+                checkResult(259, 9, 0, "descriptor word 2 of a slot with the condition");
+                check_value(result(259)(14), '1', ERROR, "descriptor word 2 of a slot with the condition: not sent");
+                check_value(TbEv_v.count(TbEvNotSent), 1, ERROR, "descriptor word 2 of a slot with the condition: event");
+                check_value(msgsOf(tbCmd(5, '1', 31, 16), T_v, now), 0, ERROR,
+                            "descriptor word 2 of a slot with the condition: no message");
 
                 -- Data word 0 of a time message (read at the fetch for the rules of the ECSS profile): not sent, code 9
                 descSet(260, x"0000", tbCmd(5, '0', 29, 3));
@@ -3179,6 +3766,16 @@ begin
                 -- Without the error the time message is sent
                 runFrames(1);
                 checkResult(260, 0, 3, "time message");
+                -- A double error in descriptor word 2 of the time message, data word 0 read after it without an error:
+                -- not sent, code 9
+                TbMem_v.setErr(260 * 16 + 2, TbMemDouble);
+                T_v := now;
+                runFrames(1);
+                TbMem_v.setErr(260 * 16 + 2, TbMemOk);
+                checkResult(260, 9, 0, "descriptor word 2 of a time message");
+                check_value(result(260)(14), '1', ERROR, "descriptor word 2 of a time message: not sent");
+                check_value(TbEv_v.count(TbEvNotSent), 1, ERROR, "descriptor word 2 of a time message: event");
+                check_value(msgsOf(tbCmd(5, '0', 29, 3), T_v, now), 0, ERROR, "descriptor word 2 of a time message: no message");
 
             elsif run("test_ownership") then
                 logAligned("TC-BC-23 publication and sequence lock of the host");

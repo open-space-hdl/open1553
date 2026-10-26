@@ -252,6 +252,10 @@ package body o1553_bc_pkg is
         Sa2_v  := to_integer(unsigned(cw2(9 downto 5)));
         -- Rules of the MIL and ECSS profiles
         if Mode_v then
+            -- The RT to RT bit with a mode command: no format of MIL 4.3.3.6.3, not sent as a mode command either
+            if rtrt = '1' then
+                return false;
+            end if;
             -- Reserved mode codes, a T/R bit or a broadcast that MIL Table I does not give the mode code
             if (Mc_v >= 9 and Mc_v <= 15) or Mc_v >= 22 then
                 return false;

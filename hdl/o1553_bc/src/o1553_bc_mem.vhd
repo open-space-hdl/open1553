@@ -542,8 +542,10 @@ begin
         end case;
 
         -- Latch walk (section 8.2): frame table entry, latch writes, control reads, slot reads ahead. Two control
-        -- reads and latch words together are in progress at most, so that the write queue never overflows
-        if r.WkAct = '1' then
+        -- reads and latch words together are in progress at most, so that the write queue never overflows. In the
+        -- cycle of a new walk nothing of the walk before is issued: its queues were reset above, and a read issued
+        -- now would escape the dropping of its tags
+        if r.WkAct = '1' and Wk_Start = '0' then
             if Free_v and r.WkEntry = '1' then
                 issue(r.WkEntAddr, '0', x"0000", TagWkEntry);
                 v.WkEntry := '0';

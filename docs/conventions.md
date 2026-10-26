@@ -135,6 +135,11 @@ and explains how to run the tests.
 - Negative tests inject the fault from the bench (word validation errors, gaps, late data words, illegal commands,
   double errors through the `ErrInj` ports, ...) and expect the status word, the event record, the registers or the
   absence of a response.
+- Code coverage review: every miss of the QuestaSim coverage run is checked against its expression or condition row
+  in the RTL before a test is written for it: which row a test has to reach, under which non-masking condition, and
+  whether the row can be reached at all. A test written for a miss is proven by the next coverage run and by a
+  mutation of the code behind the row. The misses that stay are justified in [coverage](coverage.md), as unreachable
+  or without an observable effect.
 
 ## Git
 
