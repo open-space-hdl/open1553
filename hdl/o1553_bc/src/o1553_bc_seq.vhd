@@ -308,17 +308,6 @@ begin
             finish(code);
         end procedure;
 
-        -- Word w of the transmission of the BC (architecture section 6.2)
-        impure function txWord (w : natural) return std_logic_vector is
-        begin
-            if w = 0 then
-                return r.Cw1;
-            elsif w = 1 and (r.Fmt.RtRt or r.Fmt.ModeWord) then
-                return r.Cw2;
-            end if;
-            return r.DataWord;
-        end function;
-
         -- Takes the fetched slot and decides whether it is skipped, not sent or executed (section 6.4)
         procedure beginSlot is
         begin
@@ -391,7 +380,7 @@ begin
                 v.EvNotSent := '1';
             elsif Ft_Ded = '1' or Ft_Latch(5) = '1' then
                 notSent(BcResMemory_c);
-            elsif Ft_Ctrl(CtrlDemand_c) = '1' and Ft_Latch(4 downto 1) = Ft_DoneCnt(3 downto 0) then
+            elsif Ft_Ctrl(CtrlDemand_c) = '1' and Ft_Latch(4 downto 1) = v.DoneCnt then
                 -- On demand without a request: skipped (BC-SL-04, BC-SL-05)
                 v.State := Idle_s;
             elsif Ft_Ctrl(CtrlSrCond_c) = '1' and Sr_v = '0' then
@@ -570,7 +559,8 @@ begin
                 if Accept_v then
                     if r.Word = 0 then
                         -- Frame start (BC-IF-09): the frame-relative time base starts here; a slot fetched for the
-                        -- frame before is dropped
+                        -- frame before is dropped, also one still in flight (a fetch that ends in this cycle is
+                        -- done already: v.FtBusy)
                         v.FrPh      := 1;
                         v.FrUs      := 0;
                         v.InFrame   := '1';
@@ -580,7 +570,7 @@ begin
                         v.ListOk    := List_Valid;
                         v.FrameNum  := Fs_Num;
                         v.FtReady   := '0';
-                        v.FtDrop    := r.FtBusy;
+                        v.FtDrop    := v.FtBusy;
                         if r.TxLast = '0' then
                             -- Data word of the frame synchronization message (BC-FR-04)
                             v.TxValid := '1';

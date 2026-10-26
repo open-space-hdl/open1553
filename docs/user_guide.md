@@ -547,7 +547,11 @@ after the tick. The reset value of `BC_LATCH_TIME` covers a list of 256 slots at
 **Late and skipped frames.** A frame starts late, with `BC_LATE`, when the latch walk of its list is not complete at
 its nominal start or when the line of the bus of its synchronization message is active; the frames after it keep
 their nominal times (BC-FR-08). When the line stays active until the latch window of that frame, the frame is skipped:
-no synchronization message and no messages, with `BC_LATE`.
+no synchronization message and no messages, with `BC_LATE`. A frame also starts late, by at most 3 clock cycles and
+with `BC_LATE`, when its nominal start (for frame 0: `BC_TS_DELAY` after the tick) comes while the BC decides a slot of
+the list before that is not sent: after the start of the latch window, and from a tick on, the remaining slots of a
+list are not sent (result code 10) one after the other. The slots of that list not decided by the frame start are not
+executed: nothing is written into their descriptors. Ticks while the BC is inactive have no effect.
 
 ### 6.13 Messages of the BC
 
@@ -594,10 +598,12 @@ role a transmitter cut by the fail-safe timer (`BUS_STATUS.FAIL_SAFE`) stays off
 | Mode command on subaddress 0 | refused | sent | sent |
 | Data message to subaddress 0 or 8 | refused | sent | sent |
 | RT to RT transfer | refused | sent | sent |
+| RT to RT transfer whose command word 1 is a transmit command, whose command word 2 is a receive command or a command to subaddress 0 or 31, or whose two command words have the same RT address (MIL 4.3.3.6.3) | refused | refused | sent |
+| RT to RT bit of the control word with a mode command in command word 1 | refused | refused | sent as the mode command |
 | Broadcast data message other than a receive message to subaddress 29 | refused | refused, also subaddress 29 | sent |
 | Transmit command with the broadcast address (command word 1, or command word 2 of an RT to RT transfer) | refused | refused | sent |
 | Time message with time synchronization in a frame with an index above N-2, or less than 10 ms after the start of frame 0 (before the first tick: after the start) | refused | sent | sent |
-| Time message with bits 15 to 8 of data word 0 not zero, or a word count other than 3 + ceil(f / 2) | refused | sent | sent |
+| Time message with bits 15 to 8 of data word 0 of the latched transmit buffer not zero, or a word count other than 3 + ceil(f / 2) | refused | sent | sent |
 
 The ECSS profile is the reset value and the profile of an ECSS-E-ST-50-13C mission. With `AllowOpenProfile_g` = false
 the value 10 selects the ECSS profile, so that no upset of the register makes the profile open. In the open profile a
@@ -643,7 +649,9 @@ written during that latch window acts one frame later.
 unpopulated content of ECSS 7.3.1b and 7.4.1b). The host prepares the data with steps 1 to 3 and increments the
 request count (control word bits 11 to 8, modulo 16) in the control word write of step 4. The BC latches the request
 count with the buffer and sends the message once, in the next frame that has the slot; the done count (word 14 bits 3
-to 0) then equals the latched request count. Two increments within one frame give one message.
+to 0) then equals the latched request count. Two increments within one frame give one message. A request whose
+message is not sent (a result with bit 14) stays: the done count is not written, and the message goes in the next
+frame that has the slot. A descriptor named by two slots of one frame is sent once for one request.
 
 **Receive data.** For RT to BC messages, transmit mode commands with a data word and the data words of an RT to RT
 transfer, the BC writes the received data words into the buffer that is not published. After a message without an
@@ -667,7 +675,7 @@ Data or Get Data identifier: NbNoResp is the number of their results with code 1
 
 | Code | Result | Code | Result |
 | --- | --- | --- | --- |
-| 0 | None | 8 | Transmitter not available (not enabled, underrun, abort) |
+| 0 | None | 8 | Transmitter not available (not enabled, disabled during the message, underrun, abort) |
 | 1 | No response | 9 | Memory double error |
 | 2 | Invalid word in the response | 10 | Not sent: frame guard |
 | 3 | Sync type (status word with data sync, data word with command sync) | 11 | Not sent: refused by the profile check |
@@ -702,6 +710,12 @@ TMR for all other logic:
 | Role state of the BC | Two copies, the role and its complement. Copies that are not complementary make the BC inactive in the same cycle: its transmission ends within the word in progress and the core returns to the RT role with the RT disabled, so an upset of either copy never makes the core a bus controller (BC-RO-04) | `BC_ROLE_ERR`; error injection through `ErrInj_RoleFlip` (section 4.6) |
 | State machines | Recovery state through the `when others` branch and the reset; the fail-safe timer of each bus cuts a transmission after 700 us whatever the state of the protocol (MIL 4.4.1.3) | `BUS_STATUS.FAIL_SAFE`, BIT word bits 2 and 3 |
 | All other logic: registers of the control and data paths, counters, pointers, pipeline registers and the register file | TMR of the synthesis tool (for example `syn_radhardlevel` = `tmr` with Synplify, or the equivalent setting of the tool chain). The core adds no protection of its own for this logic; without TMR, an upset in it is not covered | synthesis report |
+
+The buffer memory, the role state and the fail-safe timer are verified by test, through the `ErrInj` ports and the
+tests of the codec. The triplicated synchronisers in the core, the recovery of the state machines through their
+`when others` branches, the TMR of all other logic and the case beyond the protection scope described below are
+established by design analysis; they are not verified by test, since they need an internal upset that the port-level
+benches cannot inject.
 
 A double error is contained per region of the buffer memory (D14):
 
@@ -771,6 +785,15 @@ and a slot with the service request condition to that RT with code 9, until the 
 status table entry with the next valid status word of its RT; the host writes such a word while the BC is inactive,
 after a stop: the message count and the status table entry with 0, the done count with the request count of the
 control word (BC-FT-06). After the repair of a message count, the next message publishes with the count 1.
+
+**Beyond the protection scope.** An upset that the TMR of the synthesis tool does not mask is outside the protection
+of the core. One such case of the bus controller lasts until the host acts: the flag of the BC that marks a slot fetch
+in progress, stuck at '1', stops the execution of the message lists. The frames go on with their synchronization
+messages, and `BC_FRAME_COUNT` and `BC_STATUS.FRAME_NUM` advance, but no slot is executed: the result words and the
+frame counts (word 12) of the descriptors stay unchanged. The host detects it from a descriptor that is executed in
+every frame: its frame count stays behind `BC_FRAME_COUNT` by more than two frames while `BC_STATUS.ACTIVE` = 1. The
+host recovers with `BC_COMMAND.STOP` and then `BC_COMMAND.START`; a role error ends the state as well. This case is
+established by design analysis, not verified by test.
 
 The integrator:
 

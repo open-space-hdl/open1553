@@ -23,3 +23,12 @@ flight heritage. The [TRL page](https://openspacehdl.org/trl/) explains what the
 | b | Bus controller: communication frames, time distribution, message lists | Open |
 | c | Bus monitor | Open |
 | d | Data block transfer engines (ECSS-E-ST-50-13C clause 8.6) for RT and BC | Open |
+
+## Hardening candidates
+
+Improvements for a later version, beyond the protection scope of the current one ([user
+guide](user_guide.md), section 7):
+
+| Candidate | Purpose |
+| --- | --- |
+| Bounded wait of the bus controller for a slot fetch | Ends, without a stop and a start by the host, the state in which the fetch flag of the BC is stuck at '1' after an upset that the TMR of the synthesis tool does not mask: the frames go on without slots |

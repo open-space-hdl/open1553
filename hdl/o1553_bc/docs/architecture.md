@@ -243,7 +243,13 @@ host time base (D18) is used only for the time tags of the records.
   synchronization message is active: the scheduler then presents the frame start with the sequencer as soon as both
   allow, gives `Ev_BcLate` and keeps the nominal grid for the next frames. When the line is still active at the start
   of the latch window of that frame, the frame is skipped: no synchronization message, no slots, `Ev_BcLate`. The
-latch walk of the frame after it starts in that latch window as for any other frame.
+  latch walk of the frame after it starts in that latch window as for any other frame.
+- A frame also starts late when its start is due while the sequencer decides a slot of the list before that is not
+  sent (frame guard, from the start of the latch window or from a tick on). The sequencer ends that decision and
+  takes the frame start in `Idle_s`. At worst the request meets `Fetch_s` in the cycle in which the slot is fetched;
+  the slot then passes `Wait_s` and `End_s`, so the frame start comes at most 3 cycles late, with `Ev_BcLate` (the
+  scheduler counts the cycles from the due frame to `Fs_Go`). A slot still being fetched is dropped, and the slots
+  after it are not executed.
 
 ### 5.3 Tick
 
@@ -274,8 +280,9 @@ the tick is '1': `SyncStages_g` + 5 cycles from `Bc_TimeTick`, 4 cycles from `Cm
 ### 5.5 Frame guard limit
 
 The scheduler gives the sequencer the remaining clock cycles to the start of the latch window of the current frame
-(saturating at 2^24 - 1), and '0' from a tick on. The sequencer compares the worst-case duration of a message
-(section 6.5) with it before it presents the command word.
+(30 bits, saturating at 2^30 - 1: the last frame of a synchronized cycle ends up to `Cfg_BcTickTimeout` = 2^24 - 1 us
+after the tick, more than 2^30 cycles above 64 MHz), and '0' from a tick on. The sequencer compares the worst-case
+duration of a message (section 6.5) with it before it presents the command word.
 
 ## 6. Message sequencer (BC-2, `o1553_bc_seq`)
 
@@ -288,7 +295,7 @@ End_s](img/o1553_bc_seq_fsm.drawio.svg)
 | --- | --- | --- |
 | `Idle_s` | No message; the BC inactive, between frames or after the last slot | Frame start request: `Sync_s`; next slot of the frame: `Fetch_s` |
 | `Sync_s` | Frame or time synchronization message: wait for the idle line and the gap, present the command word (and the data word of mode code 17) | `Tx_Done`: `Idle_s` (next slot) |
-| `Fetch_s` | The memory jobs block reads the slot, the descriptor words 0 to 3, 13 and 14, the status table entry for the condition and, for a time message, data word 0; the profile check (section 7) and the condition decide | Skip: `Idle_s`; not sent: `End_s`; execute: `Wait_s` |
+| `Fetch_s` | The memory jobs block reads the slot, the descriptor words 0 to 3, 13 and 14, the status table entry for the condition and, for a time message, data word 0; the profile check (section 7) and the condition decide | Skip: `Idle_s`; not sent: `End_s`; execute: `Wait_s`; a frame start or a stop before the slot is decided: `Idle_s`, the slot dropped |
 | `Wait_s` | Wait for the latest of: the gap after the last word, the timed start, the idle line; the frame guard is checked in every cycle | Start: `Send_s`; frame guard or line busy: `End_s` (not sent) |
 | `Send_s` | Command word(s) and data words to the encoder; transmit data read one word ahead | `Tx_Done`: broadcast without response: `Check_s`; otherwise `Status_s` |
 | `Status_s` | Status word of the RT (of the transmitting RT for RT to RT) expected | Status word: by format `Data_s`, `Status2_s` or `Check_s`; error or time-out: `End_s` after the idle line |
@@ -317,7 +324,8 @@ state for `Idle_s` in the same cycle with `Tx_Abort`. The `when others` branch l
 
 The format follows from command word 1 (address, T/R bit, subaddress 0 or 31 = mode, word count or mode code) and the
 RT to RT bit of the control word. In the open profile a combination that MIL defines no format for is sent by these
-rules as well (a broadcast transmit command expects nothing, a mode code 16 to 31 with T/R = '0' sends word 2).
+rules as well (a broadcast transmit command expects nothing, a mode code 16 to 31 with T/R = '0' sends word 2, a mode
+command with the RT to RT bit is the mode command alone).
 
 ### 6.3 Timers
 
@@ -384,10 +392,12 @@ mapped as BC-PC-01: with `AllowOpenProfile_g` = false the value "10" is the ECSS
 | Mode command on subaddress 0 | refused | sent | sent |
 | Data message to subaddress 0 or 8 (subaddress 0 only as RT to RT receive side, since a subaddress 0 command is a mode command) | refused | sent | sent |
 | RT to RT transfer | refused | sent | sent |
+| RT to RT transfer with command word 1 a transmit command, command word 2 a receive command or a command to subaddress 0 or 31, or both command words to the same RT (MIL 4.3.3.6.3) | refused | refused | sent |
+| RT to RT bit with a mode command in command word 1 (no format of MIL 4.3.3.6.3) | refused | refused | sent as the mode command |
 | Broadcast data message (not a mode command) other than a receive message to subaddress 29 | refused | refused, also subaddress 29 | sent |
 | Transmit command with the broadcast address (command word 1, or command word 2 of an RT to RT transfer) | refused | refused | sent |
 | Time message (receive, subaddress 29) with time synchronization: frame index above N-2, or less than 10 ms after the start of frame 0 | refused | sent | sent |
-| Time message: data word 0 bits 15 to 8 not zero, or word count other than 3 + ceil(f / 2) | refused | sent | sent |
+| Time message: data word 0 of the latched transmit buffer with bits 15 to 8 not zero, or word count other than 3 + ceil(f / 2) | refused | sent | sent |
 
 ## 8. Memory jobs (BC-2, `o1553_bc_mem`)
 
@@ -467,4 +477,13 @@ next slot while it waits for the response, so the decision is complete long befo
   data word read with a double error is not presented, so the encoder ends the transmission after the word before it
   (underrun) and the result is code 9.
 - Every wait is bounded (specification, section 3); the timers compare with `>=` (BC-FT-03).
+- The flag `FtDrop` of the sequencer marks a fetch in flight that belongs to the list before a frame start: it is set
+  at the frame start only while a fetch is in flight and cleared when that fetch ends, so a dropped fetch is never the
+  one the sequencer waits for. An upset of the flag can drop that fetch; the sequencer then waits in `Fetch_s` until
+  the next frame start or a stop, which leave `Fetch_s` whatever the fetch: the frame loses its remaining slots, and
+  the next frame runs normally.
+- An upset of `FtBusy` that the TMR does not mask (the flag stuck at '1' without a fetch in flight) is not recovered
+  by the BC: `Idle_s` starts no fetch, so the frames go on with their synchronization messages but without slots,
+  until a stop or a role error clears the flag. The user guide (section 7) gives the detection and the recovery by
+  the host; a bounded wait for the fetch is a hardening candidate of the roadmap.
 - The BC has no memory of its own; the buffer memory and its ECC belong to `o1553_host`.
