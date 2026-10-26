@@ -2,12 +2,11 @@
 
 ## 1. Test results
 
-Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit f498f9e, the integration of the BC
-into the core: `python run.py -p 1 --xunit-xml results.xml`, 331 tests of the repository, 331 passed, 0 skipped; the
-tests of `o1553_bc_tb` below. TC-BC-21 ran again after its extension (section 2) on the testbench of 60643e7, in its
-three configurations: 3 of 3 passed, 0 skipped. TC-BC-09, TC-BC-18 and TC-BC-20, whose checks read each memory word
-into a variable since 811a2a8, ran again on that commit in all their configurations: 10 of 10 passed, 0 skipped. The
-checks of the testbench in section 7 ran on adfd986 and 51a46de, the faults of the last rows on f498f9e and 60643e7.
+Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 53e9da7, after the tests of the code
+coverage review: `python run.py -p 1 --xunit-xml results.xml`, 331 tests of the repository, 331 passed, 0 skipped; the
+tests of `o1553_bc_tb` below. TC-BC-06 ran again with the check of the memory port of section 7 on 4964636, in `c100`:
+1 of 1 passed, 0 skipped. The checks of the testbench in section 7 ran on adfd986 and 51a46de, the faults of the
+later rows on f498f9e, 60643e7, 53e9da7 and 4964636.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
@@ -49,6 +48,11 @@ Findings of the verification and their resolution:
 | The BC withdrawn from the role at a read that the memory had not taken yet kept that read in the count of the reads in flight: the queue of tags stayed offset by a read that never returns, and after the next start the latch walk never ended. Found at the core ports (`o1553_core` TC-CORE-17: no frame after a role error during the latch walk); TC-BC-02 did not reach the case, since its memory model took every request in its cycle | The withdrawn read leaves the count (architecture section 8.1); TC-BC-02 repeats the injection during the latch walk in four consecutive cycles with every request waiting one cycle, then runs a frame. The new case fails without the change (last fault of section 7) |
 | BC-FR-07 required every broadcast message on the bus of bit 31 of `Cfg_BcRtBus`, while BC-MF-08 and the RTL take the bus of a message from its control word. Found at the core ports (`o1553_core` TC-CORE-15: a broadcast with bus A selected in its control word on bus A while bit 31 selected bus B) | Both trace to MIL 4.6.3.1, which requires one active bus at a time: BC-FR-07 now states bit 31 for the synchronization messages and for a broadcast whose control word selects `Cfg_BcRtBus`. No change of the RTL or of the tests of this report |
 | The user guide states the result of a double error in every word that the BC reads before a message, and how the words that the BC reads before it writes them are repaired. TC-BC-21 injected only into descriptor words 0 to 3, the control word at the latch, a slot, the frame table, the transmit data and the message count | TC-BC-21 also injects into the result word, the done count, the latch word (after the latch walk of the frame), the status table entry of a slot with the service request condition and data word 0 of a time message (code 9 each); the message count keeps its double error across a new start and, written with 0 by the host while the BC is inactive, gives the next publication the count 1; the done count and the status table entry stay until they are written, the result word and the latch word are written again by the BC. BC-FT-01 names every word, BC-FT-06 the persistence and the repair. The faults D1 to D7 of section 7 fail the test case |
+| The QuestaSim code coverage of the release regression left conditions and branches of the BC not reached. Each was checked against its row in the RTL: those that the ports can reach got a test | Tests added to TC-BC-03, TC-BC-06, TC-BC-11, TC-BC-15, TC-BC-17, TC-BC-18, TC-BC-19, TC-BC-21 and TC-BC-22; the faults C1 to C22 of section 7 fail them. The rows that the ports cannot reach are justified with the code coverage of the release (section 6). Three of the new tests found the defects of the next rows |
+| An on-demand descriptor in two consecutive slots was sent twice for one request: the skip decision of the second slot used the done count of its fetch, not the one taken over from the execution of the first slot (TC-BC-15, BC-SL-04) | The skip decision uses the done count taken over from the execution before. Fault C23 of section 7 puts the defect back |
+| A tick in a cycle in which the latch walk had a latch word queued decremented the counters of the new walk, and a read issued in that cycle escaped the drop of the reads of the walk before (TC-BC-06, BC-LA-01, BC-TK-02) | In the cycle in which a walk starts, nothing of the walk before is issued. Fault C24 of section 7 puts the defect back |
+| A frame start in the cycle in which the fetch of a slot of the list before ended left the drop flag of the fetch set: the first fetch of the new frame was dropped and its list lost, without an event (TC-BC-03, BC-FR-08, BC-SL-01) | A fetch that ends in the cycle of the frame start counts as done and is not dropped. Fault C25 of section 7 puts the defect back |
+| The MIL profile sent a mode command with the RT to RT bit as the mode command, a format that MIL 4.3.3.6.3 does not define | Refused by the MIL profile as by the ECSS profile (code 11, BC-PC-03); the open profile sends it as the mode command (TC-BC-18) |
 
 ## 3. Timing checks
 
@@ -63,6 +67,8 @@ The timing requirements are checked at the ports in clock cycles, in every confi
 | Gap: mid-sync of the next command after the reference crossing of the last word | exactly `Cfg_BcGap` after a word of the BC; 0 to 2 cycles longer after a received word (BC-TM-01, specification section 3) | TC-BC-11, TC-BC-14 |
 | Time-out: status word 3 cycles before and 3 cycles after `Cfg_BcTimeout`, at 14, 18, 22 and 30 us and 10 us taken as 14 us | accepted before, no response after (BC-TM-02; the decision is accurate to about 1.5 cycles, specification section 3) | TC-BC-11 |
 | No line activity after a command | next command (`Cfg_BcTimeout` + `SyncStages_g` + `F` + 2) + 4 + `txLatency` cycles after the reference crossing, exactly (architecture section 6.3) | TC-BC-11 |
+| Time-out boundary: 21 status words from 2 cycles before to 3 cycles after the time-out, in steps of a quarter cycle | a response more than 1.5 cycles before it, no response more than 1.5 cycles after it, one change between (BC-TM-02, specification section 3) | TC-BC-11 |
+| Frame start due while the BC decides a slot of the list before that is not sent, the response time before it swept over 64 cycles | at most 3 cycles after its nominal start, the event "late" exactly when it is late; 3 cycles measured (BC-FR-08) | TC-BC-03 |
 | One data word too few and the status word alone | result written 21.0 us + `rxLatency` after the reference crossing of the last word, within 40 cycles (BC-TM-05) | TC-BC-12 |
 | One data word too many | result written 2.0 us after the reference crossing of the last expected word, within 40 cycles (BC-TM-05) | TC-BC-12 |
 | Latch walk of 256 slots | complete before the frame start with `Cfg_BcLatchTime` = 200 us at every clock; with 20 us late below 38.4 MHz (BC-LA-01, BC-LA-03) | TC-BC-16 |
@@ -78,14 +84,14 @@ Every bin of the coverpoints of the verification plan (section 5) is reached, an
 
 | Coverpoint | Reached by |
 | --- | --- |
-| `FORMAT` | BC to RT (TC-BC-07), RT to BC (TC-BC-08), RT to RT (TC-BC-09), mode without data word, transmit and receive mode codes (TC-BC-10), each addressed and in broadcast where the profile defines it: the broadcast time message (TC-BC-07, TC-BC-19), the broadcast mode codes (TC-BC-10), broadcast BC to RT and RT to RT in the open profile (TC-BC-09, TC-BC-18) |
+| `FORMAT` | BC to RT (TC-BC-07), RT to BC (TC-BC-08), RT to RT (TC-BC-09), mode without data word, transmit and receive mode codes (TC-BC-10), each addressed and in broadcast where the profile defines it: the broadcast time message (TC-BC-07, TC-BC-19), the broadcast mode codes (TC-BC-10), broadcast BC to RT and RT to RT in the open profile (TC-BC-09, TC-BC-18); the RT to RT transfers that MIL 4.3.3.6.3 does not define and a mode command with the RT to RT bit: refused by the ECSS and the MIL profile, sent by the open profile (TC-BC-18) |
 | `WORD_COUNT` | 1 (TC-BC-07 to TC-BC-09); 2 to 16: 2, 3, 4 and 5 (TC-BC-07, TC-BC-08, TC-BC-12, TC-BC-19); 17 to 31: 17 and 31 (TC-BC-24, TC-BC-07, TC-BC-08); 32 (TC-BC-07 to TC-BC-09); TC-BC-07 and TC-BC-08 in all configurations |
-| `MODE_CODE` | Mode codes 0 to 21 per profile (TC-BC-10, TC-BC-18), reserved mode codes and the wrong T/R bit refused and, in the open profile, sent (TC-BC-18) |
-| `RESULT_CODE` | Code 0 (every test case), 1 (TC-BC-09, TC-BC-11), 2 to 7 (TC-BC-12), 8 (TC-BC-22), 9 and 14 (TC-BC-21), 10 and 12 (TC-BC-17), 11 (TC-BC-09, TC-BC-18, TC-BC-19) |
-| `SLOT_KIND` | Untimed, timed, timed late, skipped by the condition, skipped on demand (TC-BC-14), on demand sent (TC-BC-15) |
+| `MODE_CODE` | Mode codes 0 to 21 per profile (TC-BC-10, TC-BC-18), reserved mode codes and the wrong T/R bit refused and, in the open profile, sent (TC-BC-18); the rules of MIL Table I per mode code: T/R = '0' other than mode codes 17, 20 and 21, mode codes 20 and 21 with T/R = '1', the broadcast mode codes 0, 16, 18 and 19 (TC-BC-18) |
+| `RESULT_CODE` | Code 0 (every test case), 1 (TC-BC-09, TC-BC-11), 2 to 7 (TC-BC-12), 8 (TC-BC-15, TC-BC-22), 9 and 14 (TC-BC-21), 10 (TC-BC-03, TC-BC-17), 12 (TC-BC-17), 11 (TC-BC-09, TC-BC-18, TC-BC-19) |
+| `SLOT_KIND` | Untimed, timed, timed late, skipped by the condition, skipped on demand (TC-BC-14), on demand sent, in two consecutive slots and with a request whose message is not sent (TC-BC-15) |
 | `FRAME_MODE` | Without time synchronization with N = 1, 8 and 256 (TC-BC-04), with time synchronization with N = 2 and 8 (TC-BC-05) |
-| `TICK` | From the port and from the command, on time (TC-BC-05), early and missing (TC-BC-06), from the source not selected and without time synchronization: ignored (TC-BC-05) |
-| `RESPONSE_TIME` | 8.0 us, the response time of the RT model, in every test case; 3 cycles before and after the time-out and no response (TC-BC-11) |
+| `TICK` | From the port and from the command, on time (TC-BC-05), early and missing (TC-BC-06), from the source not selected and without time synchronization: ignored (TC-BC-05); while the BC is inactive: no effect, and during the latch walk of 256 slots (TC-BC-06) |
+| `RESPONSE_TIME` | 8.0 us, the response time of the RT model, in every test case; 3 cycles before and after the time-out and no response (TC-BC-11); 21 response times in quarter cycles around the time-out (TC-BC-11); 64 response times in steps of one cycle (TC-BC-03) |
 | `BUS` | Every format on bus A and on bus B (TC-BC-07 to TC-BC-10); selection of bus A, bus B and the bus of `Cfg_BcRtBus` (TC-BC-07, TC-BC-08), of the frame synchronization message by bit 31 (TC-BC-01) |
 
 ## 5. Generic ranges
@@ -109,7 +115,10 @@ Each of the following faults, inserted one at a time into the RTL of the BC (the
 the test case listed in `c100`; the RTL of the repository passes all of them. 26 of the faults ran on commit adfd986;
 the 7 marked * and the one of the last note ran on 51a46de, after the changes of section 2; the withdrawn read on
 f498f9e; the faults D1 to D7 of the double errors and their repair on 60643e7 (each failed at the check of the word it
-concerns).
+concerns). The faults C1 to C25 of the code coverage review ran on 53e9da7 (section 2): C1 to C22 each disable a
+condition of the RTL whose row the review found not reached, C23 to C25 put back the three defects that the new tests
+found. C21 and C24 ran again on 4964636, with the check of the memory port of TC-BC-06, together with the last two
+rows: C21 and C24 with the counters of the latch walk held at 0 (notes).
 
 | Block | Fault | Failing test case |
 | --- | --- | --- |
@@ -154,6 +163,33 @@ concerns).
 | Memory jobs | D5: double error of data word 0 of a time message ignored | TC-BC-21 |
 | Sequencer | D6: message count written after a double error in its read (the error does not persist) | TC-BC-21 |
 | Sequencer | D7: double error of the message count kept from one fetch to the next (the repair has no effect) | TC-BC-21 |
+| Package | C1: mode code with T/R = '0' other than 17, 20 and 21 not refused | TC-BC-18 |
+| Package | C2: mode codes 20 and 21 with T/R = '1' not refused | TC-BC-18 |
+| Package | C3: broadcast mode codes 0, 16, 18 and 19 not refused | TC-BC-18 |
+| Package | C4: RT to RT transfers that MIL 4.3.3.6.3 does not define not refused | TC-BC-18 |
+| Package | C5: mode command with the RT to RT bit not refused | TC-BC-18 |
+| Memory jobs | C6: double error in slot word 1 ignored | TC-BC-21 |
+| Memory jobs | C7: the read of the status table entry clears a double error found before it in the fetch | TC-BC-21 |
+| Memory jobs | C8: the read of data word 0 of a time message clears a double error found before it in the fetch | TC-BC-21 |
+| Sequencer | C9: latch word bit 5 (double error at the latch walk) ignored | TC-BC-21 |
+| Sequencer | C10: message count taken over from the execution before with the same descriptor also when that execution did not write it | TC-BC-15 |
+| Sequencer | C11: done count not taken over from the execution before with the same descriptor | TC-BC-15 |
+| Sequencer | C12: done count written for an on-demand message that was not sent | TC-BC-15 |
+| Memory jobs | C13: data word 0 of a time message always read from buffer A | TC-BC-19 |
+| Scheduler | C14: a frame start held back by the sequencer not late | TC-BC-17 |
+| Sequencer | C15: no check of the mid-sync crossing of a status word against the time-out | TC-BC-11 |
+| Sequencer | C16: transmitter disabled during a message not detected | TC-BC-22 |
+| Scheduler | C17: tick taken while the BC is inactive | TC-BC-06 |
+| Scheduler | C18: missing tick detected while the BC is inactive | TC-BC-06 |
+| Sequencer | C19: stop not taken while a slot is fetched | TC-BC-03 |
+| Sequencer | C20: frame start not taken while a slot is fetched | TC-BC-03 |
+| Memory jobs | C21: slot and control word reads of a replaced latch walk not dropped | TC-BC-06: the new walk reads the control word of a descriptor of the replaced walk |
+| Scheduler | C22: frame guard wraps instead of saturating at 2^30 - 1 | TC-BC-17 |
+| Sequencer | C23: on-demand skip decided with the done count of the fetch (defect of section 2) | TC-BC-15 |
+| Memory jobs | C24: the latch walk issues an access in the cycle of a new walk (defect of section 2) | TC-BC-06: the range check of the count of latch words to write (see the notes) |
+| Sequencer | C25: drop flag of a fetch taken from the fetch state of the cycle before (defect of section 2) | TC-BC-03 |
+| Memory jobs | C21 with the counters of the latch walk held at 0 instead of going below it | TC-BC-06: as C21 |
+| Memory jobs | C24 with the counters of the latch walk held at 0 instead of going below it | TC-BC-06: the new walk writes the latch word of a descriptor of the replaced walk |
 
 Notes on the faults:
 
@@ -171,6 +207,13 @@ Notes on the faults:
   is not in the table: the data word is already presented to the encoder at the acceptance of the command word, and
   `Wait_s` presents no command before the gap after that data word, so the bus carries the same words. `Sync_s`
   ends before its command word only when the scheduler withdraws the request (frame skipped).
+- Latch walk replaced by a tick (C21, C24): both faults let an access of the replaced walk into the new one, and
+  the counters of the new walk then go below 0. VHDL stops the simulation at that point with a range check. C24 at
+  the first tick time queues a latch write in the cycle of the new walk, and the range check comes before any
+  access reaches the memory port. TC-BC-06 therefore checks every access of the BC in the cycle after the memory
+  takes it: from the read of the frame table entry of frame 0 on, no read of a word of the descriptor or of a slot of
+  the list of the replaced walk, and no write of a word of that descriptor. The two variants with the counters held
+  at 0 cannot stop at a range check, and fail at this check of the memory port.
 
 The recovery branches of the state machines (`when others`) cannot be reached through the ports and are not in the
 table.
