@@ -4,7 +4,23 @@ The notable changes of Open1553. The versions follow semantic versioning: 0.y.z 
 version for an incompatible change of ports, generics or the register map, a minor version for a feature and a patch
 version for a fix.
 
-## [Unreleased]
+## [0.2.0] - 2026-10-28
+
+The bus controller: `o1553_bc` with communication frames with and without time synchronization (ECSS-E-ST-50-13C
+8.3), the time synchronization and time messages, message lists with timed, conditional and on-demand slots, every
+message format of MIL-STD-1553B including broadcast and RT to RT transfers, the response checks, the end-of-frame latch
+of the transmit data and the profile check (ECSS, MIL, open behind `AllowOpenProfile_g`). The core runs as remote
+terminal or, with `IncludeBc_g`, as bus controller, one role at a time, the role held with its complement
+(`ErrInj_RoleFlip`). TRL 3 for the remote terminal and the bus controller: verified by simulation (GHDL and QuestaSim,
+code coverage). The bus monitor follows in phase c.
+
+### Added
+
+- `o1553_bc` and its ports `Bc_TimeTick`, `Bc_FrameSync`, `Bc_FrameNum`, `ErrInj_RoleFlip`; generics `IncludeBc_g`,
+  `AllowOpenProfile_g`.
+- Register map 0.2 (`ID` 0x15530002): the BC registers 0x0064 to 0x0098, the BC interrupt flags, `CORE_STATUS`
+  bits `BC_INCLUDED` and `OPEN_PROFILE`; a second memory port of the buffer memory for the BC.
+- User guide: the bus controller (sections 6.10 to 6.14, 8.5), its protection scope and conformance.
 
 ### Changed
 
@@ -12,19 +28,6 @@ version for a fix.
   failure, whatever the stop limits of the test.
 - Open Logic 4.7.0-ft.11. Its changes (`olo_base_crc`, the constraint script of `olo_base_ram_sdp`) concern no
   entity of the core.
-- Bus controller, MIL profile: a mode command with the RT to RT bit is refused (result code 11), as in the ECSS
-  profile; the open profile sends it as the mode command.
-
-### Fixed
-
-- Bus controller: an on-demand descriptor named by two consecutive slots of a frame was sent twice for one request;
-  the second slot now decides with the done count that the first wrote (BC-SL-04).
-- Bus controller: a tick in a cycle in which the latch walk in progress had a latch word to write corrupted the
-  counters of the new walk, and a read issued in that cycle escaped the dropping of the old walk's reads; the new
-  walk now starts one cycle later, as from an idle walk (BC-LA-01, BC-TK-02).
-- Bus controller: a frame whose start came while the BC was fetching a slot of the list before, with that fetch
-  ending in the cycle of the frame start, lost its whole list without an indication: the first fetch of the frame was
-  dropped and the sequencer waited for it until the next frame start (BC-FR-08, BC-SL-01).
 
 ## [0.1.0] - 2026-10-23
 

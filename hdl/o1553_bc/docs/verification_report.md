@@ -8,6 +8,10 @@ tests of `o1553_bc_tb` below. TC-BC-06 ran again with the check of the memory po
 1 of 1 passed, 0 skipped. The checks of the testbench in section 7 ran on adfd986 and 51a46de, the faults of the
 later rows on f498f9e, 60643e7, 53e9da7 and 4964636.
 
+The regression of release 0.2.0 (916b2f4) passes in GHDL, 331 of 331 tests, 0 skipped, and in QuestaSim with
+code coverage and in the optimised run without it, 331 of 331 tests each, 0 skipped; section 6 gives the code
+coverage.
+
 | Testbench | Tests | Passed |
 | --- | --- | --- |
 | `o1553_bc_tb` | 83 (24 test cases in `c100`; 11 of them also in `c16`, `c16_s4`, `c400`, `c100_l1` and `c100_l8`; TC-BC-21 also in `c100_l1` and `c100_l8`; TC-BC-09 and TC-BC-18 also in `c100_open`) | 83 |
@@ -48,7 +52,7 @@ Findings of the verification and their resolution:
 | The BC withdrawn from the role at a read that the memory had not taken yet kept that read in the count of the reads in flight: the queue of tags stayed offset by a read that never returns, and after the next start the latch walk never ended. Found at the core ports (`o1553_core` TC-CORE-17: no frame after a role error during the latch walk); TC-BC-02 did not reach the case, since its memory model took every request in its cycle | The withdrawn read leaves the count (architecture section 8.1); TC-BC-02 repeats the injection during the latch walk in four consecutive cycles with every request waiting one cycle, then runs a frame. The new case fails without the change (last fault of section 7) |
 | BC-FR-07 required every broadcast message on the bus of bit 31 of `Cfg_BcRtBus`, while BC-MF-08 and the RTL take the bus of a message from its control word. Found at the core ports (`o1553_core` TC-CORE-15: a broadcast with bus A selected in its control word on bus A while bit 31 selected bus B) | Both trace to MIL 4.6.3.1, which requires one active bus at a time: BC-FR-07 now states bit 31 for the synchronization messages and for a broadcast whose control word selects `Cfg_BcRtBus`. No change of the RTL or of the tests of this report |
 | The user guide states the result of a double error in every word that the BC reads before a message, and how the words that the BC reads before it writes them are repaired. TC-BC-21 injected only into descriptor words 0 to 3, the control word at the latch, a slot, the frame table, the transmit data and the message count | TC-BC-21 also injects into the result word, the done count, the latch word (after the latch walk of the frame), the status table entry of a slot with the service request condition and data word 0 of a time message (code 9 each); the message count keeps its double error across a new start and, written with 0 by the host while the BC is inactive, gives the next publication the count 1; the done count and the status table entry stay until they are written, the result word and the latch word are written again by the BC. BC-FT-01 names every word, BC-FT-06 the persistence and the repair. The faults D1 to D7 of section 7 fail the test case |
-| The QuestaSim code coverage of the release regression left conditions and branches of the BC not reached. Each was checked against its row in the RTL: those that the ports can reach got a test | Tests added to TC-BC-03, TC-BC-06, TC-BC-11, TC-BC-15, TC-BC-17, TC-BC-18, TC-BC-19, TC-BC-21 and TC-BC-22; the faults C1 to C22 of section 7 fail them. The rows that the ports cannot reach are justified with the code coverage of the release (section 6). Three of the new tests found the defects of the next rows |
+| The QuestaSim code coverage of the release regression left conditions and branches of the BC not reached. Each was checked against its row in the RTL: those that the ports can reach got a test | Tests added to TC-BC-03, TC-BC-06, TC-BC-11, TC-BC-15, TC-BC-17, TC-BC-18, TC-BC-19, TC-BC-21 and TC-BC-22; the faults C1 to C22 of section 7 fail them. The rows that stay, unreachable or without an effect at the ports, are justified with the code coverage of the release (section 6). Three of the new tests found the defects of the next rows |
 | An on-demand descriptor in two consecutive slots was sent twice for one request: the skip decision of the second slot used the done count of its fetch, not the one taken over from the execution of the first slot (TC-BC-15, BC-SL-04) | The skip decision uses the done count taken over from the execution before. Fault C23 of section 7 puts the defect back |
 | A tick in a cycle in which the latch walk had a latch word queued decremented the counters of the new walk, and a read issued in that cycle escaped the drop of the reads of the walk before (TC-BC-06, BC-LA-01, BC-TK-02) | In the cycle in which a walk starts, nothing of the walk before is issued. Fault C24 of section 7 puts the defect back |
 | A frame start in the cycle in which the fetch of a slot of the list before ended left the drop flag of the fetch set: the first fetch of the new frame was dropped and its list lost, without an event (TC-BC-03, BC-FR-08, BC-SL-01) | A fetch that ends in the cycle of the frame start counts as done and is not dropped. Fault C25 of section 7 puts the defect back |
@@ -105,8 +109,8 @@ Every bin of the coverpoints of the verification plan (section 5) is reached, an
 
 ## 6. Code coverage
 
-Statement, branch and state machine coverage is collected with QuestaSim in the regression of a release and reported
-in [docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss. The recovery branches
+Statement, branch and state machine coverage of release 0.2.0 is collected with QuestaSim and reported in
+[docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss. The recovery branches
 of the state machines are marked as excluded (`coverage off`), since they cannot be reached through the ports.
 
 ## 7. Checks of the testbench

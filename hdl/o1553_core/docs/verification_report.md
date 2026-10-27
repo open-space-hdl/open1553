@@ -7,8 +7,9 @@ Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit f498
 `o1553_core_tb` and `o1553_core_role_tb` below. TC-CORE-15 ran again in its five configurations on 1cea24d,
 with BC to RT, RT to BC and RT to RT messages also on the other bus (functional coverage, section 4).
 
-The QuestaSim regression and the code coverage of section 6 are those of release 0.1.0 (0358bc8, the core without
-the BC, 201 of 201 tests with and without code coverage); they are repeated with the next release.
+The regression of release 0.2.0 (916b2f4) passes in GHDL, 331 of 331 tests, 0 skipped, and in QuestaSim with
+code coverage and in the optimised run without it, 331 of 331 tests each, 0 skipped; section 6 gives the code
+coverage.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
@@ -88,7 +89,7 @@ waits at most one cycle whatever the pattern.
 
 ## 6. Code coverage
 
-Statement, branch and state machine coverage of release 0.1.0 is collected with QuestaSim and reported in
+Statement, branch and state machine coverage of release 0.2.0 is collected with QuestaSim and reported in
 [docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss.
 
 ## 7. Checks of the testbench

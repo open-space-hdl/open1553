@@ -1,6 +1,6 @@
 # Open1553 Architecture
 
-Version 0.1. This file is the reference for the architecture and is versioned with the code.
+Version 0.2. This file is the reference for the architecture and is versioned with the code.
 
 ## 1 Purpose, scope and references
 
@@ -313,7 +313,7 @@ synchronous and high-active (Open Logic convention).
 
 The core has 24 building blocks in six groups. Each block lists its responsibility, the Open Logic entities it is
 built from, the clauses it owns (P1: no clause is owned twice) and its phase. Phase a is the RT (release 0.1.0),
-phase b the BC, phase c the BM, phase d the data block transfer engines.
+phase b the BC (release 0.2.0), phase c the BM, phase d the data block transfer engines.
 
 | Module (`hdl/`) | Blocks | Phase |
 | --- | --- | --- |
@@ -642,9 +642,10 @@ lists the requirements and test cases of every clause.
 | Phase | Content | Release |
 | --- | --- | --- |
 | a | Foundations (repository, common package, bus model, regression and CI); `o1553_codec`; `o1553_host` with the generated register map; `o1553_rt`; `o1553_core` with core tests, the compliance matrix and the synthesizability check | 0.1.0, TRL 3 |
-| b | `o1553_bc`; its registers and memory port in `o1553_host`; the role in `o1553_core` (`o1553_core_role`, D20) | 0.2.0 |
+| b | `o1553_bc`; its registers and memory port in `o1553_host`; the role in `o1553_core` (`o1553_core_role`, D20) | 0.2.0, TRL 3 |
 | c | `o1553_bm` | 0.3.0 |
 | d | `o1553_dbt` | 0.4.0 |
 
-The hardware test of a board with transceivers (TRL 4) follows when a target board is selected; the board adapter
-(transceiver pins, address straps of \[ECSS\] 5.5.3c with two connectors) is a separate module of that step.
+The hardware test with transceivers on a dual-redundant bus as part of a reference system of the family (TRL 4)
+follows when a target board is selected; the board adapter (transceiver pins, address straps of \[ECSS\] 5.5.3c with
+two connectors) is a separate module of that step.
