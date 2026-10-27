@@ -646,5 +646,6 @@ lists the requirements and test cases of every clause.
 | c | `o1553_bm` | 0.3.0 |
 | d | `o1553_dbt` | 0.4.0 |
 
-The hardware test of a board with transceivers (TRL 4) follows when a target board is selected; the board adapter
-(transceiver pins, address straps of \[ECSS\] 5.5.3c with two connectors) is a separate module of that step.
+The hardware test with transceivers on a dual-redundant bus as part of a reference system of the family (TRL 4)
+follows when a target board is selected; the board adapter (transceiver pins, address straps of \[ECSS\] 5.5.3c with
+two connectors) is a separate module of that step.
