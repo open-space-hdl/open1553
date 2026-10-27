@@ -39,6 +39,11 @@ package o1553_host_pkg is
     -- Reset value of RESP_TIME: 6.0 us in clock cycles (HI-RF-03)
     function respTimeReset (clkFreq : real) return std_logic_vector;
 
+    -- Reset values of BC_TIMEOUT and BC_GAP: 18.0 us and 4.0 us in clock cycles (HI-RF-06)
+    function bcTimeoutReset (clkFreq : real) return std_logic_vector;
+
+    function bcGapReset (clkFreq : real) return std_logic_vector;
+
     -- Default word of the illegal command tables (specification section 6) at word address
     -- 0x0100 + idx, idx = T/R x 128 + subaddress x 4 + word
     function tableDefault (idx : natural range 0 to 255) return std_logic_vector;
@@ -60,6 +65,16 @@ package body o1553_host_pkg is
     function respTimeReset (clkFreq : real) return std_logic_vector is
     begin
         return std_logic_vector(to_unsigned(integer(round(6.0e-6 * clkFreq)), 16));
+    end function;
+
+    function bcTimeoutReset (clkFreq : real) return std_logic_vector is
+    begin
+        return std_logic_vector(to_unsigned(integer(round(18.0e-6 * clkFreq)), 16));
+    end function;
+
+    function bcGapReset (clkFreq : real) return std_logic_vector is
+    begin
+        return std_logic_vector(to_unsigned(integer(round(4.0e-6 * clkFreq)), 16));
     end function;
 
     function tableDefault (idx : natural range 0 to 255) return std_logic_vector is

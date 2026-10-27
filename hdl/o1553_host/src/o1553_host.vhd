@@ -32,10 +32,12 @@ library work;
 ---------------------------------------------------------------------------------------------------
 entity o1553_host is
     generic (
-        ClkFreq_g      : real;
-        RamRdLatency_g : positive range 1 to 4 := 1;
-        EccPipeline_g  : natural range 0 to 2  := 1;
-        ScrubPeriod_g  : real                  := 0.0
+        ClkFreq_g          : real;
+        RamRdLatency_g     : positive range 1 to 4 := 1;
+        EccPipeline_g      : natural range 0 to 2  := 1;
+        ScrubPeriod_g      : real                  := 0.0;
+        IncludeBc_g        : boolean               := false;
+        AllowOpenProfile_g : boolean               := false
     );
     port (
         Clk               : in    std_logic;
@@ -63,7 +65,7 @@ entity o1553_host is
         -- Error injection into the buffer memory
         ErrInj_BitFlip    : in    std_logic_vector(eccCodewordWidth(16) - 1 downto 0) := (others => '0');
         ErrInj_Valid      : in    std_logic                                           := '0';
-        -- Memory port of the protocol engine
+        -- Memory port of the RT
         Mem_Req_Valid     : in    std_logic;
         Mem_Req_Ready     : out   std_logic;
         Mem_Req_Addr      : in    std_logic_vector(12 downto 0);
@@ -73,6 +75,15 @@ entity o1553_host is
         Mem_Rsp_Data      : out   std_logic_vector(15 downto 0);
         Mem_Rsp_Ded       : out   std_logic;
         Mem_InitDone      : out   std_logic;
+        -- Memory port of the BC
+        BcMem_Req_Valid   : in    std_logic                                           := '0';
+        BcMem_Req_Ready   : out   std_logic;
+        BcMem_Req_Addr    : in    std_logic_vector(12 downto 0)                       := (others => '0');
+        BcMem_Req_Write   : in    std_logic                                           := '0';
+        BcMem_Req_WrData  : in    std_logic_vector(15 downto 0)                       := (others => '0');
+        BcMem_Rsp_Valid   : out   std_logic;
+        BcMem_Rsp_Data    : out   std_logic_vector(15 downto 0);
+        BcMem_Rsp_Ded     : out   std_logic;
         -- Event log, time base and double errors
         Log_WrIdx         : out   std_logic_vector(7 downto 0);
         Log_Push          : in    std_logic;
@@ -124,7 +135,41 @@ entity o1553_host is
         Cfg_MonEn         : out   std_logic;
         Stat_TxEn         : in    std_logic_vector(1 downto 0);
         Stat_Shutdown     : in    std_logic_vector(1 downto 0);
-        Stat_FailSafe     : in    std_logic_vector(1 downto 0)
+        Stat_FailSafe     : in    std_logic_vector(1 downto 0);
+        -- Configuration and commands of the BC
+        Cfg_BcProfile     : out   std_logic_vector(1 downto 0);
+        Cfg_BcTimeSync    : out   std_logic;
+        Cfg_BcTickSrc     : out   std_logic;
+        Cfg_BcFrames      : out   std_logic_vector(8 downto 0);
+        Cfg_BcFrameTime   : out   std_logic_vector(19 downto 0);
+        Cfg_BcTickTimeout : out   std_logic_vector(23 downto 0);
+        Cfg_BcTsDelay     : out   std_logic_vector(15 downto 0);
+        Cfg_BcLatchTime   : out   std_logic_vector(9 downto 0);
+        Cfg_BcTimeout     : out   std_logic_vector(15 downto 0);
+        Cfg_BcGap         : out   std_logic_vector(15 downto 0);
+        Cfg_BcFrameTable  : out   std_logic_vector(12 downto 0);
+        Cfg_BcStatusTable : out   std_logic_vector(7 downto 0);
+        Cfg_BcRtBus       : out   std_logic_vector(31 downto 0);
+        Cfg_BcFrameRsvd   : out   std_logic_vector(7 downto 0);
+        Cmd_BcStart       : out   std_logic;
+        Cmd_BcStop        : out   std_logic;
+        Cmd_BcTick        : out   std_logic;
+        Cmd_BcFsClr       : out   std_logic_vector(1 downto 0);
+        -- State and events of the BC; '0' without the BC (HI-CF-04)
+        Stat_BcActive     : in    std_logic                                           := '0';
+        Stat_BcState      : in    std_logic_vector(1 downto 0)                        := (others => '0');
+        Stat_BcFrameNum   : in    std_logic_vector(7 downto 0)                        := (others => '0');
+        Stat_BcFrameCount : in    std_logic_vector(15 downto 0)                       := (others => '0');
+        Ev_BcFrame        : in    std_logic                                           := '0';
+        Ev_BcBusy         : in    std_logic                                           := '0';
+        Ev_BcNotSent      : in    std_logic                                           := '0';
+        Ev_BcLate         : in    std_logic                                           := '0';
+        Ev_BcTickMissing  : in    std_logic                                           := '0';
+        Ev_BcTickEarly    : in    std_logic                                           := '0';
+        Ev_BcListEnd      : in    std_logic                                           := '0';
+        Ev_BcStopped      : in    std_logic                                           := '0';
+        Ev_BcStartRefused : in    std_logic                                           := '0';
+        Ev_BcRoleErr      : in    std_logic                                           := '0'
     );
 end entity;
 
@@ -237,30 +282,38 @@ begin
             ScrubPeriod_g  => ScrubPeriod_g
         )
         port map (
-            Clk            => Clk,
-            Rst            => RstI,
-            Mem_Req_Valid  => Mem_Req_Valid,
-            Mem_Req_Ready  => Mem_Req_Ready,
-            Mem_Req_Addr   => Mem_Req_Addr,
-            Mem_Req_Write  => Mem_Req_Write,
-            Mem_Req_WrData => Mem_Req_WrData,
-            Mem_Rsp_Valid  => Mem_Rsp_Valid,
-            Mem_Rsp_Data   => Mem_Rsp_Data,
-            Mem_Rsp_Ded    => Mem_Rsp_Ded,
-            Mem_InitDone   => InitDone,
-            Hst_Wr         => HstWr,
-            Hst_Rd         => HstRd,
-            Hst_Addr       => RbAddr(14 downto 2),
-            Hst_WrData     => RbWrData(15 downto 0),
-            Hst_RdValid    => HstRdValid,
-            Hst_RdData     => HstRdData,
-            ErrInj_BitFlip => ErrInj_BitFlip,
-            ErrInj_Valid   => ErrInj_Valid,
-            Scrub_Enable   => ScrubEnable,
-            Scrub_PassDone => ScrubPass,
-            Scrub_Overrun  => ScrubOverrun,
-            Ecc_Sec        => EccSec,
-            Ecc_Ded        => EccDed
+            Clk              => Clk,
+            Rst              => RstI,
+            Mem_Req_Valid    => Mem_Req_Valid,
+            Mem_Req_Ready    => Mem_Req_Ready,
+            Mem_Req_Addr     => Mem_Req_Addr,
+            Mem_Req_Write    => Mem_Req_Write,
+            Mem_Req_WrData   => Mem_Req_WrData,
+            Mem_Rsp_Valid    => Mem_Rsp_Valid,
+            Mem_Rsp_Data     => Mem_Rsp_Data,
+            Mem_Rsp_Ded      => Mem_Rsp_Ded,
+            Mem_InitDone     => InitDone,
+            BcMem_Req_Valid  => BcMem_Req_Valid,
+            BcMem_Req_Ready  => BcMem_Req_Ready,
+            BcMem_Req_Addr   => BcMem_Req_Addr,
+            BcMem_Req_Write  => BcMem_Req_Write,
+            BcMem_Req_WrData => BcMem_Req_WrData,
+            BcMem_Rsp_Valid  => BcMem_Rsp_Valid,
+            BcMem_Rsp_Data   => BcMem_Rsp_Data,
+            BcMem_Rsp_Ded    => BcMem_Rsp_Ded,
+            Hst_Wr           => HstWr,
+            Hst_Rd           => HstRd,
+            Hst_Addr         => RbAddr(14 downto 2),
+            Hst_WrData       => RbWrData(15 downto 0),
+            Hst_RdValid      => HstRdValid,
+            Hst_RdData       => HstRdData,
+            ErrInj_BitFlip   => ErrInj_BitFlip,
+            ErrInj_Valid     => ErrInj_Valid,
+            Scrub_Enable     => ScrubEnable,
+            Scrub_PassDone   => ScrubPass,
+            Scrub_Overrun    => ScrubOverrun,
+            Ecc_Sec          => EccSec,
+            Ecc_Ded          => EccDed
         );
 
     Mem_InitDone <= InitDone;
@@ -268,72 +321,106 @@ begin
     -- Register file, event log, interrupts and EDAC monitor (HI-2, HI-4, HI-5)
     i_regs : entity work.o1553_host_regs
         generic map (
-            ClkFreq_g => ClkFreq_g
+            ClkFreq_g          => ClkFreq_g,
+            IncludeBc_g        => IncludeBc_g,
+            AllowOpenProfile_g => AllowOpenProfile_g
         )
         port map (
-            Clk              => Clk,
-            Rst              => RstI,
-            Reg_Addr         => RbAddr(14 downto 0),
-            Reg_Wr           => RegWr,
-            Reg_ByteEna      => RbByteEna,
-            Reg_WrData       => RbWrData,
-            Reg_Rd           => RegRd,
-            Reg_RdData       => RegRdData,
-            Reg_RdValid      => RegRdValid,
-            Irq              => Irq,
-            Mem_InitDone     => InitDone,
-            Scrub_Enable     => ScrubEnable,
-            Scrub_PassDone   => ScrubPass,
-            Scrub_Overrun    => ScrubOverrun,
-            Ecc_Sec          => EccSec,
-            Ecc_Ded          => EccDed,
-            Ecc_DedEvent     => Ecc_DedEvent,
-            Log_WrIdx        => Log_WrIdx,
-            Log_Push         => Log_Push,
-            Log_Irq          => Log_Irq,
-            Time_Tag         => TimeTag,
-            Rt_TimeSync      => Rt_TimeSync,
-            Rt_FrameSync     => Rt_FrameSync,
-            Rt_SyncData      => Rt_SyncData,
-            Rt_ResetReq      => Rt_ResetReq,
-            Rt_SelfTestReq   => Rt_SelfTestReq,
-            Cfg_RtEn         => Cfg_RtEn,
-            Cfg_BcstEn       => Cfg_BcstEn,
-            Cfg_IllegalEn    => Cfg_IllegalEn,
-            Cfg_LogErrors    => Cfg_LogErrors,
-            Cfg_RespTime     => Cfg_RespTime,
-            Cfg_ServiceReq   => Cfg_ServiceReq,
-            Cfg_Busy         => Cfg_Busy,
-            Cfg_SubsysFlag   => Cfg_SubsysFlag,
-            Cfg_TermFlag     => Cfg_TermFlag,
-            Cfg_Vector       => Cfg_Vector,
-            Cfg_BitHost      => Cfg_BitHost,
-            Cfg_BitClr       => Cfg_BitClr,
-            Cfg_WrapEn       => Cfg_WrapEn,
-            Cfg_TimeEn       => Cfg_TimeEn,
-            Cfg_FrameEn      => Cfg_FrameEn,
-            Cfg_HealthEn     => Cfg_HealthEn,
-            Cfg_HealthSet    => Cfg_HealthSet,
-            Cfg_AddrCheck    => Cfg_AddrCheck,
-            Stat_Addr        => Stat_Addr,
-            Stat_AddrValid   => Stat_AddrValid,
-            Stat_AddrErr     => Stat_AddrErr,
-            Stat_StatusWord  => Stat_StatusWord,
-            Stat_LastCmd     => Stat_LastCmd,
-            Stat_Bit         => Stat_Bit,
-            Stat_TfInhibit   => Stat_TfInhibit,
-            Stat_Health      => Stat_Health,
-            Stat_Frame       => Stat_Frame,
-            Stat_TxInUse     => Stat_TxInUse,
-            Stat_TxInUseSa   => Stat_TxInUseSa,
-            Stat_TxInUseBuf  => Stat_TxInUseBuf,
-            Stat_TxInUsePend => Stat_TxInUsePend,
-            Stat_MsgActive   => Stat_MsgActive,
-            Cfg_BusEn        => Cfg_BusEn,
-            Cfg_MonEn        => Cfg_MonEn,
-            Stat_TxEn        => Stat_TxEn,
-            Stat_Shutdown    => Stat_Shutdown,
-            Stat_FailSafe    => Stat_FailSafe
+            Clk               => Clk,
+            Rst               => RstI,
+            Reg_Addr          => RbAddr(14 downto 0),
+            Reg_Wr            => RegWr,
+            Reg_ByteEna       => RbByteEna,
+            Reg_WrData        => RbWrData,
+            Reg_Rd            => RegRd,
+            Reg_RdData        => RegRdData,
+            Reg_RdValid       => RegRdValid,
+            Irq               => Irq,
+            Mem_InitDone      => InitDone,
+            Scrub_Enable      => ScrubEnable,
+            Scrub_PassDone    => ScrubPass,
+            Scrub_Overrun     => ScrubOverrun,
+            Ecc_Sec           => EccSec,
+            Ecc_Ded           => EccDed,
+            Ecc_DedEvent      => Ecc_DedEvent,
+            Log_WrIdx         => Log_WrIdx,
+            Log_Push          => Log_Push,
+            Log_Irq           => Log_Irq,
+            Time_Tag          => TimeTag,
+            Rt_TimeSync       => Rt_TimeSync,
+            Rt_FrameSync      => Rt_FrameSync,
+            Rt_SyncData       => Rt_SyncData,
+            Rt_ResetReq       => Rt_ResetReq,
+            Rt_SelfTestReq    => Rt_SelfTestReq,
+            Cfg_RtEn          => Cfg_RtEn,
+            Cfg_BcstEn        => Cfg_BcstEn,
+            Cfg_IllegalEn     => Cfg_IllegalEn,
+            Cfg_LogErrors     => Cfg_LogErrors,
+            Cfg_RespTime      => Cfg_RespTime,
+            Cfg_ServiceReq    => Cfg_ServiceReq,
+            Cfg_Busy          => Cfg_Busy,
+            Cfg_SubsysFlag    => Cfg_SubsysFlag,
+            Cfg_TermFlag      => Cfg_TermFlag,
+            Cfg_Vector        => Cfg_Vector,
+            Cfg_BitHost       => Cfg_BitHost,
+            Cfg_BitClr        => Cfg_BitClr,
+            Cfg_WrapEn        => Cfg_WrapEn,
+            Cfg_TimeEn        => Cfg_TimeEn,
+            Cfg_FrameEn       => Cfg_FrameEn,
+            Cfg_HealthEn      => Cfg_HealthEn,
+            Cfg_HealthSet     => Cfg_HealthSet,
+            Cfg_AddrCheck     => Cfg_AddrCheck,
+            Stat_Addr         => Stat_Addr,
+            Stat_AddrValid    => Stat_AddrValid,
+            Stat_AddrErr      => Stat_AddrErr,
+            Stat_StatusWord   => Stat_StatusWord,
+            Stat_LastCmd      => Stat_LastCmd,
+            Stat_Bit          => Stat_Bit,
+            Stat_TfInhibit    => Stat_TfInhibit,
+            Stat_Health       => Stat_Health,
+            Stat_Frame        => Stat_Frame,
+            Stat_TxInUse      => Stat_TxInUse,
+            Stat_TxInUseSa    => Stat_TxInUseSa,
+            Stat_TxInUseBuf   => Stat_TxInUseBuf,
+            Stat_TxInUsePend  => Stat_TxInUsePend,
+            Stat_MsgActive    => Stat_MsgActive,
+            Cfg_BusEn         => Cfg_BusEn,
+            Cfg_MonEn         => Cfg_MonEn,
+            Stat_TxEn         => Stat_TxEn,
+            Stat_Shutdown     => Stat_Shutdown,
+            Stat_FailSafe     => Stat_FailSafe,
+            Cfg_BcProfile     => Cfg_BcProfile,
+            Cfg_BcTimeSync    => Cfg_BcTimeSync,
+            Cfg_BcTickSrc     => Cfg_BcTickSrc,
+            Cfg_BcFrames      => Cfg_BcFrames,
+            Cfg_BcFrameTime   => Cfg_BcFrameTime,
+            Cfg_BcTickTimeout => Cfg_BcTickTimeout,
+            Cfg_BcTsDelay     => Cfg_BcTsDelay,
+            Cfg_BcLatchTime   => Cfg_BcLatchTime,
+            Cfg_BcTimeout     => Cfg_BcTimeout,
+            Cfg_BcGap         => Cfg_BcGap,
+            Cfg_BcFrameTable  => Cfg_BcFrameTable,
+            Cfg_BcStatusTable => Cfg_BcStatusTable,
+            Cfg_BcRtBus       => Cfg_BcRtBus,
+            Cfg_BcFrameRsvd   => Cfg_BcFrameRsvd,
+            Cmd_BcStart       => Cmd_BcStart,
+            Cmd_BcStop        => Cmd_BcStop,
+            Cmd_BcTick        => Cmd_BcTick,
+            Cmd_BcFsClr       => Cmd_BcFsClr,
+            Stat_BcActive     => Stat_BcActive,
+            Stat_BcState      => Stat_BcState,
+            Stat_BcFrameNum   => Stat_BcFrameNum,
+            Stat_BcFrameCount => Stat_BcFrameCount,
+            Ev_BcFrame        => Ev_BcFrame,
+            Ev_BcBusy         => Ev_BcBusy,
+            Ev_BcNotSent      => Ev_BcNotSent,
+            Ev_BcLate         => Ev_BcLate,
+            Ev_BcTickMissing  => Ev_BcTickMissing,
+            Ev_BcTickEarly    => Ev_BcTickEarly,
+            Ev_BcListEnd      => Ev_BcListEnd,
+            Ev_BcStopped      => Ev_BcStopped,
+            Ev_BcStartRefused => Ev_BcStartRefused,
+            Ev_BcRoleErr      => Ev_BcRoleErr
         );
 
     -- Time base (HI-TB-02): one tick per microsecond, exact at an integer multiple of 2 MHz

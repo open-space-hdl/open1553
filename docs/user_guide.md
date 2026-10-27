@@ -1,10 +1,12 @@
 # Open1553 User Guide
 
 This guide describes how to integrate the Open1553 core `o1553_core` into an FPGA design and how to program it: sources,
-generics, clock and reset, interfaces, the register and memory maps, the programming sequences of the host, the
-protection scope, performance and timing, the integration constraints and the conformance statement. Release 0.1.0 is
-the remote terminal (RT) of MIL-STD-1553B (Notice 2) with the RT functions of the ECSS-E-ST-50-13C services; the bus
-controller and the bus monitor are later phases ([roadmap](roadmap.md)). The architecture is described in
+generics, clock and reset, interfaces, the register and memory maps, the programming sequences of the host for the
+remote terminal and the bus controller, the protection scope, performance and timing, the integration constraints and
+the conformance statement. Release 0.2.0 is a MIL-STD-1553B (Notice 2) terminal that runs as the remote terminal (RT)
+or, with the generic `IncludeBc_g`, as the bus controller (BC), one role at a time (D20), with the RT and the BC
+functions of the ECSS-E-ST-50-13C services; the bus monitor and the data block transfer engines are later phases
+([roadmap](roadmap.md)). The architecture is described in
 [architecture.md](architecture.md), the registers in the generated
 [register map](../hdl/o1553_host/docs/register_map.md). Clause references: MIL = MIL-STD-1553B, ECSS =
 ECSS-E-ST-50-13C; D and I numbers are the decisions and interpretations of the architecture (section 6).
@@ -29,10 +31,13 @@ use are `olo_ft_ram_sp_scrub`, `olo_ft_ecc_monitor`, `olo_axi_lite_slave`, `olo_
 | `SyncStages_g` | `positive` | 2 | 2 to 4 | Synchroniser stages of the receiver inputs and the address straps |
 | `RamRdLatency_g` | `positive` | 1 | 1 to 4 | Read latency of the RAM of the buffer memory, for the timing of the target technology |
 | `EccPipeline_g` | `natural` | 1 | 0 to 2 | Pipeline stages of the ECC decoder of the buffer memory |
+| `IncludeBc_g` | `boolean` | false | false, true | The core includes the bus controller (section 6.10). With false the core is an RT only: the BC registers have no effect, `BC_STATUS` and `BC_FRAME_COUNT` read 0, `Bc_FrameSync` and `Bc_FrameNum` are '0' |
+| `AllowOpenProfile_g` | `boolean` | false | false, true | The open profile of the BC can be selected (section 6.13); with false no value of `BC_CONTROL.PROFILE` selects it |
 
 The core derives the memory latency `MemLatency` = `RamRdLatency_g` + `EccPipeline_g` + 1 (2 to 7 cycles) and passes it
-to the RT. `SyncStages_g` and `MemLatency` lengthen the shortest response time only at low clock frequencies (section
-8.1). Every boundary of the ranges is simulated and synthesised ([core verification
+to the RT and the BC. `SyncStages_g` and `MemLatency` lengthen the shortest response time only at low clock frequencies
+(section 8.1). `CORE_STATUS.BC_INCLUDED` and `CORE_STATUS.OPEN_PROFILE` show the two boolean generics to the software.
+Every boundary of the ranges is simulated and synthesised ([core verification
 report](../hdl/o1553_core/docs/verification_report.md), section 5).
 
 ## 3. Clock and reset
@@ -59,7 +64,8 @@ true) and resets all of its modules with the synchronised reset. After the reset
 | Transceivers | `Bus_TxP`, `Bus_TxN`, `Bus_TxInh`, `Bus_RxP`, `Bus_RxN`, `Bus_RxEn`, 2 bits each | Index 0 bus A (nominal), index 1 bus B (redundant) (section 4.3) |
 | Address straps | `Rt_Addr(4:0)`, `Rt_AddrParity` | RT address and its odd parity, asynchronous (section 4.4) |
 | Indications | `Rt_TimeSync`, `Rt_FrameSync`, `Rt_SyncData(15:0)`, `Rt_ResetReq`, `Rt_SelfTestReq` | One-cycle pulses of the mode commands (section 4.5) |
-| Error injection | `ErrInj_BitFlip(21:0)`, `ErrInj_Valid` | Error injection into the buffer memory; default no injection (section 4.6) |
+| Error injection | `ErrInj_BitFlip(21:0)`, `ErrInj_Valid`, `ErrInj_RoleFlip` | Error injection into the buffer memory and into the role state of the BC; default no injection (section 4.6) |
+| Tick and frame start of the BC | `Bc_TimeTick`, `Bc_FrameSync`, `Bc_FrameNum(7:0)` | Tick of the on-board time master, asynchronous; frame start pulse and frame number (section 4.7) |
 
 ### 4.1 Host port
 
@@ -113,6 +119,18 @@ minimum of MIL 4.3.3.8 holds at point A for every transceiver. Choose `RESP_TIME
 6.0 us. Time differences measured on one bus (contiguity of the words, the 21.0 us word timer, the 57.0 us of an RT to
 RT transfer) are not changed by the delays.
 
+**Delays at point A in the BC role.** The BC measures its gap and its no-response time-out at the ports as well (I19),
+from the reference crossing of the last word to the mid-sync crossing of the next one. For a status word that answers
+a word of the BC, the delays shorten the time at point A:
+
+no-response time-out at point A = `BC_TIMEOUT` / `ClkFreq_g` - `t_rx` - `t_tx`
+
+MIL 4.3.3.9 asks for at least 14.0 us at point A and ECSS 6.2.2a for 14 to 22 us (18 to 30 us with one bus repeater).
+Choose `BC_TIMEOUT` so that the time-out at point A lies in that range; the reset value (18.0 us at the ports) meets
+14 to 22 us with transceiver delays of up to 4.0 us together. The gap after a word of the BC is the same at point A as
+at the ports; after a received word it is longer at point A by `t_rx` + `t_tx`. `BC_GAP` (at least 4.0 us) therefore
+keeps the 4.0 us of MIL 4.3.3.7 at point A for every transceiver.
+
 The decoder accepts zero crossings within +/- 150 ns of their nominal intervals at the core ports (MIL 4.5.2.1.2.1,
 4.5.2.2.2.1, with a bit rate of the far end within +/- 1 %); the transceiver and the bus must keep the signal within
 this tolerance.
@@ -145,7 +163,24 @@ flip pattern (one bit per position of the 22-bit codeword of 16 data bits and 6 
 `olo_ft_pkg_ecc`), and the next write of the buffer memory stores its codeword with these bits inverted. One bit gives
 a single error, two bits a double error. The next write can be a write of the RT or a write-back of the scrubber: to
 inject into a chosen word, clear `CONTROL.SCRUB_EN`, inject while the RT has no message, write the word through the
-memory window and set `CONTROL.SCRUB_EN` again. Leave both ports unconnected (their defaults) in a flight design.
+memory window and set `CONTROL.SCRUB_EN` again. With the BC, the next write can also be a write of the BC: inject
+into a chosen word of the bus profile while the BC is inactive.
+
+`ErrInj_RoleFlip` = '1' inverts the complement copy of the role state of the BC in that cycle (section 7). While the BC
+is active, it ends at once: its transmission stops within the word in progress, the flag `BC_ROLE_ERR` is set and the
+core returns to the RT role with the RT disabled (section 6.10). While the BC is inactive it stays inactive and the flag
+is set. Leave the three error injection ports unconnected (their defaults) in a flight design.
+
+### 4.7 Tick and frame start of the BC
+
+| Port | Contract at the core ports |
+| --- | --- |
+| `Bc_TimeTick` | Tick of the on-board time master (TimeSynchronize.Submit, ECSS 7.1.2a), asynchronous, synchronised with `olo_intf_sync` (`SyncTmr_g` = true). A rising edge after at least two cycles of '0' is a tick, so pulses and pauses last at least two cycles of `Clk`. Used with `BC_CONTROL.TIME_SYNC` = 1 and `TICK_SRC` = 0, ignored otherwise; default '0' |
+| `Bc_FrameSync` | One-cycle pulse at every frame start of the BC, `txLatency` = 2 cycles before the sync of the command word of the frame's synchronization message starts at `Bus_TxP`/`Bus_TxN` (I16); the frame start, the mid-sync crossing of that command word, follows 3`H` + 2 cycles after the pulse |
+| `Bc_FrameNum(7:0)` | Frame number of the frame, valid with `Bc_FrameSync` and held until the next frame start |
+
+`Bc_FrameSync` and `Bc_FrameNum` are combinational outputs of the BC: register them before they leave the device or
+enter another clock domain. The flag `BC_FRAME` serves a host that takes the frame start by interrupt.
 
 ## 5. Registers and buffer memory
 
@@ -153,20 +188,24 @@ memory window and set `CONTROL.SCRUB_EN` again. Leave both ports unconnected (th
 
 The registers are generated by `tools/regmap.py` from `hdl/o1553_host/regs/o1553_regs.yml`: the
 [register map](../hdl/o1553_host/docs/register_map.md) with every field, access type and reset value, the C header
-`sw/o1553_regs.h` with the addresses and field masks, and the VHDL package `o1553_regs_pkg`. `ID` reads 0x15530001
-(identification 0x1553, register map version 0.1).
+`sw/o1553_regs.h` with the addresses and field masks, and the VHDL package `o1553_regs_pkg`. `ID` reads 0x15530002
+(identification 0x1553, register map version 0.2). The registers of the BC (`BC_CONTROL` at 0x0064 to
+`BC_FRAME_COUNT` at 0x0098) and the flags `BC_FRAME` to `BC_ROLE_ERR` of `IRQ_FLAGS` exist in every configuration; in a
+core without the BC (`CORE_STATUS.BC_INCLUDED` = 0) they have no effect, `BC_STATUS` and `BC_FRAME_COUNT` read 0 and no
+BC flag is set.
 
 ### 5.2 Buffer memory map
 
 The buffer memory holds 8192 words of 16 bits. Host byte address = 0x8000 + 4 x word address. The formats of the
-descriptors, the table entries, the event records and the error codes are in the
-[`o1553_rt` architecture](../hdl/o1553_rt/docs/architecture.md), section 4.
+descriptors, the table entries, the event records and the error codes of the RT are in the
+[`o1553_rt` architecture](../hdl/o1553_rt/docs/architecture.md), section 4, those of the bus profile of the BC in the
+[`o1553_bc` architecture](../hdl/o1553_bc/docs/architecture.md), section 4, and in section 6.11.
 
 | Region | Word addresses | Host byte addresses | Content |
 | --- | --- | --- | --- |
 | Subaddress descriptors | 0x0000 to 0x00FF | 0x8000 to 0x83FC | 4 words at T/R x 128 + SA x 4: word 0 control word (host), word 1 status word (RT), word 2 message count (RT), word 3 reserved |
 | Illegal command tables | 0x0100 to 0x01FF | 0x8400 to 0x87FC | 4 words at 0x0100 + T/R x 128 + SA x 4: masks of the legal word counts (mode codes) for own commands (words 0, 1) and broadcast commands (words 2, 3) |
-| Reserved | 0x0200 to 0x07FF | 0x8800 to 0x9FFC | Bus controller and bus monitor of later phases; reads 0 |
+| Reserved | 0x0200 to 0x07FF | 0x8800 to 0x9FFC | Not used by the RT, 0 after the initialisation: the place for the bus profile of the BC in a core that runs as RT (section 6.10) |
 | Event log | 0x0800 to 0x0FFF | 0xA000 to 0xBFFC | 256 records of 8 words at 0x0800 + index x 8 |
 | Subaddress buffers | 0x1000 to 0x1FFF | 0xC000 to 0xFFFC | Two buffers of 32 words per T/R bit and subaddress: 0x1000 + T/R x 2048 + SA x 64 + buffer x 32 + word |
 
@@ -189,6 +228,11 @@ control word of subaddress 31 of each T/R bit serve the mode codes of both.
 The host writes only the control words, the illegal command tables and the transmit buffers; the RT writes only the
 status words, the message counts, the receive buffers and the event records (D9). Every word has one writer.
 
+In the BC role only the event log keeps its region; the BC uses the rest of the memory as its bus profile points to it
+(D21, section 6.11). The host writes the frame table, the message lists, words 0 to 7 of the descriptors and the
+transmit buffers; the BC writes words 8 to 15 of the descriptors, the receive buffers, the status table and the event
+records.
+
 ## 6. Programming sequences
 
 ### 6.1 Start-up and initialisation
@@ -196,9 +240,11 @@ status words, the message counts, the receive buffers and the event records (D9)
 1. Release `Rst`. The core initialises the buffer memory in 8192 cycles without other traffic (82 us at 100 MHz): the
    illegal command tables with their defaults (section 6.2), every other word with 0. Wait for
    `CORE_STATUS.INIT_DONE` = 1; host writes to the memory window before may be overwritten by the initialisation.
-2. Read `ID` (0x15530001).
+2. Read `ID` (0x15530002).
 3. Read `RT_ADDRESS`: `VALID` = 1 with the address in `ADDR`. With `PARITY_ERR` or `ADDR_31` the straps are wrong;
    after they are corrected, `COMMAND.ADDR_CHECK` validates them again.
+4. Read `CORE_STATUS`: `BC_INCLUDED` = 1 in a core with the BC, `OPEN_PROFILE` = 1 when the open profile of the BC can
+   be selected. Software that uses the BC checks `BC_INCLUDED` before it accesses the BC registers.
 
 From `INIT_DONE` on, the RT answers every legal command with the reset configuration: RT and broadcast enabled, both
 buses enabled, response time 6.0 us at the ports, the default tables, the ECSS services enabled, all transmit buffers
@@ -284,16 +330,28 @@ disabled or address invalid, not published. The record with `LOG_WR_IDX` + 1 = `
 `LOG_OVF`, set `LOG_RD_IDX` to `LOG_WR_IDX` to restart, or read the records from `LOG_WR_IDX` on in the order of their
 time tags.
 
+In the BC role the BC writes its records into the same log (section 6.14). Record word 7 bit 15 is 1 in a record of
+the BC and 0 in a record of the RT.
+
 ### 6.6 Interrupts
 
 | Flag | Set by |
 | --- | --- |
-| `RECORD` | A record that requests an interrupt: the control word enables it, or the message ended with an error |
+| `RECORD` | A record that requests an interrupt: of the RT when the control word enables it or the message ended with an error, of the BC when the control word of the descriptor enables it (section 6.14) |
 | `LOG_OVF` | A record that fills the event log (section 6.5) |
 | `TIME_SYNC`, `FRAME_SYNC`, `SELF_TEST`, `RESET_REQ` | Mode codes 1, 17, 3 and 8 (section 4.5) |
 | `BIT` | A bit of `BIT.FAULTS` changing from 0 to 1 (section 6.7) |
 | `ECC_SEC`, `ECC_DED` | A corrected single error, a detected double error in the buffer memory (section 7) |
 | `SCRUB_OVR` | A scrub pass that overran `ScrubPeriod_g` |
+| `BC_FRAME` | A frame start of the BC (with `Bc_FrameSync`) |
+| `BC_BUSY` | A status word with the busy bit in a message of the BC |
+| `BC_NOT_SENT` | A message of the BC that was not sent: frame guard, refused by the profile check, line busy, transmitter not available, double error (section 6.13) |
+| `BC_LATE` | A frame, a time synchronization message or a timed slot that started late (section 6.12) |
+| `BC_TICK_MISSING`, `BC_TICK_EARLY` | No tick within `BC_TICK_TIMEOUT` of the previous one; a tick before frame N-1 has started or before the time synchronization message of the previous tick (section 6.12) |
+| `BC_LIST_END` | A message list without a last flag that ended after 256 slots |
+| `BC_STOPPED` | The BC stopped after `BC_COMMAND.STOP` or after a remote terminal accepted dynamic bus control (section 6.10) |
+| `BC_START_REFUSED` | `BC_COMMAND.START` refused (section 6.10) |
+| `BC_ROLE_ERR` | The two copies of the role state of the BC were not complementary (section 7) |
 
 A flag stays set until the host writes 1 to it; an event in the cycle of the clear sets it again. An interrupt routine
 reads `IRQ_FLAGS`, writes the value read back to clear these flags and then serves them, so that no event is lost.
@@ -347,8 +405,297 @@ The RT functions of the ECSS services that the bus can observe run in hardware, 
 
 Word 1 of a receive message to subaddress 1 (the reset services of ECSS 8.7.3) reaches the host through the published
 buffer and the record of subaddress 1 receive (I14). The data block transfer of ECSS 8.6 has no engine in release
-0.1.0: the host software runs the protocol on the buffers of subaddresses 11 to 28 with the sequences of sections 6.3
+0.2.0: the host software runs the protocol on the buffers of subaddresses 11 to 28 with the sequences of sections 6.3
 and 6.4, which give the consistent transfer descriptors and requests the protocol needs.
+
+### 6.10 Bus controller: role, start and stop
+
+The core is an RT or a BC, never both (D20). With `IncludeBc_g` = true the host starts the BC with a command. While the
+BC is active, the core holds the RT disabled whatever `CONTROL.RT_EN` says and answers no command, not even one to its
+own address (CORE-RL-02). A stop, a remote terminal that accepts dynamic bus control and a role error return the core
+to the RT role. In a core without the BC, `BC_COMMAND` has no effect.
+
+1. Wait for `CORE_STATUS.INIT_DONE` = 1 and check `CORE_STATUS.BC_INCLUDED` = 1 (section 6.1).
+2. Write the bus profile into the buffer memory (section 6.11) and the BC registers (section 6.12).
+3. Write `CONTROL.RT_EN` = 0 and wait for the write response.
+4. Write `BC_COMMAND.START`.
+5. Read `BC_STATUS`: `ACTIVE` = 1 with `STATE` = 01 (waiting for the first frame) or 10 (running). If the flag
+   `BC_START_REFUSED` is set instead, the RT was enabled or had a message in progress, or the memory was not
+   initialised: write 1 to the flag, read `RT_STATUS` until `MSG_ACTIVE` = 0 and repeat from step 4.
+
+The BC takes the registers that the register map marks as taken at the start in the cycle of the start command and
+keeps them while it is active (BC-FR-09); a write to them acts from the next start on. `BC_RT_BUS` and `BC_FRAME_RSVD`
+act at once. The start may follow the last message of the RT directly: the publication and the record of that message
+are completed in the buffer memory while the BC begins (CORE-RL-04).
+
+**Stop.** Write `BC_COMMAND.STOP`. The BC completes the message in progress and writes its results (`BC_STATUS.STATE`
+= 11 meanwhile), then it is inactive (`ACTIVE` = 0) and sets the flag `BC_STOPPED`; without a message in progress it
+stops at once. In the MIL and open profiles the BC stops in the same way after a status word that accepts dynamic bus
+control in response to mode code 0 (I21).
+
+**Return to the RT role.** After `BC_STOPPED` or `BC_ROLE_ERR` the core is an RT with `CONTROL.RT_EN` = 0, as the host
+wrote it before the start; the RT answers from the moment the host sets `RT_EN` = 1. A core that changes between the
+roles keeps its bus profile in the reserved region 0x0200 to 0x07FF and in the buffers of subaddresses that its RT does
+not use, so that the configuration of the RT stays valid. Otherwise the host writes the words of the RT that the bus
+profile overwrote (control words, illegal command table entries, transmit buffers, and the status words and message
+counts with 0, their values after the initialisation) before it sets `RT_EN`.
+
+### 6.11 Bus profile
+
+The BC runs the bus profile that the host writes into the buffer memory (D21). `BC_TABLES` points to the frame table
+and the status table, the frame table to the message lists, their slots to the descriptors and the descriptors to their
+data buffers. Only the event log (0x0800 to 0x0FFF) has a fixed region; the BC reads and writes nothing but the words
+these pointers name.
+
+| Structure | Size | Alignment | Writer | Content |
+| --- | --- | --- | --- | --- |
+| Frame table | N words (`BC_FRAMES.N`) | none | host | One entry per frame index: bits 12 to 0 the word address of the message list, bit 15 valid ('0': the frame has no messages), bits 14 and 13 '0' |
+| Message list | 2 words per slot, at most 256 slots | none | host | Slot word 0: bits 8 to 0 the descriptor index (the descriptor is at word address index x 16), bits 12 to 9 bits 19 to 16 of the start time, bit 13 '0', bit 14 timed, bit 15 last slot of the list. Slot word 1: bits 15 to 0 of the start time. The start time is in us after the frame start |
+| Descriptor | 16 words | 16 words | host (words 0 to 7), BC (words 8 to 15) | One message (table below) |
+| Data buffers | 2 x n words per descriptor | none | host (transmit), BC (receive) | Buffer b at the word address of descriptor word 3 plus b x n, n the word count of the message (32 for the word count 0, 1 for a mode command with a data word) |
+| Status table | 32 words | 32 words | BC | Word r: the last valid status word of RT r in a message of the BC; word 31 is not written |
+
+| Descriptor word | Writer | Content |
+| --- | --- | --- |
+| 0: control word | host | 1, 0: bus (00 bus A, 01 bus B, 10 and 11 the bus of `BC_RT_BUS` for the RT address of command word 1); 2: RT to RT transfer; 3: selected transmit buffer; 4: event record enable; 5: interrupt enable; 6: service request condition; 7: on demand; 11 to 8: request count; 15 to 12: '0' |
+| 1 | host | Command word 1 (the receive command of an RT to RT transfer) |
+| 2 | host | Command word 2 of an RT to RT transfer (the transmit command), or the data word of a receive mode command |
+| 3 | host | 12 to 0: word address of the data buffers |
+| 4 to 7 | host | Reserved, 0 |
+| 8: result | BC | 3 to 0: result code (section 6.14); 4: bus used ('1' = B); 5: exception; 6: buffer (receive: published, transmit: sent); 12 to 7: data words transferred, 0 to 32; 13: started late; 14: not sent; 15: '0' |
+| 9 | BC | Status word of the RT of command word 1, or of the transmitting RT of an RT to RT transfer; 0 when none was received |
+| 10 | BC | Status word of the receiving RT of an RT to RT transfer, otherwise 0 |
+| 11 | BC | Message count: executions without an error, modulo 65536 |
+| 12 | BC | Frame count (`BC_FRAME_COUNT`) of the last execution |
+| 13: latch word | BC | 0: latched transmit buffer; 4 to 1: latched request count; 5: double error in the control word at the latch; 15 to 6: '0' |
+| 14 | BC | 3 to 0: done count of an on-demand slot; 15 to 4: '0' |
+| 15 | none | Reserved |
+
+The format of a message follows from command word 1 (RT address 31 for a broadcast, the T/R bit, subaddress 0 or 31
+for a mode command, the word count or mode code) and from the RT to RT bit of the control word: BC to RT, RT to BC, RT
+to RT, the mode commands without and with a data word, and their broadcast forms ([`o1553_bc`
+specification](../hdl/o1553_bc/docs/specification.md), BC-MF-01 to BC-MF-07). A descriptor can be named by slots of
+several lists and several times in one list. As an example, 100 descriptors with 16 data words each take 1600 + 3200
+words; with lists of 10 slots for 8 frames (160 words), the frame table and the status table, 4992 of the 6144 words
+outside the event log are used.
+
+The host writes the bus profile before the start. While the BC is active it changes only the control words (the
+selection of the transmit buffer and the request count act from the next frame, section 6.14; the other bits from the
+next execution of the slot), the transmit buffers that are free (section 6.14) and the frame table entry of a frame
+other than the current and the next one, to point it to a message list that is complete. Every other host word of the
+bus profile is changed while the BC is inactive.
+
+### 6.12 Frames and time synchronization
+
+| Register | Reset value | Content |
+| --- | --- | --- |
+| `BC_CONTROL.PROFILE` | 00 | Profile check: 00 and 11 ECSS, 01 MIL, 10 open (only with `AllowOpenProfile_g`, otherwise ECSS); section 6.13 |
+| `BC_CONTROL.TIME_SYNC` | 0 | Frames with time synchronization |
+| `BC_CONTROL.TICK_SRC` | 0 | Tick from `Bc_TimeTick` (0) or from `BC_COMMAND.TICK` (1) |
+| `BC_FRAMES.N` | 8 | Frames per second (without time synchronization) or per time synchronization cycle; bounded to 1 to 256 (2 to 256 with time synchronization) |
+| `BC_FRAME_TIME.D` | 125000 us | Frame duration `D`, bounded to at least 2000 us |
+| `BC_TICK_TIMEOUT` | 1010000 us | Time after a tick by which the next one is missing, bounded to at least `D` |
+| `BC_TS_DELAY` | 1000 us | Tick to the time synchronization message |
+| `BC_LATCH_TIME` | 200 us | Latch window before each frame, bounded to 20 to 1000 us |
+| `BC_TIMEOUT` | 18.0 us in cycles | No-response time-out in clock cycles at the ports, bounded to at least 14.0 us (section 4.3) |
+| `BC_GAP` | 4.0 us in cycles | Intermessage gap in clock cycles at the ports, bounded to at least 4.0 us |
+| `BC_TABLES` | 0x0200, 0x0300 | Word addresses of the frame table and the status table (bits 12 to 5 of the status table) |
+| `BC_RT_BUS` | 0 | Bus per RT address ('1' = bus B); bit 31 for the synchronization messages and for a broadcast message whose control word selects this register; acts at once |
+| `BC_FRAME_RSVD` | 0 | Bits 15 to 8 of the data word of the frame synchronization message; acts at once |
+
+A bounded value acts as the nearest bound. Every frame starts with a synchronization message on the bus of bit 31 of
+`BC_RT_BUS`, and the frame start is the mid-sync crossing of its command word (`Bc_FrameSync`, section 4.7). The frame
+synchronization message is mode code 17 in broadcast (command word 0xFBF1) with the data word `BC_FRAME_RSVD` in bits
+15 to 8 and the frame number in bits 7 to 0 (I3); the time synchronization message is mode code 1 in broadcast
+(command word 0xFFE1) without a data word.
+
+Without time synchronization (`TIME_SYNC` = 0) the BC starts a frame every `D` us, numbered 0 to N-1 modulo N; the
+first frame starts when the latch walk of its list is complete after the start, and the grid of `D` counts from it
+(ECSS 8.3.2.1). With time synchronization (`TIME_SYNC` = 1) the tick of the time master starts each cycle (ECSS
+8.3.1.1, with the second method of 8.3.1.1c):
+
+- Frame 0 starts `BC_TS_DELAY` us after the tick, with the time synchronization message (ECSS 8.2.2.1). Frames 1 to
+  N-1 start every `D` us after frame 0, with the frame synchronization message. The frame numbers count 0, 1, 2 and on,
+  modulo 256.
+- From the tick on no further message starts; the message in progress completes. The last frame therefore ends at the
+  next tick, and all frames last `D` except the last one, which follows the period of the tick.
+- From the start to the first tick the BC runs frames from number 1 every `D` (ECSS 8.2.1.1e).
+- No tick within `BC_TICK_TIMEOUT` us of the previous one sets `BC_TICK_MISSING`: the last frame ends then (not
+  earlier than `D` after its start), and the frames continue every `D` with the numbers counting on (I17).
+- A tick before frame N-1 has started sets `BC_TICK_EARLY` and starts frame 0 as any tick does; a tick before the time
+  synchronization message of the previous tick sets `BC_TICK_EARLY` and is ignored.
+
+The frame index selects the entry of the frame table: without time synchronization it is the frame number, with time
+synchronization the number of frames since the last frame 0 modulo N, with index 1 for the first frame after the
+start. `BC_STATUS.FRAME_NUM` shows the number of the current frame, `BC_FRAME_COUNT` the frames since the start modulo
+65536.
+
+**Choice of the values.** The tick has a nominal period `P`, recommended 1 s with a variation below 1 % (ECSS 8.2.2.1d,
+e). Choose N and `D` so that frame N-1 starts before the earliest next tick, `BC_TS_DELAY` + (N - 1) x `D` < 0.99 `P`,
+with room for the message list of the last frame; set `BC_TICK_TIMEOUT` to the latest next tick, for example 1.01 `P`.
+Choose `BC_TS_DELAY` at least as long as the longest message of the last frame and the gap, so that the time
+synchronization message starts exactly on time (I15); otherwise it starts after the message in progress and the gap,
+with `BC_LATE`. The reset values give seven frames of 125 ms and a last frame of about 124 ms in a cycle of 1 s.
+
+**Latch window and frame guard.** At the start of the latch window, `BC_LATCH_TIME` us before the nominal start of a
+frame (for frame 0: at the tick), the BC reads the list of that frame and latches the transmit buffer selection and the
+request count of each of its descriptors (D23, section 6.14). No message of the current frame may run into the latch
+window: a message starts only when its worst-case end lies before it (section 8.5), otherwise it is not sent (result
+code 10). The messages of a frame thus fit into `D` - `BC_LATCH_TIME`; in the last frame of a cycle no message starts
+after the tick. The reset value of `BC_LATCH_TIME` covers a list of 256 slots at every clock frequency (section 8.5).
+
+**Late and skipped frames.** A frame starts late, with `BC_LATE`, when the latch walk of its list is not complete at
+its nominal start or when the line of the bus of its synchronization message is active; the frames after it keep
+their nominal times (BC-FR-08). When the line stays active until the latch window of that frame, the frame is skipped:
+no synchronization message and no messages, with `BC_LATE`. A frame also starts late, by at most 3 clock cycles and
+with `BC_LATE`, when its nominal start (for frame 0: `BC_TS_DELAY` after the tick) comes while the BC decides a slot of
+the list before that is not sent: after the start of the latch window, and from a tick on, the remaining slots of a
+list are not sent (result code 10) one after the other. The slots of that list not decided by the frame start are not
+executed: nothing is written into their descriptors. Ticks while the BC is inactive have no effect.
+
+### 6.13 Messages of the BC
+
+The BC executes the slots of a frame's list in their order (D24):
+
+| Slot | Execution |
+| --- | --- |
+| Untimed | As early as the gap (`BC_GAP` after the last word of the message before, or of the synchronization message) and the idle line allow |
+| Timed (slot word 0 bit 14) | The mid-sync crossing of its command word comes exactly its start time after the frame start, to the clock cycle (ECSS 8.3.3). When the message before or the gap do not allow it, the message starts as early as allowed, with result bit 13 and `BC_LATE` |
+| Service request condition (control word bit 6) | Executed only when the last valid status word of the RT of command word 1 has the service request bit: the status word of the message just ended to that RT, or its entry of the status table. Otherwise skipped (ECSS 6.2.1.2.3a) |
+| On demand (control word bit 7) | Executed only when the request count latched for the frame differs from the done count (descriptor word 14), otherwise skipped (section 6.14) |
+
+A skipped slot writes nothing and does not move a later timed slot. The BC never repeats a message (ECSS 6.5a). After
+the last slot of a list (slot word 0 bit 15) the BC starts no message until the next frame; a list without a last flag
+ends after its 256th slot, with `BC_LIST_END`.
+
+Before it presents the command word, the BC checks the message. A message that fails a check is not sent: its result
+word has the result code and bit 14, the flag `BC_NOT_SENT` is set and a record is written when the descriptor enables
+records or `CONTROL.LOG_ERRORS` = 1.
+
+| Check | Result code |
+| --- | --- |
+| Double error in a word that the BC read for the message (section 7) | 9 |
+| Profile check (table below) | 11 |
+| Transmitter of the bus not enabled (`BUS_STATUS.TX_EN` = 0: bus disabled, transmitter shut down or cut by the fail-safe timer) | 8 |
+| Frame guard: the worst-case end of the message lies after the start of the latch window, or a tick came | 10 |
+| Line of the bus still active at the latest start that the frame guard allows | 12 |
+
+**Bus.** The control word selects bus A (00), bus B (01) or the bus of `BC_RT_BUS` for the RT address of command word
+1 (10 and 11; bit 31 for a broadcast message). `BC_RT_BUS` acts at once, so one register write moves the traffic of an
+RT to its other bus. The BC transmits on one bus at a time and only on an idle line (BC-MF-08, BC-TM-04). In the BC
+role a transmitter cut by the fail-safe timer (`BUS_STATUS.FAIL_SAFE`) stays off until the host writes
+`BC_COMMAND.FS_CLR` for its bus (I20).
+
+**Profile check.** `BC_CONTROL.PROFILE` selects the rules that every message of the BC is checked against (D25):
+
+| Rule | ECSS | MIL | Open |
+| --- | --- | --- | --- |
+| Reserved mode codes (9 to 15, 22 to 31) | refused | refused | sent |
+| Mode code with a T/R bit that MIL Table I does not give it (0 to 16, 18 and 19 with T/R = '0'; 17, 20 and 21 with T/R = '1') | refused | refused | sent |
+| Broadcast mode code that MIL Table I does not allow in broadcast (0, 2, 16, 18, 19) | refused | refused | sent |
+| Mode codes 0, 3, 19, 20 and 21 | refused | sent | sent |
+| Mode code 16 without the service request condition | refused | sent | sent |
+| Mode command on subaddress 0 | refused | sent | sent |
+| Data message to subaddress 0 or 8 | refused | sent | sent |
+| RT to RT transfer | refused | sent | sent |
+| RT to RT transfer whose command word 1 is a transmit command, whose command word 2 is a receive command or a command to subaddress 0 or 31, or whose two command words have the same RT address (MIL 4.3.3.6.3) | refused | refused | sent |
+| RT to RT bit of the control word with a mode command in command word 1 | refused | refused | sent as the mode command |
+| Broadcast data message other than a receive message to subaddress 29 | refused | refused, also subaddress 29 | sent |
+| Transmit command with the broadcast address (command word 1, or command word 2 of an RT to RT transfer) | refused | refused | sent |
+| Time message with time synchronization in a frame with an index above N-2, or less than 10 ms after the start of frame 0 (before the first tick: after the start) | refused | sent | sent |
+| Time message with bits 15 to 8 of data word 0 of the latched transmit buffer not zero, or a word count other than 3 + ceil(f / 2) | refused | sent | sent |
+
+The ECSS profile is the reset value and the profile of an ECSS-E-ST-50-13C mission. With `AllowOpenProfile_g` = false
+the value 10 selects the ECSS profile, so that no upset of the register makes the profile open. In the open profile a
+combination for which MIL defines no format is sent by the rules of the format that its fields name.
+
+**Time message.** A time message is a BC to RT message to subaddress 29, to one RT or in broadcast, whose data words
+the host writes into the transmit buffer of its descriptor (TimeData.Submit, ECSS 7.1.1a, 8.2.1.1). Data word 0
+carries the P-field, with the number f of fine octets in bits 1 and 0; the words of the coarse time are always sent,
+so the word count is 3 + ceil(f / 2) (I18). With time synchronization the host places the time message in a frame with
+an index of N-2 or less, at least 10 ms after the start of frame 0, and writes its data with the buffer switch of
+section 6.14.
+
+**Data wrap-around.** A BC to RT message to subaddress 30 and an RT to BC message from subaddress 30 with the same word
+count in one list send the words and receive them back (ECSS 8.7.4c); the host compares the received words with the
+words sent.
+
+**Responses.** The BC checks every word of a response: validity, sync type, the RT address of the status word,
+contiguity, the word count and the time-out `BC_TIMEOUT`. It stores the status words in descriptor words 9 and 10 and
+in the status table, sets result bit 5 (exception) for a status word with the message error, busy, subsystem flag,
+terminal flag, instrumentation or a reserved bit, and sets `BC_BUSY` for the busy bit. A status word with the message
+error or the busy bit and no data words after it is a response without data words: result code 0 with the exception
+bit, nothing published. Own words and words on the other bus are never taken as a response.
+
+### 6.14 Data and results of the BC
+
+**Transmit data.** A BC to RT message (also in broadcast) sends the transmit buffer that the BC latched for the frame
+(latch word bit 0). A buffer that the host completes during a frame therefore goes out at the earliest in the next
+frame, in all its messages of that frame alike (ECSS 8.4.1b, D23). The host updates descriptor `d` (control word at
+word address `d` x 16, latch word at `d` x 16 + 13, buffer `b` at the address of word 3 plus `b` x n) with this
+sequence:
+
+1. Read the control word: selected buffer `s` (bit 3). Read the latch word: latched buffer `l` (bit 0).
+2. If `l` differs from `s`, the latch has not taken the previous switch yet: wait for a later frame start (`BC_FRAME`)
+   and repeat from step 1.
+3. Write the data words into buffer `f` = not `s`.
+4. Write the control word with bit 3 = `f` and the other bits unchanged.
+
+Buffer `f` is neither selected nor latched while the host writes it, so no message of the BC reads it. The BC latches
+`f` in the latch window before the next frame whose list has the descriptor and sends it from that frame on; a switch
+written during that latch window acts one frame later.
+
+**On-demand messages.** A slot on demand sends its message only for a request (the pre-allocated bandwidth with
+unpopulated content of ECSS 7.3.1b and 7.4.1b). The host prepares the data with steps 1 to 3 and increments the
+request count (control word bits 11 to 8, modulo 16) in the control word write of step 4. The BC latches the request
+count with the buffer and sends the message once, in the next frame that has the slot; the done count (word 14 bits 3
+to 0) then equals the latched request count. Two increments within one frame give one message. A request whose
+message is not sent (a result with bit 14) stays: the done count is not written, and the message goes in the next
+frame that has the slot. A descriptor named by two slots of one frame is sent once for one request.
+
+**Receive data.** For RT to BC messages, transmit mode commands with a data word and the data words of an RT to RT
+transfer, the BC writes the received data words into the buffer that is not published. After a message without an
+error it publishes that buffer: first the result word with the buffer (word 8 bit 6), then the message count (word 11)
+incremented by one, then the frame count (word 12) (D9). The host reads descriptor `d` with this sequence lock:
+
+1. Read the message count C1 (word 11). C1 = 0: no message yet.
+2. Read the result word (word 8): published buffer `b` (bit 6).
+3. Read the n data words of buffer `b`, n the word count of the message.
+4. Read the message count C2. If C2 differs from C1, repeat from step 1; otherwise the words of step 3 are one complete
+   message without an error.
+
+The result word of an execution with an error keeps the published buffer in bit 6, so the sequence stays correct when
+an execution fails meanwhile.
+
+**Results.** After every execution, also one with an error and a message that was not sent, the BC writes the result
+word (word 8), the status words (words 9 and 10) and the frame count of the execution (word 12) (BC-DX-03). The
+ReadStatus and ReadData primitives of ECSS 7.3.2a and 7.4.2a follow from the descriptors of the transfers of a Set
+Data or Get Data identifier: NbNoResp is the number of their results with code 1, Status the OR of their status words
+(I24).
+
+| Code | Result | Code | Result |
+| --- | --- | --- | --- |
+| 0 | None | 8 | Transmitter not available (not enabled, disabled during the message, underrun, abort) |
+| 1 | No response | 9 | Memory double error |
+| 2 | Invalid word in the response | 10 | Not sent: frame guard |
+| 3 | Sync type (status word with data sync, data word with command sync) | 11 | Not sent: refused by the profile check |
+| 4 | Status word of another RT address | 12 | Not sent: line busy |
+| 5 | Data word not contiguous | 13 | Reserved |
+| 6 | Word count too low | 14 | Not published: double error in the message count |
+| 7 | Word count too high | 15 | Reserved |
+
+**Event records.** The BC writes an event record of 8 words into the log of section 6.5 for every execution and every
+message not sent when control word bit 4 enables records, and for every message with an error or not sent when
+`CONTROL.LOG_ERRORS` = 1. A record requests the interrupt `RECORD` when control word bit 5 enables it.
+
+| Record word | Content |
+| --- | --- |
+| 0, 1 | Command word 1; status word (descriptor word 9) |
+| 2 | 3 to 0: result code; 4: bus ('1' = B); 5: broadcast; 6: exception; 7: RT to RT transfer; 8: buffer; 14 to 9: data words transferred (0 to 32); 15: interrupt requested |
+| 3 | Data word of a mode command (sent or received), or the status word of the receiving RT of an RT to RT transfer; otherwise 0 |
+| 4 | Command word 2 of an RT to RT transfer, otherwise 0 |
+| 5, 6 | Time tag at the presentation of the command word, low and high half (microseconds, `TIME_TAG`) |
+| 7 | 7 to 0: frame number; 8: started late; 9: not sent; 14 to 10: '0'; 15: '1' (record of the BC) |
 
 ## 7. Protection scope
 
@@ -358,10 +705,17 @@ TMR for all other logic:
 
 | Part | Protection | Indication and test |
 | --- | --- | --- |
-| Buffer memory (`olo_ft_ram_sp_scrub`, 8192 words): descriptors, illegal command tables, event log, subaddress buffers | SECDED ECC of the Open Logic ft entities with a scrubber: a single error is corrected (on the way to the bus and to the host, and written back by the scrubber), a double error is detected and contained: it never reaches the bus or the host as valid data (see below) | `ECC_PROTOCOL`, `ECC_HOST`, `ECC_SCRUB` (counters per source), interrupt flags `ECC_SEC` and `ECC_DED`, BIT word bit 4 and the terminal flag, error codes 10 and 14 in the event record, SLVERR on a host read; `SCRUB_PASSES`, `SCRUB_OVR`; error injection through the `ErrInj` ports (section 4.6) |
-| Clock domain crossings and reset synchronisers | The core has one clock domain. The receiver inputs and the address straps enter through `olo_intf_sync`, the reset through `olo_base_reset_gen`, both with triplicated synchronisers (`SyncTmr_g` = true): three synchroniser chains and a majority voter. Their registers carry the Synplify attribute `syn_radhardlevel` = `none`, so the TMR of the synthesis tool adds no voters between the stages | none |
+| Buffer memory (`olo_ft_ram_sp_scrub`, 8192 words): descriptors, illegal command tables, event log, subaddress buffers, bus profile of the BC | SECDED ECC of the Open Logic ft entities with a scrubber: a single error is corrected (on the way to the bus and to the host, and written back by the scrubber), a double error is detected and contained: it never reaches the bus or the host as valid data (see below) | `ECC_PROTOCOL`, `ECC_HOST`, `ECC_SCRUB` (counters per source), interrupt flags `ECC_SEC` and `ECC_DED`, BIT word bit 4 and the terminal flag, error codes 10 and 14 in the event record of the RT, result codes 9 and 14 of the BC, SLVERR on a host read; `SCRUB_PASSES`, `SCRUB_OVR`; error injection through the `ErrInj` ports (section 4.6) |
+| Clock domain crossings and reset synchronisers | The core has one clock domain. The receiver inputs, the address straps and the tick of the BC enter through `olo_intf_sync`, the reset through `olo_base_reset_gen`, both with triplicated synchronisers (`SyncTmr_g` = true): three synchroniser chains and a majority voter. Their registers carry the Synplify attribute `syn_radhardlevel` = `none`, so the TMR of the synthesis tool adds no voters between the stages | none |
+| Role state of the BC | Two copies, the role and its complement. Copies that are not complementary make the BC inactive in the same cycle: its transmission ends within the word in progress and the core returns to the RT role with the RT disabled, so an upset of either copy never makes the core a bus controller (BC-RO-04) | `BC_ROLE_ERR`; error injection through `ErrInj_RoleFlip` (section 4.6) |
 | State machines | Recovery state through the `when others` branch and the reset; the fail-safe timer of each bus cuts a transmission after 700 us whatever the state of the protocol (MIL 4.4.1.3) | `BUS_STATUS.FAIL_SAFE`, BIT word bits 2 and 3 |
 | All other logic: registers of the control and data paths, counters, pointers, pipeline registers and the register file | TMR of the synthesis tool (for example `syn_radhardlevel` = `tmr` with Synplify, or the equivalent setting of the tool chain). The core adds no protection of its own for this logic; without TMR, an upset in it is not covered | synthesis report |
+
+The buffer memory, the role state and the fail-safe timer are verified by test, through the `ErrInj` ports and the
+tests of the codec. The triplicated synchronisers in the core, the recovery of the state machines through their
+`when others` branches, the TMR of all other logic and the case beyond the protection scope described below are
+established by design analysis; they are not verified by test, since they need an internal upset that the port-level
+benches cannot inject.
 
 A double error is contained per region of the buffer memory (D14):
 
@@ -411,6 +765,36 @@ sequence lock state for that subaddress (section 6.3); the next valid message is
 A reset of the core repairs every word too, since it initialises the whole buffer memory, but it also resets the
 configuration.
 
+**Bus controller.** A double error in a word of the bus profile that the BC reads is contained as well (D14,
+CORE-BC-03), and counted and flagged as every other double error:
+
+| Double error in | Consequence |
+| --- | --- |
+| Frame table entry, read by the latch walk | The frame has no messages; `BC_NOT_SENT` |
+| Slot | The descriptor of the slot is unknown: nothing is written into it, and the frame has no further messages; `BC_NOT_SENT` |
+| Control word, read by the latch walk | Latch word bit 5; the message is not sent in that frame (result code 9) |
+| Word read for the message: descriptor words 0 to 3, the result word, the latch word, the done count, the status table entry of a slot with the service request condition, data word 0 of a time message | The message is not sent: result code 9, `BC_NOT_SENT` |
+| Transmit data word k | The transmission ends before that word: k data words are sent, result code 9 |
+| Message count, read for the publication | The message is sent but its data is not published: result code 14 |
+
+The host rewrites the words it owns (frame table entries, slots, descriptor words 0 to 7, transmit buffers); the BC
+writes the result, the status words, the frame count and the latch word again with the next execution or latch walk.
+The message count, the done count and the status table entries are read by the BC before it writes them and keep a
+double error, also across a stop and a start: every later execution of that descriptor ends with result code 14 or 9,
+and a slot with the service request condition to that RT with code 9, until the word is written. The BC writes a
+status table entry with the next valid status word of its RT; the host writes such a word while the BC is inactive,
+after a stop: the message count and the status table entry with 0, the done count with the request count of the
+control word (BC-FT-06). After the repair of a message count, the next message publishes with the count 1.
+
+**Beyond the protection scope.** An upset that the TMR of the synthesis tool does not mask is outside the protection
+of the core. One such case of the bus controller lasts until the host acts: the flag of the BC that marks a slot fetch
+in progress, stuck at '1', stops the execution of the message lists. The frames go on with their synchronization
+messages, and `BC_FRAME_COUNT` and `BC_STATUS.FRAME_NUM` advance, but no slot is executed: the result words and the
+frame counts (word 12) of the descriptors stay unchanged. The host detects it from a descriptor that is executed in
+every frame: its frame count stays behind `BC_FRAME_COUNT` by more than two frames while `BC_STATUS.ACTIVE` = 1. The
+host recovers with `BC_COMMAND.STOP` and then `BC_COMMAND.START`; a role error ends the state as well. This case is
+established by design analysis, not verified by test.
+
 The integrator:
 
 - enables the TMR of the synthesis tool for the core and the logic around it,
@@ -431,7 +815,8 @@ All values are at the core ports, measured in simulation by the test cases of th
 [core verification report](../hdl/o1553_core/docs/verification_report.md) unless stated otherwise. `H` = `ClkFreq_g` /
 2 MHz is the number of cycles of a half bit. The [RT verification report](../hdl/o1553_rt/docs/verification_report.md)
 (section 3) gives the timing of the remote terminal measured in all its configurations: response time, mode code
-indications, time-outs and its requests on the memory port.
+indications, time-outs and its requests on the memory port; the [BC verification
+report](../hdl/o1553_bc/docs/verification_report.md) (section 3) the timing checks of the bus controller.
 
 ### 8.1 Response time
 
@@ -499,6 +884,33 @@ configuration: 324 to 436 complete receive reads, 40 or 41 of them repeated afte
 message; 161 to 198 transmit buffer versions with 731 to 904 waits for `TX_IN_USE`, every transmitted message one
 complete version.
 
+### 8.5 Bus controller
+
+| Quantity | Value |
+| --- | --- |
+| Frame period | Exactly `D` between the mid-sync crossings of the command words of consecutive synchronization messages |
+| Frame start signal | `Bc_FrameSync` exactly `txLatency` = 2 cycles before the start of the sync of the synchronization message; the frame start (its mid-sync crossing) 3`H` + 2 cycles after `Bc_FrameSync` |
+| Frame 0 after the tick | `Bc_FrameSync` `BC_TS_DELAY` + `SyncStages_g` + 5 cycles after the first clock edge at which `Bc_TimeTick` is '1', `BC_TS_DELAY` + 4 cycles after the command `BC_COMMAND.TICK` (measured within `BC_TS_DELAY` + 40 cycles of its write at the host port), when the latch walk and the message in progress are complete by then |
+| Last frame without a tick | Ends `BC_TICK_TIMEOUT` + 0 to 10 us after the previous tick |
+| Timed slot | Mid-sync crossing of its command word exactly its start time after the frame start |
+| Gap | Exactly `BC_GAP` after a word of the BC; after a received word 0.5 to 2 cycles longer, never shorter |
+| No-response time-out | A status word whose mid-sync crossing comes up to `BC_TIMEOUT` after the reference crossing of the last word before it is a response, a later one is no response, accurate to about 1.5 cycles. Without any line activity the next command starts `BC_TIMEOUT` + `SyncStages_g` + `F` + 6 cycles + `txLatency` after the reference crossing |
+| Word count | Too low: decided 21.0 us after the event of the last word received; too high: the line still active 2.0 us after the reference crossing of the last expected word |
+| Latch walk | At most 6 cycles per slot plus about 3 x (`MemLatency` + 3) cycles: 256 slots in less than 100 us at 16 MHz and 16 us at 100 MHz. `BC_LATCH_TIME` = 200 us (the reset value) covers 256 slots at every clock frequency; with 20 us a list of 256 slots starts late below 38.4 MHz |
+| First frame after the start | When the latch walk of its list is complete; a start right after a message of the RT delays it by at most `MemLatency` + 26 cycles (the last memory jobs of the RT) |
+| Role error | The transmission of the BC ends within the word in progress, at most 20 us + `txLatency` + 2 cycles after the error; no further word on either bus |
+
+The worst-case duration of a message, from the presentation of its command word to the earliest presentation of the
+next one, decides the frame guard (section 6.12):
+
+`txLatency` + 40`H` x `w_bc` + r x (`BC_TIMEOUT` + 37`H`) + 40`H` x `w_rt` + `BC_GAP` cycles
+
+with `w_bc` the words that the BC sends (command words, data words), `w_rt` the data words that the RTs send and r the
+number of status words expected (0, 1 or 2). A message of 32 data words to one RT with the reset values takes at most
+about 700 us. A request of the BC on the memory port waits behind host accesses and, once at its start, behind the
+last jobs of the RT; the timing above was verified with a memory that holds the requests of the BC back at random
+(`o1553_bc` verification report, section 2).
+
 ## 9. Integration constraints
 
 | Constraint | Reason |
@@ -508,7 +920,7 @@ complete version.
 | One transceiver per bus with the logic contract of section 4.3; zero crossings at the receiver outputs within +/- 150 ns of their nominal intervals; the echo of an own word, if the transceiver passes it, within 1.0 us | Word validation and own-word marking of the decoder (MIL 4.5.2.1.2.1, 4.5.2.2.2.1) |
 | `CONTROL.MON_EN` cleared for a transceiver without an echo | Otherwise every transmitted word is a loopback error and sets the terminal flag |
 | Address straps with odd parity at the terminal connector; address 0 to 30 | ECSS 5.5.2; an invalid address makes the RT silent (MIL 30.3) |
-| `set_false_path` from `Bus_RxP`, `Bus_RxN`, `Rt_Addr`, `Rt_AddrParity` and `Rst`, or the Open Logic constraint scripts of `olo_intf_sync` and `olo_base_reset_gen` (AMD Vivado) | The inputs and the reset enter triplicated synchronisers |
+| `set_false_path` from `Bus_RxP`, `Bus_RxN`, `Rt_Addr`, `Rt_AddrParity`, `Bc_TimeTick` and `Rst`, or the Open Logic constraint scripts of `olo_intf_sync` and `olo_base_reset_gen` (AMD Vivado) | The inputs and the reset enter triplicated synchronisers |
 | Output flip-flops of `Bus_TxP`, `Bus_TxN` and `Bus_TxInh` placed in the I/O blocks | The transmit signals come from registers; equal delays keep the zero crossings of the transmitter within its tolerance (MIL 4.5.2.1.1.2) |
 | TMR of the synthesis tool enabled for the core | The core protects its buffer memory and synchronisers itself and relies on TMR for all other logic (section 7) |
 | Safe implementation of state machines enabled in the synthesis tool | Keeps the `when others` recovery of the state machines (section 7) |
@@ -517,36 +929,45 @@ complete version.
 | Time-outs of the interconnect between the host and the core longer than 130 cycles of `Clk` | A read of a word with a double error is answered with SLVERR after 128 cycles (section 7) |
 | The event log is served before 255 records are unread | A further record overwrites the oldest unread one (section 6.5) |
 | Records with error code 10 or 14 are served with the repair of section 7 | A double error in a status word or a message count stays until the host repairs the descriptor |
+| `BC_TIMEOUT` / `ClkFreq_g` - `t_rx` - `t_tx` within 14 to 22 us, or 18 to 30 us with one bus repeater | The time-out of the BC is measured at the core ports; at point A the transceiver delays shorten it (section 4.3, MIL 4.3.3.9, ECSS 6.2.2a) |
+| `Bc_TimeTick` with pulses and pauses of at least two cycles of `Clk` | A rising edge after two cycles of '0' is a tick (section 4.7) |
+| `Bc_FrameSync` and `Bc_FrameNum` registered before they leave the device or enter another clock domain | Combinational outputs (section 4.7) |
+| `ErrInj_RoleFlip` tied to '0' in a flight design | Test input of the role protection (section 4.6) |
+| The messages of each frame fit into `D` - `BC_LATCH_TIME` by their worst-case durations; `BC_TS_DELAY` covers the longest message of the last frame and the gap | A message that would run into the latch window is not sent; the time synchronization message waits for the message in progress (sections 6.12, 8.5) |
+| While the BC is active, the host changes only control words, free transmit buffers and the frame table entries of frames other than the current and the next one | The BC reads the rest of the bus profile at any time (section 6.11) |
+| `CONTROL.RT_EN` = 0 before `BC_COMMAND.START`; set again by the host after a stop or a role error | The BC starts only with the RT disabled, and the RT stays disabled after the BC role (section 6.10) |
 
 ## 10. Conformance
 
 ### 10.1 Scope
 
-Release 0.1.0 of Open1553 is a MIL-STD-1553B remote terminal on a dual standby redundant bus with the RT functions of
-the ECSS-E-ST-50-13C services. It implements every RT clause of MIL-STD-1553B (Notice 2) and of the data link layer of
-ECSS-E-ST-50-13C, the digital part of the physical layer, and the RT side of the ECSS services listed in section 10.4.
-The bus controller (phase b), the bus monitor (phase c) and the data block transfer engines (phase d) are later phases;
-their clauses are not implemented in this release. The analogue parts of the bus (transceivers, transformers, stubs,
-cables, connectors) are outside the core. The [compliance matrix](compliance.md) lists the requirements and test cases
-of every clause.
+Release 0.2.0 of Open1553 is a MIL-STD-1553B terminal on a dual standby redundant bus that runs as a remote terminal
+or, with `IncludeBc_g`, as a bus controller, one role at a time, with the RT and the BC functions of the
+ECSS-E-ST-50-13C services. It implements every RT and every BC clause of MIL-STD-1553B (Notice 2) and of the data link
+layer of ECSS-E-ST-50-13C, the digital part of the physical layer, and the ECSS services listed in section 10.4. The
+requirements of ECSS-E-ST-50-13C on a bus controller hold with the ECSS profile of the BC, its reset value (section
+6.13). The bus monitor (phase c) and the data block transfer engines (phase d) are later phases; their clauses are not
+implemented in this release. The analogue parts of the bus (transceivers, transformers, stubs, cables, connectors) are
+outside the core. The [compliance matrix](compliance.md) lists the requirements and test cases of every clause.
 
 ### 10.2 MIL-STD-1553B
 
-| Clauses | Content | Open1553 0.1.0 |
+| Clauses | Content | Open1553 0.2.0 |
 | --- | --- | --- |
 | 4.2, 4.3.1 to 4.3.3.5.3.12, 4.3.3.5.4 | Data bus operation, data form, bit priority, modulation, data code, bit rate, word size and word formats | Implemented |
-| 4.3.3.5.1.7 to 4.3.3.5.1.7.17, 30.4.2.1, 30.4.3, 30.4.4 | Mode codes of Table I | Implemented: all mode codes are decoded and executed; dynamic bus control is rejected (I7), the self test runs in the host application (I6), the selected transmitter shutdown serves the two buses of the core (I5) |
-| 4.3.3.6 to 4.3.3.6.7.4, 30.4.1, 30.6, 30.8 | Message formats, broadcast | Implemented for the RT: every format including broadcast and RT to RT transfers (I1, I2); the BC side is phase b |
+| 4.3.3.5.1.7 to 4.3.3.5.1.7.17, 30.4.2.1, 30.4.3, 30.4.4 | Mode codes of Table I | Implemented: the RT decodes and executes all mode codes; dynamic bus control is rejected (I7), the self test runs in the host application (I6), the selected transmitter shutdown serves the two buses of the core (I5). The BC sends them as its profile allows (section 6.13) |
+| 4.3.3.6 to 4.3.3.6.7.4, 30.4.1, 30.6, 30.8 | Message formats, broadcast | Implemented: the RT and the BC handle every format including broadcast and RT to RT transfers (I1, I2); the profile of the BC selects the formats it sends (I22, D25) |
+| 4.3.3.7 | Intermessage gap | Implemented: `BC_GAP`, at least 4.0 us, measured at the core ports (I19, section 4.3) |
 | 4.3.3.8 | Response time | Implemented, measured at the core ports (I11, section 4.3) |
-| 4.3.3.9 | Minimum no-response time-out | Implemented for the receiving RT of an RT to RT transfer (30.9); the BC time-out is phase b |
-| 4.4.1.1 to 4.4.1.3 | Word validation, transmission continuity, terminal fail-safe | Implemented |
+| 4.3.3.9 | Minimum no-response time-out | Implemented: the time-out of the BC (`BC_TIMEOUT`, at least 14.0 us at the ports, I19, section 4.3) and of the receiving RT of an RT to RT transfer (30.9) |
+| 4.4.1.1 to 4.4.1.3 | Word validation, transmission continuity, terminal fail-safe | Implemented; in the BC role the host releases a transmitter cut by the fail-safe timer (I20) |
+| 4.4.2, 30.4.2.2 | Bus controller operation, bus controller mode codes | Implemented: message lists in frames, status word checks, no automatic retries, transmission only on an idle line; every mode code of Table I can be sent (MIL and open profiles), dynamic bus control ends the BC role after an acceptance (I21) |
 | 4.4.3.1 to 4.4.3.6 | Remote terminal operation: superseding, invalid and illegal commands (I8), valid and invalid data reception | Implemented |
-| 4.6.3 to 4.6.3.2 | Dual standby redundant data bus | Implemented |
+| 4.6.3 to 4.6.3.2 | Dual standby redundant data bus | Implemented; the BC sends on one bus at a time, chosen per message (section 6.13) |
 | 30.3, 30.5.1 to 30.5.3, 30.7, 30.9 | Unique address (I12), status word, busy bit (I9), data wrap-around, RT to RT validation | Implemented |
 | 4.5.2.1.1.2, 4.5.2.2.1.2 | Output waveform | Partly: the timing of the transitions in the core; amplitude, waveform and noise belong to the transceiver |
 | 4.5.2.1.2.1, 4.5.2.2.2.1 | Input waveform compatibility | Partly: the zero-crossing deviation in the decoder; the other properties belong to the transceiver |
 | 4.5.2.1.2.4, 4.5.2.2.2.4 | Noise rejection | Partly: word validation in the core, verified in simulation; the noise rejection test needs the transceiver (TRL 4) |
-| 4.3.3.7, 4.4.2, 30.4.2.2 | Intermessage gap, bus controller operation, BC mode codes | Not implemented: bus controller, phase b |
 | 4.4.4 | Bus monitor operation | Not implemented: bus monitor, phase c |
 | 4.1, 4.5.1, 4.5.2 (other clauses), 4.6.1, 4.6.2, 30.10 | Test and operating requirements, bus and terminal electrical characteristics, isolation, single event failures of the bus routing, connectors | Outside the core (target device, transceiver, harness and board) |
 | 30.1, 30.2 | Option selection and application | No requirement on a terminal |
@@ -555,55 +976,62 @@ of every clause.
 
 The applicability matrix and statement of non-compliance of ECSS 5.2a and 6.1a for the core:
 
-| Clauses | Content | Open1553 0.1.0 |
+| Clauses | Content | Open1553 0.2.0 |
 | --- | --- | --- |
 | 5.3a to d, 5.4, 5.5.1, 5.5.3 | Data bus characteristics, terminal characteristics, connectors and pin allocation | Not applicable to the core: harness, transceiver and board |
 | 5.3e, f | Redundant or non-redundant data bus | Implemented: two buses, either one disabled by `CONTROL.BUS_EN` |
 | 5.5.2 | Address straps and parity | Implemented in the core; the straps are on the board |
 | 5.6a | Transmission method | Implemented |
 | 6.2.1.1a | Data word formats | Implemented |
-| 6.2.1.2.1b, 6.2.1.2.2, 6.2.1.2.3b, 6.2.1.2.4b, 6.2.1.2.5 | Mode code usage and reaction of the RT, terminal status word | Implemented (I4 to I7, I9, I10) |
-| 6.2.1.2.1a, 6.2.1.2.3a, 6.2.1.2.4a, 6.5a | Requirements on the bus controller | Not implemented: bus controller, phase b |
-| 6.2.2a | Messages and response time-out | Implemented for the RT; the RT also supports RT to RT transfers, which the ECSS profile of the bus controller does not use (I1) |
-| 6.3a | Terminal operation | Implemented |
-| 6.4a to d | Subaddress usage | Implemented with the default tables (I8); the ECSS services of section 6.9 |
+| 6.2.1.2.1b, 6.2.1.2.2, 6.2.1.2.3b, 6.2.1.2.4b, 6.2.1.2.5 | Mode code usage and reaction of the RT, terminal status word | Implemented (I4 to I7, I9, I10); the BC reports a status word with the busy bit (6.2.1.2.5a.7, `BC_BUSY`) |
+| 6.2.1.2.1a, 6.2.1.2.3a, 6.2.1.2.4a | Mode commands of the bus controller | Implemented in the ECSS profile of the BC: mode commands only on subaddress 31, mode code 16 only with the service request condition, the mode codes that are not recommended refused (section 6.13) |
+| 6.5a | No automatic retries | Implemented: the BC sends each message of a slot at most once, in every profile |
+| 6.2.2a | Messages and response time-out | Implemented: the time-out of the BC is `BC_TIMEOUT`, 14 to 22 us or 18 to 30 us at point A as the integrator chooses it (I19, section 4.3); the ECSS profile of the BC sends no RT to RT transfer, and the RT supports them for other missions (I1) |
+| 6.3a | Terminal operation | Implemented for the RT and the BC |
+| 6.4a to d | Subaddress usage | Implemented with the default tables of the RT (I8) and the ECSS services of section 6.9; the ECSS profile of the BC refuses data messages to subaddresses 0 and 8 |
 
-The core meets every requirement on a remote terminal in sections 5 and 6 that concerns its logic; there is no
-statement of non-compliance for these clauses. The requirements on the bus controller are not implemented in release
-0.1.0.
+The core meets every requirement on a remote terminal and on a bus controller in sections 5 and 6 that concerns its
+logic, the requirements on the bus controller with its ECSS profile; there is no statement of non-compliance for these
+clauses.
 
 ### 10.4 ECSS-E-ST-50-13C: functions and services
 
-The selection of ECSS Annex A, Table A-1, for an RT with Open1553 0.1.0:
+The selection of ECSS Annex A, Table A-1, for an RT and a BC with Open1553 0.2.0:
 
-| Function or service | Clauses | Open1553 0.1.0 |
+| Function or service | Clauses | Open1553 0.2.0 |
 | --- | --- | --- |
-| Time distribution | 8.2.1.2a to e, 7.1.1a | RT side implemented: time message on subaddress 29, copy to subaddress 29 transmit (I13), delivery by record and interrupt. The BC side (8.2.1.1) is phase b |
-| Time synchronization | 8.2.2.2a to c, 7.1.2a | RT side implemented: mode code 1 with `Rt_TimeSync` and the flag `TIME_SYNC`. The order of time message and synchronisation (8.2.2.2d) belongs to the host application. The BC side (8.2.2.1) is phase b |
-| Communication synchronization | 8.3.1.2a, b, 8.3.2.2a, b, 7.2.1a | RT side implemented: mode code 17 with `Rt_FrameSync`, `SYNC_DATA`, the frame number in subaddress 1 transmit word 1. The BC side (8.3.1.1, 8.3.2.1) and the accurate message transfer (8.3.3) are phase b |
-| Set data, get data | 8.4, 8.5 | RT side: receive and transmit subaddresses with consistent buffers (8.5.2a, section 6.3 and 6.4). The BC side is phase b |
-| Data block transfer | 8.6 | Consistent acquisition transfer request (8.6.2.2e) implemented; the transfer engines are phase d, until then the host software runs the protocol |
-| Terminal management | 8.7.1 to 8.7.4 | RT side implemented: RT health word (I3), terminal configuration commands (I14), data wrap-around. The BC side of the data wrap-around (8.7.4c) is phase b |
+| Time distribution | 8.2.1.1a to e, 8.2.1.2a to e, 7.1.1a | RT side implemented: time message on subaddress 29, copy to subaddress 29 transmit (I13), delivery by record and interrupt. BC side implemented: the time message is a BC to RT message to subaddress 29, to one RT or in broadcast, with the data words of the host (TimeData.Submit); the ECSS profile checks its frame window and its word count (I18, section 6.13) |
+| Time synchronization | 8.2.2.1a to g, 8.2.2.2a to c, 7.1.2a | RT side implemented: mode code 1 with `Rt_TimeSync` and the flag `TIME_SYNC`; the order of time message and synchronisation (8.2.2.2d) belongs to the host application. BC side implemented: mode code 1 in broadcast `BC_TS_DELAY` after the tick of the time master, from `Bc_TimeTick` or `BC_COMMAND.TICK` (I15, section 6.12) |
+| Communication synchronization | 8.3.1.1a to l, 8.3.1.2a, b, 8.3.2.1a to h, 8.3.2.2a, b, 8.3.3a to c, 7.2.1a | RT side implemented: mode code 17 with `Rt_FrameSync`, `SYNC_DATA`, the frame number in subaddress 1 transmit word 1. BC side implemented: frames with time synchronization (the second method of 8.3.1.1c: the last frame ends at the tick) and without, the frame synchronization message, `Bc_FrameSync` with `Bc_FrameNum` (I16, I17), the accurate message transfer with timed slots (section 6.13) |
+| Set data, get data | 8.4, 8.5, 7.3, 7.4 | RT side: receive and transmit subaddresses with consistent buffers (8.5.2a, sections 6.3 and 6.4). BC side implemented: descriptors with two buffers, the latch at the end of each frame (D23), the frame guard, the results per message; the ReadStatus and ReadData values follow from the results in the host software (I23, I24, section 6.14) |
+| Data block transfer | 8.6 | Consistent acquisition transfer request (8.6.2.2e) implemented; the transfer engines of the RT and the BC are phase d, until then the host software runs the protocol |
+| Terminal management | 8.7.1 to 8.7.4 | RT side implemented: RT health word (I3), terminal configuration commands (I14), data wrap-around. BC side of the data wrap-around (8.7.4c) implemented: a BC to RT and an RT to BC message on subaddress 30 in one list; the host compares the words (section 6.13) |
 
 ### 10.5 Managed parameters
 
-Values of the managed parameters of ECSS Annex A, Table A-2, that concern the RT:
+Values of the managed parameters of ECSS Annex A, Table A-2, that concern the core:
 
-| Parameter | Open1553 0.1.0 |
+| Parameter | Open1553 0.2.0 |
 | --- | --- |
 | Redundant or non-redundant bus | Either: `CONTROL.BUS_EN`; the transmitter shutdown and override mode codes are implemented |
-| Use of the dynamic bus control mode command | Rejected with the status bit 0 (I7); legal in the default table, illegal by table if not used |
+| Use of the dynamic bus control mode command | RT: rejected with the status bit 0 (I7); legal in the default table, illegal by table if not used. BC: refused in the ECSS profile; in the MIL and open profiles an acceptance ends the BC role (I21) |
 | Use of the inhibit terminal flag mode command | Implemented, with the override and the terminal flag bit |
 | Use of the reset remote terminal mode command; RT and subsystem reset time | Implemented; the RT resets within a few cycles after its status word and answers again unless the host keeps it disabled while the subsystem resets (I4); the reset time of the subsystem is defined by the application |
 | Use of the transmit vector word mode command; content of the vector word | Implemented; the content is the application's (`VECTOR`) |
 | Use of the service request bit, of the subsystem flag bit | Set by the host (`TERM_COND`) |
-| Time format (P-field); time message in broadcast or direct | Words 0 to 4 of the time message are copied unchanged, whatever their format; broadcast and direct time messages are accepted (I2) |
+| Use of bus repeaters | The BC time-out `BC_TIMEOUT` is set for 14 to 22 us or, with one bus repeater, 18 to 30 us at point A (section 4.3); the RT accepts either |
+| Time format (P-field); time message in broadcast or direct | RT: words 0 to 4 of the time message are copied unchanged, whatever their format; broadcast and direct time messages are accepted (I2). BC: the host writes the P-field and the time; the ECSS profile checks the word count against the P-field (I18); broadcast or direct by command word 1 |
 | Delay of the received time indication | The record and the interrupt `RECORD` of subaddress 29 follow the publication of the time message (section 8.3) |
+| Nominal period of time synchronization requests | The period of the tick of the time master at `Bc_TimeTick` or `BC_COMMAND.TICK`; a tick missing for `BC_TICK_TIMEOUT` is reported (section 6.12) |
+| Delay and jitter from the time synchronization request | The sync of mode code 1 starts `BC_TS_DELAY` + `SyncStages_g` + 7 cycles after the first clock edge at which `Bc_TimeTick` is '1' (one cycle of jitter against the asynchronous tick), when the delay covers the message in progress and the gap (I15, section 8.5) |
 | Delay and jitter of the synchronization indications | `RESP_TIME` - 3`H` - 2 cycles after the reference crossing of the mode command or its data word, +/- 1 cycle (section 8.3) |
+| Communication frames per second or per time synchronization cycle | `BC_FRAMES.N`, 1 to 256 (2 to 256 with time synchronization), frame duration `BC_FRAME_TIME` |
+| Method of the frame duration adjustment | The last frame of a cycle ends at the tick, all others last `D` (the second method of ECSS 8.3.1.1c) |
+| Delay and jitter from the synchronization indication of the BC to the frame synchronization message | `txLatency` = 2 cycles from `Bc_FrameSync` to the start of the sync, without jitter (I16) |
 | Time to copy the frame number to subaddress 1 transmit | None: current from the presentation cycle of mode code 17 on |
+| Use of the accurate message transfer; message delays | Timed slots with a start time of 0 to 2^20 - 1 us after the frame start, exact to the clock cycle at the core ports (section 6.13) |
 | Output data buffer refresh time | The host's sequence of section 6.4; a new buffer is sent from the next transmit command after the control word write |
 | Deep or flat subaddressing for data distribution | Host software until the engines of phase d |
-| Nominal period of time synchronization, communication frames per second or per cycle, frame duration adjustment, accurate message transfer, bus repeaters | Parameters of the bus controller and the mission; the RT accepts any |
 
 ### 10.6 Interpretations
 
@@ -618,7 +1046,7 @@ architecture (section 6) state; the module specifications add the interpretation
 | I4 | Reset remote terminal | Status word, reset of the protocol state, silent until the reset is complete; a longer silent period by the host |
 | I5 | Selected transmitter shutdown | Data word 0 bus A, 1 bus B; never the bus of the command |
 | I6 | Initiate self test | Indication to the host; the RT keeps answering normally |
-| I7 | Dynamic bus control | Offer rejected; the terminal never becomes a bus controller |
+| I7 | Dynamic bus control | Offer rejected; the RT never becomes a bus controller by a mode command |
 | I8 | Illegal command detection | Tables in the buffer memory with defaults |
 | I9 | Busy bit | Set by the host; transmit data withheld, receive data not published, mode codes executed |
 | I10 | Status word reset | Mode codes 2 and 18 leave the status word unchanged; persisting conditions set their bits again |
@@ -626,6 +1054,16 @@ architecture (section 6) state; the module specifications add the interpretation
 | I12 | Address 31 on the straps | Invalid address |
 | I13 | Partial time message | Words beyond the word count read 0 |
 | I14 | Word ranges of subaddress 1 | Tables 8-7 and 8-9 apply; words 0 and 1 used by the hardware |
+| I15 | Time synchronization message after the tick | `BC_TS_DELAY` after the tick, exact to the clock cycle when the delay covers the message in progress and the gap; otherwise after them, reported as late |
+| I16 | Frame start signal | `Bc_FrameSync` `txLatency` cycles before the sync of the synchronization message |
+| I17 | Frame numbers without a tick | Frames continue every `D`, the numbers counting on modulo 256 |
+| I18 | Time message | The words of the coarse time are always sent: word count 3 + ceil(f / 2); window from 10 ms after frame 0 to the frame with index N-2 |
+| I19 | Measuring point of the BC gap and time-out | Core ports; the transceiver delays change them at point A (section 4.3) |
+| I20 | Fail-safe of a BC | The host releases a cut transmitter (`BC_COMMAND.FS_CLR`) |
+| I21 | Dynamic bus control at the BC | Refused in the ECSS profile; in the MIL and open profiles the BC ends after an acceptance |
+| I22 | Broadcast at the BC | ECSS profile: the broadcast mode commands of Table I and the time message; MIL profile: the broadcast mode commands |
+| I23 | Set Data and Get Data timing | The latch at the end of each frame for the data of the host; the frame guard keeps every transfer within its frame |
+| I24 | ReadStatus and ReadData | Computed by the host software from the results of the descriptors of an identifier |
 
 ## 11. Verification and tools
 
@@ -642,4 +1080,5 @@ python run.py --compile-order               # compile_order.txt of the synthesis
 
 Every module has a specification, an architecture, a verification plan and a verification report in
 `hdl/<module>/docs/`. The core tests in `hdl/o1553_core/tb` drive only the ports of `o1553_core`: a bus model on both
-buses, written independently of the RTL, as bus controller and second RT, and the UVVM AXI4-Lite VVC as the host.
+buses, written independently of the RTL, as bus controller and second RT of the RT role, the remote terminal model of
+the repository bench on both buses as the remote terminals of the BC role, and the UVVM AXI4-Lite VVC as the host.

@@ -11,21 +11,23 @@ with scrubbing).
 
 ## Status
 
-**Technology readiness level: TRL 3** (fully verified by simulation) for the remote terminal (phase a): the bus
-interface `o1553_codec`, the remote terminal `o1553_rt`, the host interface `o1553_host` and the core top level
-`o1553_core`, each with its specification, architecture, verification plan and verification report. The 201 tests of
-the four testbenches pass in GHDL and in QuestaSim, with and without code coverage. They run the RT protocol on both
-buses against bus models written from the standards: the mode codes, the response and time-out timing, RT to RT
-transfers, commands that supersede a message on the other bus, invalid words and gaps on the bus, shut-down
-transmitters, the programming sequences of the user guide on the host port, and single and double bit errors injected
-into the buffer memory. Code coverage is closed or every remaining miss is justified ([coverage](docs/coverage.md)).
-The [compliance matrix](docs/compliance.md) assigns every clause of both standards to a building block of the
-architecture or marks it out of scope, and traces every clause in the scope of the remote terminal to its requirements
-and test cases. The core has not been tested on hardware and has no flight heritage; see [what the levels
-mean](https://openspacehdl.org/trl/) and the steps to the next level in the
+**Technology readiness level: TRL 3** (fully verified by simulation) for the remote terminal (phase a) and the bus
+controller (phase b): the bus interface `o1553_codec`, the remote terminal `o1553_rt`, the bus controller `o1553_bc`,
+the host interface `o1553_host` and the core top level `o1553_core`, each with its specification, architecture,
+verification plan and verification report. The 331 tests of the testbenches pass in GHDL and in QuestaSim, with and
+without code coverage. They run the RT protocol on both buses against bus models written from the standards (the mode
+codes, the response and time-out timing, RT to RT transfers, superseding commands, invalid words and gaps, shut-down
+transmitters), and the BC with its communication frames, time synchronization, message lists and every message format
+against a remote terminal model, with no-response, late and invalid responses; the role change between RT and BC with
+an injected role error; the programming sequences of the user guide on the host port; and single and double bit errors
+injected into the buffer memory. Code coverage is closed or every remaining miss is justified
+([coverage](docs/coverage.md)). The [compliance matrix](docs/compliance.md) assigns every clause of both standards to
+a building block of the architecture or marks it out of scope, and traces every clause in the scope of the remote
+terminal and the bus controller to its requirements and test cases. The core has not been tested on hardware and has
+no flight heritage; see [what the levels mean](https://openspacehdl.org/trl/) and the steps to the next level in the
 [roadmap](docs/roadmap.md#technology-readiness). The [user guide](docs/user_guide.md) describes the integration, the
-programming sequences of the host and the conformance. The bus controller and the bus monitor follow in phases b and
-c.
+programming sequences of the host and the conformance. The bus monitor and the data block transfer engines follow in
+phases c and d.
 
 ## Documentation
 

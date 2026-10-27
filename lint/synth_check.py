@@ -2,9 +2,11 @@
 # Copyright (c) 2026 by Julian Schneider
 # Authors: Julian Schneider
 # ---------------------------------------------------------------------------------------------------
-"""Synthesis check of Open1553 with GHDL: elaborates and synthesises o1553_codec, o1553_rt and o1553_host at the ends of
-the clock range and at the nominal clock with every synchroniser length (o1553_rt also at both ends of its memory
-latency, o1553_host at both ends of its memory latency and with the scrub pacer), and checks that clock frequencies
+"""Synthesis check of Open1553 with GHDL: elaborates and synthesises o1553_codec, o1553_rt, o1553_bc and o1553_host at
+the ends of the clock range and at the nominal clock with every synchroniser length (o1553_rt and o1553_bc also at both
+ends of their memory latency, o1553_bc with and without the open profile, o1553_host at both ends of its memory latency
+and with the scrub pacer), o1553_core in the same ranges without and with the BC (IncludeBc_g, also with the open
+profile), and checks that clock frequencies
 outside the rule CD-CF-01 and a scrub period below 1 ms stop with the message of the core.
 
 Usage: python lint/synth_check.py [-j N]
@@ -44,6 +46,16 @@ def configs():
             for m in (1, 8)]
     cfg += [("o1553_rt", {"ClkFreqHz_g": "125000000", "SyncStages_g": "2", "MemLatency_g": "3"}, CLK_MSG)]
 
+    def bc(f, sync, lat, allow):
+        return {"ClkFreqHz_g": str(f), "SyncStages_g": str(sync), "MemLatency_g": str(lat),
+                "AllowOpenProfile_g": "true" if allow else "false"}
+
+    cfg += [("o1553_bc", bc(f, 2, 3, False), None) for f in (16_000_000, 100_000_000, 400_000_000)]
+    cfg += [("o1553_bc", bc(100_000_000, s, 3, False), None) for s in (3, 4)]
+    cfg += [("o1553_bc", bc(100_000_000, 2, m, False), None) for m in (1, 8)]
+    cfg += [("o1553_bc", bc(100_000_000, 2, 3, True), None)]
+    cfg += [("o1553_bc", bc(125_000_000, 2, 3, False), CLK_MSG)]
+
     def host(f, lat, ecc, scrub):
         return {"ClkFreqHz_g": str(f), "RamRdLatency_g": str(lat), "EccPipeline_g": str(ecc),
                 "ScrubPeriodUs_g": str(scrub)}
@@ -54,15 +66,20 @@ def configs():
     cfg += [("o1553_host", host(125_000_000, 1, 1, 0), CLK_MSG)]
     cfg += [("o1553_host", host(100_000_000, 1, 1, 999), SCRUB_MSG)]
 
-    def core(f, sync, lat, ecc, scrub):
+    def core(f, sync, lat, ecc, scrub, bc=False, allow=False):
         return {"ClkFreqHz_g": str(f), "ScrubPeriodUs_g": str(scrub), "SyncStages_g": str(sync),
-                "RamRdLatency_g": str(lat), "EccPipeline_g": str(ecc)}
+                "RamRdLatency_g": str(lat), "EccPipeline_g": str(ecc), "IncludeBc_g": "true" if bc else "false",
+                "AllowOpenProfile_g": "true" if allow else "false"}
 
-    cfg += [("o1553_core", core(f, 2, 1, 1, 0), None) for f in (16_000_000, 100_000_000, 400_000_000)]
-    cfg += [("o1553_core", core(100_000_000, 4, 1, 1, 0), None)]
-    cfg += [("o1553_core", core(100_000_000, 2, lat, ecc, 0), None) for lat, ecc in ((1, 0), (4, 2))]
+    # Without the BC (CORE-CF-02) and with it (CORE-CF-03)
+    for bc in (False, True):
+        cfg += [("o1553_core", core(f, 2, 1, 1, 0, bc), None) for f in (16_000_000, 100_000_000, 400_000_000)]
+        cfg += [("o1553_core", core(100_000_000, 4, 1, 1, 0, bc), None)]
+        cfg += [("o1553_core", core(100_000_000, 2, lat, ecc, 0, bc), None) for lat, ecc in ((1, 0), (4, 2))]
+    cfg += [("o1553_core", core(100_000_000, 2, 1, 1, 0, True, True), None)]
     cfg += [("o1553_core", core(100_000_000, 2, 1, 1, 1000), None)]
     cfg += [("o1553_core", core(125_000_000, 2, 1, 1, 0), CLK_MSG)]
+    cfg += [("o1553_core", core(125_000_000, 2, 1, 1, 0, True), CLK_MSG)]
     cfg += [("o1553_core", core(100_000_000, 2, 1, 1, 999), SCRUB_MSG)]
     return cfg
 

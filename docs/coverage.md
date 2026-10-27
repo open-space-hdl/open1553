@@ -23,22 +23,29 @@ Closure rules:
   term to change the result while the other terms do not mask it; many combinations cannot occur by construction.
   Every miss was reviewed for untested behaviour (section 3); the remaining ones are listed with their reason in
   section 4.
-- `-- coverage off` / `-- coverage on` enclose the `when others` branch of the five case statements on a state
-  register (`o1553_codec_decoder` two, `o1553_codec_encoder`, `o1553_rt_mem`, `o1553_rt_seq`), whose enumerated type
-  lists every state: the branch recovers from an illegal state, which needs an upset of the state register and cannot
-  be reached through the ports.
+- `-- coverage off` / `-- coverage on` enclose the `when others` branch of the nine case statements on a state
+  register (`o1553_codec_decoder` two, `o1553_codec_encoder`, `o1553_rt_mem`, `o1553_rt_seq`, `o1553_bc_mem` two,
+  `o1553_bc_sched`, `o1553_bc_seq`), whose enumerated type lists every state: the branch recovers from an illegal
+  state, which needs an upset of the state register and cannot be reached through the ports.
 - QuestaSim recognises the state machines of `o1553_codec_encoder` and `o1553_codec_decoder` (`r.State`). The state
-  registers of `o1553_rt_seq` and `o1553_rt_mem` are not extracted as state machines; their states and transitions are
-  covered through the statements and branches: every `when` branch and every assignment of a next state is covered.
+  registers of `o1553_rt_seq`, `o1553_rt_mem`, `o1553_bc_seq`, `o1553_bc_sched` and `o1553_bc_mem` (`r.Ft`, `r.Rs`)
+  are not extracted as state machines; their states and transitions are covered through the statements and
+  branches: every `when` branch and every assignment of a next state is covered, except the transition of
+  `o1553_bc_seq` to `Status2_s` after a status word without data words (section 4.2).
 
 ## 2. Result
 
-Run on commit 0358bc8, whose sources, testbenches and `run.py` are those of release 0.1.0, with Open Logic
-4.7.0-ft.10 and UVVM 4f1e13bf: 201 of 201 tests passed, 0 skipped, with code coverage (1 h 7 min) and in the optimised
-run without it (1 h 7 min).
+Run on commit 916b2f4, whose sources, testbenches and `run.py` are those of release 0.2.0, with Open Logic
+4.7.0-ft.11 and UVVM 4f1e13bf: 331 of 331 tests passed, 0 skipped, with code coverage (6 h 33 min) and in the
+optimised run without it (5 h 43 min).
 
 | File | Statements | Branches | FSM states | FSM transitions | Conditions | Expressions |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `o1553_bc.vhd` | 77 / 77 | 24 / 24 |  |  | 5 / 5 | 4 / 4 |
+| `o1553_bc_mem.vhd` | 303 / 303 | 126 / 126 |  |  | 51 / 51 | **18 / 21** |
+| `o1553_bc_pkg.vhd` | 60 / 60 | 68 / 68 |  |  | 51 / 51 | 2 / 2 |
+| `o1553_bc_sched.vhd` | 168 / 168 | **77 / 80** |  |  | **26 / 30** | **6 / 7** |
+| `o1553_bc_seq.vhd` | **422 / 423** | **183 / 186** |  |  | **76 / 92** | **33 / 38** |
 | `o1553_codec.vhd` | 16 / 16 | 5 / 5 |  |  |  |  |
 | `o1553_codec_bus_selector.vhd` | 23 / 23 | 12 / 12 |  |  | 2 / 2 | 3 / 3 |
 | `o1553_codec_decoder.vhd` | **186 / 187** | **102 / 104** | 4 / 4 | **8 / 12** | **22 / 25** | 4 / 4 |
@@ -46,11 +53,12 @@ run without it (1 h 7 min).
 | `o1553_codec_fail_safe.vhd` | 26 / 26 | 12 / 12 |  |  |  |  |
 | `o1553_codec_monitor.vhd` | 23 / 23 | 16 / 16 |  |  | 7 / 7 |  |
 | `o1553_codec_pkg.vhd` | 13 / 13 |  |  |  |  | 2 / 2 |
-| `o1553_core.vhd` | 5 / 5 |  |  |  |  |  |
+| `o1553_core.vhd` | 34 / 34 |  |  |  |  |  |
+| `o1553_core_role.vhd` | 24 / 24 | 21 / 21 |  |  |  | 22 / 22 |
 | `o1553_host.vhd` | 12 / 12 | 7 / 7 |  |  |  | 12 / 12 |
-| `o1553_host_mem.vhd` | 81 / 81 | 25 / 25 |  |  | 2 / 2 | 24 / 24 |
-| `o1553_host_pkg.vhd` | 11 / 11 | 11 / 11 |  |  | 6 / 6 |  |
-| `o1553_host_regs.vhd` | 153 / 153 | 55 / 55 |  |  | 4 / 4 |  |
+| `o1553_host_mem.vhd` | 97 / 97 | 26 / 26 |  |  | 2 / 2 | 33 / 33 |
+| `o1553_host_pkg.vhd` | 13 / 13 | 11 / 11 |  |  | 6 / 6 |  |
+| `o1553_host_regs.vhd` | 255 / 255 | 80 / 80 |  |  | 4 / 4 |  |
 | `o1553_rt.vhd` | 9 / 9 |  |  |  |  | 2 / 2 |
 | `o1553_rt_addr.vhd` | 26 / 26 | 13 / 13 |  |  | 2 / 2 | 2 / 2 |
 | `o1553_rt_mem.vhd` | 183 / 183 | 91 / 91 |  |  | **50 / 53** | **7 / 8** |
@@ -59,19 +67,23 @@ run without it (1 h 7 min).
 | `o1553_rt_seq.vhd` | 409 / 409 | 208 / 208 |  |  | **148 / 155** | 17 / 17 |
 | `o1553_rt_status.vhd` | 42 / 42 | 20 / 20 |  |  |  | 2 / 2 |
 | `o1553_rt_svc.vhd` | 9 / 9 | 9 / 9 |  |  |  |  |
-| Total | 1375 / 1376 (99.9 %) | 668 / 670 (99.7 %) | 6 / 6 (100.0 %) | 10 / 14 (71.4 %) | 250 / 263 (95.1 %) | 78 / 80 (97.5 %) |
+| Total | 2578 / 2580 (99.9 %) | 1193 / 1201 (99.3 %) | 6 / 6 (100.0 %) | 10 / 14 (71.4 %) | 459 / 492 (93.3 %) | 172 / 183 (94.0 %) |
 
-Every item that the ports can reach is covered. The items not covered are listed in section 4 with the reason
-why no input sequence reaches them. The host interface (`o1553_host*`), the bus selector, the fail-safe timer, the
-monitor and the address, mode, status and service blocks of the RT are covered completely.
+Every item not covered is listed in section 4: either no input sequence reaches it (sections 4.1 to 4.3), or it is
+reached only after seconds of simulated time or by a coincidence in one cycle, without an effect at the ports
+(section 4.4). The host interface (`o1553_host*`), the core top level with the role (`o1553_core`,
+`o1553_core_role`), the top level and the profile check of the BC (`o1553_bc`, `o1553_bc_pkg`), the bus selector, the
+fail-safe timer, the monitor and the address, mode, status and service blocks of the RT are covered completely.
 
 ## 3. Gaps found and closed
 
-A QuestaSim run with code coverage before the release showed reachable behaviour that no test exercised. The tests
-below close these gaps. One of them found a defect: the result of a data job of a superseded message could be taken
-for the new message; the RTL was corrected (`o1553_rt` verification report, section 2). Another one found that the
-record bit "status word sent" of a message ended during a transmission on a shut-down bus was '1'; `Tx_Suppressed` of
-the codec is a level (CD-IF-03), and the RT samples it when the message ends.
+The QuestaSim run with code coverage before each release showed reachable behaviour that no test exercised. The tests
+below close these gaps.
+
+Before release 0.1.0, one of the tests found a defect: the result of a data job of a superseded message could be
+taken for the new message; the RTL was corrected (`o1553_rt` verification report, section 2). Another one found that
+the record bit "status word sent" of a message ended during a transmission on a shut-down bus was '1'; `Tx_Suppressed`
+of the codec is a level (CD-IF-03), and the RT samples it when the message ends.
 
 | Gap | Test |
 | --- | --- |
@@ -91,10 +103,28 @@ the codec is a level (CD-IF-03), and the RT samples it when the message ends.
 | A receive command without data words, followed by a command after a gap or by an idle bus; a valid command contiguous in place of a data word on bus B | TC-RT-21 (extended) |
 | The double error of a data job of a superseded message reported by the EDAC monitor of the core | TC-CORE-10 (extended: sweep in all six configurations) |
 
+Before release 0.2.0, three of the tests for the bus controller found defects, which the RTL corrects (`o1553_bc`
+verification report, section 2): an on-demand descriptor in two consecutive slots was sent twice for one request; a
+tick in a cycle in which the latch walk had a latch word to write corrupted the new walk; a frame start in the cycle
+in which the fetch of a slot of the list before ended lost the list of the frame. The review also changed the MIL
+profile: a mode command with the RT to RT bit is refused, as in the ECSS profile.
+
+| Gap | Test |
+| --- | --- |
+| The profile check per mode code (T/R = '0' other than mode codes 17, 20 and 21; mode codes 20 and 21 with T/R = '1'; the broadcast mode codes 0, 16, 18 and 19), the RT to RT rules of the MIL profile, a mode command with the RT to RT bit | TC-BC-18 (extended) |
+| A double error in slot word 1; in a descriptor word of a slot with the service request condition and of a time message; in the control word at the latch, rewritten by the host after the latch walk | TC-BC-21 (extended) |
+| The same descriptor in two consecutive slots, after a message without a response and on demand with one request; an on-demand slot whose message is not sent | TC-BC-15 (extended) |
+| A time message whose latched transmit buffer is B | TC-BC-19 (extended) |
+| A frame late because the line of the bus of its synchronization message is active at its nominal start; the guard to the latch window beyond 2^30 cycles (tick time-out near its maximum) | TC-BC-17 (extended) |
+| A status word whose sync starts before the time-out and whose mid-sync crossing comes after it | TC-BC-11 (extended: 21 response times in quarter cycles) |
+| The transmitter of the bus disabled during a message of the BC | TC-BC-22 (extended) |
+| A tick and the tick time-out after a stop of a BC with time synchronization; a tick during the latch walk of 256 slots | TC-BC-06 (extended: the memory port checked in the cycle after each access) |
+| A stop and a frame start while a slot is fetched | TC-BC-03 (extended: sweeps over the fetch) |
+
 ## 4. Remaining misses
 
-Each item below cannot be reached through the ports; the reason follows from the RTL. Line numbers are those of
-release 0.1.0.
+Each item below cannot be reached through the ports (sections 4.1 to 4.3) or has no effect at the ports when it is
+reached (section 4.4); the reason follows from the RTL. Line numbers are those of release 0.2.0.
 
 ### 4.1 State machines
 
@@ -111,6 +141,8 @@ can take are covered.
 | --- | --- | --- |
 | `o1553_codec_decoder.vhd` line 246 | Crossing with `PrevValid` = '0' (all false) | A crossing needs `LastPol` /= zero (line 224). `LastPol` leaves zero only at line 220, which sets `PrevValid` = '1', and returns to zero only at line 237 together with `PrevValid` = '0' (also the reset): `LastPol` /= zero implies `PrevValid` = '1'. |
 | `o1553_codec_decoder.vhd` lines 446, 447 | Gap of a new word saturated (`GapS_v` < 0 or `GapS_v` / 2 >= `GapMax_c`) | `GapNow_v` < `GapMax_c` is the number of cycles since the reference crossing of the last valid word, rounded down from half cycles: 2 `GapNow_v` >= 2 `T_v` - `RefX` - 1. The current crossing `XTime_v` is later than `RefX` and earlier than 2 `T_v`, so 0 <= `GapS_v` < 2 `GapNow_v`. |
+| `o1553_bc_sched.vhd` line 198 | `TsUs` at its limit (all false) | `TsUs` counts only while `TsPend` = '1' and starts at 0 together with `TsPh` at the tick (lines 343 to 345). In the cycle after it reaches the delay, with `TsPh` = 0, line 360 ends `TsPend`. The delay is at most 2^16 - 1 and is taken at the start of the BC (`o1553_bc.vhd` line 262), so `TsUs` = 2^16 - 1 never meets `TsPh` = `Pre_c` - 1 while `TsPend` = '1'. |
+| `o1553_bc_seq.vhd` lines 720, 721 | Second status word expected after a status word without data words | `Resp2` is set only for RT to RT transfers (`o1553_bc_pkg.vhd` line 184), whose word count is 1 to 32 (line 183): `RxWords` > 0, and the branch of line 716 is taken. |
 
 ### 4.3 Conditions and expressions
 
@@ -130,6 +162,40 @@ or 1).
 | `o1553_rt_seq.vhd` line 424 | `(r.State /= Reset_s)_0` | `Reset_s` is entered after the result of the lookup of mode code 8, and no lookup starts in `Reset_s` (line 799). |
 | `o1553_rt_seq.vhd` line 443 | `(r.Bcst = '0')_0` | A broadcast transmit command to a subaddress is a fixed illegal combination (line 431). |
 | `o1553_rt_seq.vhd` line 641 | `r.DecDone_0` | `Respond_s` is entered from `Lookup_s` with the result (line 495), or from `RxData_s` (line 631), which is entered only after it. |
+| `o1553_bc_mem.vhd` line 284 | `(v.TagCnt < (Tags_c - 1))_0` | A read is issued only when the memory has taken the request before (`Free_v`), and each read returns `MemLatency_g` cycles after the memory took it: at most `MemLatency_g` + 1 = 9 reads are counted, below `Tags_c` - 1 = 15. |
+| `o1553_bc_mem.vhd` lines 307, 308 | `r.FtSlotDed_1`, `r.FtDed_1` | Slot word 0 is the first read of a fetch (line 485), so its response is the first one; both flags are cleared when the fetch starts (lines 412, 413). |
+| `o1553_bc_sched.vhd` line 269 | `r.Late_1` | `Late` is set when a frame becomes due before its latch walk is complete (lines 304, 366). `FsWait` then counts from the cycle in which the walk ends (`v.WalkDone`, line 264), one cycle before `Fs_Req` (line 407), and the sequencer takes at least two cycles from `Fs_Req` to `Fs_Go` (`o1553_bc_seq.vhd` lines 506 to 508, 540 to 543 and 884): at `Fs_Go` `FsWait` = 3 > `FsLat_c`, so the second term is true whenever `Late` is '1'. The late frame start itself is tested (TC-BC-16). |
+| `o1553_bc_sched.vhd` line 360 | `(r.State = Walk_s)_0` | `TsPend` = '1' only in `Walk_s`: it is set together with `Walk_s` at a tick (lines 343, 357), and `Walk_s` is left only by line 360, which clears it, or with `TsPend` = '0' (line 254); `Active` = '0' clears it (line 397). |
+| `o1553_bc_sched.vhd` line 360 | `(r.TsPh = 0)_0` | `TsUs` and `TsPh` start at 0 at the tick (lines 344, 345), and `TsUs` advances only when `TsPh` returns to 0: it first reaches the delay in a cycle with `TsPh` = 0. The delay is taken at the start of the BC (`o1553_bc.vhd` line 262) and cannot fall below `TsUs` afterwards. |
+| `o1553_bc_sched.vhd` line 371 | `(r.Cut = '1')_1` | `Cut` = '1' only in `Walk_s` and `Due_s`: it is set with `Walk_s` at a tick (line 350) and cleared at `Fs_Go` (line 274). The other entry into `Run_s`, the skip of line 280, needs `NextGrid` = '1', which the tick clears (line 354) and only `Run_s` sets (line 292). |
+| `o1553_bc_seq.vhd` line 468 | `(r.Fmt.TxWords > 0)_0` | With `TxWords` = 0 the first term is `Word` >= `NWords`, which is false at every accepted word: a word is presented only while `Word` < `NWords` (line 643). |
+| `o1553_bc_seq.vhd` line 468 | `(r.State = Send_s)_0` | Words are accepted only in `Send_s` and `Sync_s`; in `Sync_s` the format is that of a synchronization mode command (line 557), with `TxWords` = 0. |
+| `o1553_bc_seq.vhd` line 542 | `(r.FirstAcc = '0')_0` | `FirstAcc` = '1' only together with `TxValid` = '1': both are set at the presentation of a first word (lines 543 and 547, 598 and 603) and cleared at its acceptance (lines 464, 471) or with `Active` = '0' (lines 860, 871). |
+| `o1553_bc_seq.vhd` lines 542, 884 | `(Tx_Ready = '1')_0`, `Tx_Ready_0` | The encoder is ready in its idle state (`o1553_codec_encoder.vhd` line 113); `Sync_s` presents only after the end of the transmission before and the gap, and the RT, the other source of the encoder, is off in the BC role. |
+| `o1553_bc_seq.vhd` line 583 | `(r.FirstAcc = '0')_0`, `(r.TxValid = '0')_0` | `Tx_Done` follows the last word of the transmission. Word 0 is accepted before it, and the data word of the frame synchronization message is presented at that acceptance and taken at half bit 38 of word 0 (`o1553_codec_encoder.vhd` lines 136 to 142). |
+| `o1553_bc_seq.vhd` line 634 | `(r.TxDed = '0')_0` | With a double error in a transmit data word, `DataRdy` is set together with `TxDed` (lines 474 to 480) and stays '1', since that word is never presented (line 643): `DataRdy` = '0' is false whenever `TxDed` = '1'. |
+| `o1553_bc_seq.vhd` line 644 | `(r.Fmt.TxWords = 0)_1` | Redundant: under the enclosing `v.Word` < `r.NWords` (line 643) the first term holds when `TxWords` = 0. |
+| `o1553_bc_seq.vhd` line 646 | `(v.Word = 1)_0` | The branch presents command word 2 or the mode data word, always word 1: word 0 is presented in `Wait_s`, and `NWords` - `TxWords` <= 2. |
+| `o1553_bc_seq.vhd` line 659 | `(r.LastSlot = '0')_0`, `(r.Slot < MaxSlots_c)_0` | `beginSlot` sets `FrameDone` for the last slot of a list and for slot 255 (lines 356 to 358); `FrameDone` is cleared only at a frame start in `Sync_s` (line 567). |
+| `o1553_bc_seq.vhd` line 659 | `(r.ListOk = '1')_0` | No slot is fetched without `ListOk` = '1' (line 514), and `ListOk` changes only at a frame start (line 570). |
+| `o1553_bc_seq.vhd` line 665 | `(v.TxDed = '1')_1` | The last transmit data word is read while the word before it is sent (line 634); its response comes long before `Tx_Done`. |
+| `o1553_bc_seq.vhd` line 783 | `(r.DwStart = '0')_0` | `End_s` is never entered in the cycle after a data word request: the last write of `Data_s` goes to `Check_s` or `Status2_s` (line 757), and the last read of `Send_s` is issued a word before `Tx_Done`. |
+| `o1553_bc_seq.vhd` line 784 | `(r.NotSent = '0')_0` | `notSent` is called only with codes other than 0 (lines 382, 390, 392, 626, 628). |
+| `o1553_bc_seq.vhd` line 842 | `r.FtBusy_1` | `beginSlot` needs `FtReady` = '1', which comes with the end of the fetch (line 486), and a slot starts no fetch before `Send_s`: a fetch in flight at the end of a message is the prefetch of line 658. It starts when the encoder has taken the last word, which is then sent for 20 us before `Tx_Done` (line 664). The results of the message before, which the prefetch waits for (`o1553_bc_mem.vhd` line 483), and the reads of the fetch take far less than that, since a read of the BC waits at most one host access (D8 of the [architecture](architecture.md); the RT is off in the BC role). |
+| `o1553_bc_seq.vhd` line 883 | `r.TxValid_1` | `TxValid` = '1' only in `Send_s` and `Sync_s`. `Send_s` is left at `Tx_Done` after the encoder took the last word: an underrun needs a read slower than a word time, which D8 excludes, and an abort comes only with `Active` = '0'. |
+
+### 4.4 Reachable without an effect at the ports
+
+| Location | Item | Reason |
+| --- | --- | --- |
+| `o1553_bc_sched.vhd` line 186 | `GridUs` at its limit (all false) | `GridUs` saturates after 2^24 us (16.8 s) without a nominal frame start, which needs a frame due and held back by a line active for that long. At the limit `GridUs` is beyond every frame time (below 2^20 us), so every decision on it is the same as without the limit. |
+| `o1553_bc_sched.vhd` line 207 | `TickUs` at its limit (all false) | `TickUs` saturates after 16.8 s without a tick. With a tick seen, the tick time-out resets it first (lines 324 to 330); without one it is not used. |
+| `o1553_bc_sched.vhd` line 407 | `(Active = '1')_0` | `Due_s` with `Active` = '0' lasts one cycle (line 395), and the sequencer ignores `Fs_Req` while `Active` = '0' (`o1553_bc_seq.vhd` lines 858 to 872). |
+| `o1553_bc_seq.vhd` line 420 | `RespT` at its limit (all false) | `RespT` saturates after 2^25 - 1 cycles without a message; it is set at the start of every response window (line 466). |
+| `o1553_bc_seq.vhd` line 428 | `FrUs` at its limit (all false) | `FrUs` saturates at 2^20 us (1.05 s) in one frame, the last frame of a synchronized cycle with a long tick time-out. Every start time is at most 2^20 - 1 us, so every timed slot is due before. |
+| `o1553_bc_seq.vhd` line 727 | `(Rx_Active(Bus_v) = '0')_0` | The line active without a rising edge at the time-out: a word starting in exactly that cycle, or another transmission that overlaps the end of the command up to the time-out (a collision). The BC then ends at line 730 (tested) or with the result of the word. |
+| `o1553_bc_seq.vhd` line 762 | `(Rx_Active(Bus_v) = '0')_0` | A data word starting in exactly the cycle in which the 2 us after a status word with message error or busy end; `ActSeen` holds the line state at the entry into `Data_s` (line 719) and its rising edges. |
+| `o1553_bc_seq.vhd` line 884 | `Active_0` | `Active` falling in the one cycle in which the synchronization command word is presented and the encoder is ready: `Tx_Valid` (line 878) and `Fs_Go` are gated alike. |
 
 ## 5. Reproduction
 

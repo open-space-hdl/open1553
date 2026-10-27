@@ -3,14 +3,15 @@
 ## 1. Block diagram
 
 ![o1553_host: the host port (HI-1) with olo_axi_lite_slave, the register file (HI-2) with the event log and
-interrupts (HI-4), the buffer memory (HI-3) with the arbiter, the host access, the initialisation and the
-olo_ft_ram_sp_scrub, the EDAC monitor (HI-5) and the reset and time base (HI-6)](img/o1553_host_arch.drawio.svg)
+interrupts (HI-4), the buffer memory (HI-3) with the arbiter, the memory ports of the RT and the BC, the host access,
+the initialisation and the olo_ft_ram_sp_scrub, the EDAC monitor (HI-5) and the reset and time base
+(HI-6)](img/o1553_host_arch.drawio.svg)
 
 | Entity | Blocks | Content |
 | --- | --- | --- |
 | `o1553_host` | HI-1, HI-6 | Top level: `olo_axi_lite_slave`, address decode between registers and memory window, reset generator, time base |
 | `o1553_host_regs` | HI-2, HI-4, HI-5 | Register file with the event log index and the interrupt flags, from the generated `o1553_regs_pkg`; the EDAC monitor |
-| `o1553_host_mem` | HI-3 | Arbiter (`olo_base_arb_prio`), host access, initialisation, `olo_ft_ram_sp_scrub`, response routing |
+| `o1553_host_mem` | HI-3 | Arbiter (`olo_base_arb_prio`) of the host access, the RT, the BC and the initialisation, host access, initialisation, `olo_ft_ram_sp_scrub`, response routing by the owner of each read |
 | `olo_ft_ecc_monitor` | HI-5 | In `o1553_host_regs`; three channels: protocol reads, host reads, scrubber |
 | `o1553_host_pkg` | | `memLatency`, default table words of the initialisation |
 | `o1553_regs_pkg` | | Generated: register addresses, field positions and reset values |
@@ -25,6 +26,8 @@ olo_ft_ram_sp_scrub, the EDAC monitor (HI-5) and the reset and time base (HI-6)]
 | `RamRdLatency_g` | `positive` | 1 | 1 to 4 | `RamRdLatency_g` of `olo_ft_ram_sp_scrub` |
 | `EccPipeline_g` | `natural` | 1 | 0 to 2 | `EccPipeline_g` of `olo_ft_ram_sp_scrub` |
 | `ScrubPeriod_g` | `real` | 0.0 | 0.0 or at least 1.0e-3 | `ScrubPeriod_g` of `olo_ft_ram_sp_scrub` |
+| `IncludeBc_g` | `boolean` | false | | `CORE_STATUS.BC_INCLUDED` (HI-CF-04) |
+| `AllowOpenProfile_g` | `boolean` | false | | `CORE_STATUS.OPEN_PROFILE` (HI-CF-04) |
 
 ### 2.2 Ports
 
@@ -36,16 +39,20 @@ olo_ft_ram_sp_scrub, the EDAC monitor (HI-5) and the reset and time base (HI-6)]
 | `S_AxiLite_*` | address 16, data 32 | | AXI4-Lite slave port |
 | `Irq` | 1 | out | Interrupt, level, high-active |
 | `ErrInj_BitFlip`, `ErrInj_Valid` | 22, 1 | in | Error injection into the buffer memory (codeword of 16 data bits) |
-| `Mem_Req_Valid`, `Mem_Req_Ready`, `Mem_Req_Addr`, `Mem_Req_Write`, `Mem_Req_WrData` | 1, 1, 13, 1, 16 | in, out, in, in, in | Memory requests of the protocol engine |
-| `Mem_Rsp_Valid`, `Mem_Rsp_Data`, `Mem_Rsp_Ded` | 1, 16, 1 | out | Read responses, `MemLatency` cycles after the acceptance |
+| `Mem_Req_Valid`, `Mem_Req_Ready`, `Mem_Req_Addr`, `Mem_Req_Write`, `Mem_Req_WrData` | 1, 1, 13, 1, 16 | in, out, in, in, in | Memory requests of the RT |
+| `Mem_Rsp_Valid`, `Mem_Rsp_Data`, `Mem_Rsp_Ded` | 1, 16, 1 | out | Read responses of the RT, `MemLatency` cycles after the acceptance |
+| `BcMem_Req_Valid`, `BcMem_Req_Ready`, `BcMem_Req_Addr`, `BcMem_Req_Write`, `BcMem_Req_WrData` | 1, 1, 13, 1, 16 | in, out, in, in, in | Memory requests of the BC |
+| `BcMem_Rsp_Valid`, `BcMem_Rsp_Data`, `BcMem_Rsp_Ded` | 1, 16, 1 | out | Read responses of the BC, `MemLatency` cycles after the acceptance |
 | `Mem_InitDone` | 1 | out | Buffer memory initialised |
 | `Log_WrIdx` | 8 | out | Record index of the next event record |
-| `Log_Push`, `Log_Irq` | 1, 1 | in | Record complete; it requests an interrupt |
+| `Log_Push`, `Log_Irq` | 1, 1 | in | Record complete; it requests an interrupt (both protocol engines, combined in `o1553_core_role`) |
 | `Time_Tag` | 32 | out | Time tag in microseconds |
 | `Ecc_DedEvent` | 1 | out | Double error of any source (one-cycle pulse) |
 | `Rt_TimeSync`, `Rt_FrameSync`, `Rt_SyncData`, `Rt_ResetReq`, `Rt_SelfTestReq` | 1, 1, 16, 1, 1 | in | Indications of the RT |
 | `Cfg_*` (RT) | `o1553_rt` architecture section 3.1 | out | Configuration of the RT |
 | `Stat_*` (RT) | `o1553_rt` architecture section 3.2 | in | State of the RT |
+| `Cfg_*` (BC), `Cmd_*` (BC) | `o1553_bc` architecture sections 3.1 and 3.2 | out | Configuration and commands of the BC (`Cfg_RtEn` and `Cfg_LogErrors` are those of the RT) |
+| `Stat_*` (BC), `Ev_*` (BC) | `o1553_bc` architecture section 3.3 | in | State and events of the BC |
 | `Cfg_BusEn`, `Cfg_MonEn` | 2, 1 | out | Configuration of the codec |
 | `Stat_TxEn`, `Stat_Shutdown`, `Stat_FailSafe` | 2 each | in | Transmitter state of the codec |
 
@@ -55,8 +62,8 @@ olo_ft_ram_sp_scrub, the EDAC monitor (HI-5) and the reset and time base (HI-6)]
 
 | Byte address | Content |
 | --- | --- |
-| 0x0000 to 0x0063 | Registers (section 3.3) |
-| 0x0064 to 0x7FFF | No register: reads 0, writes ignored |
+| 0x0000 to 0x009B | Registers (section 3.3) |
+| 0x009C to 0x7FFF | No register: reads 0, writes ignored |
 | 0x8000 to 0xFFFF | Memory window: word w of the buffer memory at 0x8000 + 4 x w, in bits 15 to 0 |
 
 The memory map of the buffer memory (descriptors, illegal command tables, event log, subaddress buffers) is that of
@@ -77,7 +84,7 @@ The memory map of the buffer memory (descriptors, illegal command tables, event 
 
 | Address | Register | Access | Fields (bits, reset value) |
 | --- | --- | --- | --- |
-| 0x0000 | `ID` | RO | `VERSION` 15:0 (0x0001: release 0.1), `IDENT` 31:16 (0x1553) |
+| 0x0000 | `ID` | RO | `VERSION` 15:0 (0x0002: register map 0.2), `IDENT` 31:16 (0x1553) |
 | 0x0004 | `CONTROL` | RW | `RT_EN` 0 (1), `BCST_EN` 1 (1), `ILLEGAL_EN` 2 (1), `LOG_ERRORS` 3 (1), `MON_EN` 4 (1), `SCRUB_EN` 5 (1), `BUS_EN` 9:8 (11), `WRAP_EN` 16 (1), `TIME_EN` 17 (1), `FRAME_EN` 18 (1), `HEALTH_EN` 19 (1) |
 | 0x0008 | `COMMAND` | W1 | `ADDR_CHECK` 0 (`Cfg_AddrCheck`), `ECC_CLR` 1 (clear all error counters) |
 | 0x000C | `RESP_TIME` | RW | `RESP_TIME` 15:0 (6.0 us in cycles) |
@@ -91,20 +98,37 @@ The memory map of the buffer memory (descriptors, illegal command tables, event 
 | 0x002C | `RT_FRAME` | RO | `FRAME` 7:0 |
 | 0x0030 | `TX_IN_USE` | RO | `SA` 4:0, `BUF` 5, `PENDING` 6, `IN_USE` 7 |
 | 0x0034 | `BUS_STATUS` | RO | `TX_EN` 1:0, `SHUTDOWN` 3:2, `FAIL_SAFE` 5:4 |
-| 0x0038 | `CORE_STATUS` | RO | `INIT_DONE` 0 |
+| 0x0038 | `CORE_STATUS` | RO | `INIT_DONE` 0, `BC_INCLUDED` 1 (`IncludeBc_g`), `OPEN_PROFILE` 2 (`AllowOpenProfile_g`) |
 | 0x003C | `TIME_TAG` | RO | `TIME_TAG` 31:0 |
 | 0x0040 | `LOG_WR_IDX` | RO | `WR_IDX` 7:0 |
 | 0x0044 | `LOG_RD_IDX` | RW | `RD_IDX` 7:0 (0) |
-| 0x0048 | `IRQ_FLAGS` | W1C | `RECORD` 0, `LOG_OVF` 1, `TIME_SYNC` 2, `FRAME_SYNC` 3, `RESET_REQ` 4, `SELF_TEST` 5, `BIT` 6, `ECC_SEC` 7, `ECC_DED` 8, `SCRUB_OVR` 9 (all 0) |
+| 0x0048 | `IRQ_FLAGS` | W1C | `RECORD` 0, `LOG_OVF` 1, `TIME_SYNC` 2, `FRAME_SYNC` 3, `RESET_REQ` 4, `SELF_TEST` 5, `BIT` 6, `ECC_SEC` 7, `ECC_DED` 8, `SCRUB_OVR` 9, `BC_FRAME` 10, `BC_BUSY` 11, `BC_NOT_SENT` 12, `BC_LATE` 13, `BC_TICK_MISSING` 14, `BC_TICK_EARLY` 15, `BC_LIST_END` 16, `BC_STOPPED` 17, `BC_START_REFUSED` 18, `BC_ROLE_ERR` 19 (all 0) |
 | 0x004C | `IRQ_ENABLE` | RW | Bits of `IRQ_FLAGS` (all 0) |
 | 0x0050 | `SYNC_DATA` | RO | `SYNC_DATA` 15:0: data word of the last mode code 17 |
 | 0x0054 | `ECC_PROTOCOL` | RC | `SEC` 15:0, `DED` 31:16: errors of the protocol reads |
 | 0x0058 | `ECC_HOST` | RC | `SEC` 15:0, `DED` 31:16: errors of the host reads |
 | 0x005C | `ECC_SCRUB` | RC | `SEC` 15:0, `DED` 31:16: errors found by the scrubber |
 | 0x0060 | `SCRUB_PASSES` | RO | `PASSES` 15:0: completed scrub passes, modulo 65536 |
+| 0x0064 | `BC_CONTROL` | RW | `PROFILE` 1:0 (00), `TIME_SYNC` 2 (0), `TICK_SRC` 3 (0) |
+| 0x0068 | `BC_FRAMES` | RW | `N` 8:0 (8) |
+| 0x006C | `BC_FRAME_TIME` | RW | `D` 19:0 (125000) |
+| 0x0070 | `BC_TICK_TIMEOUT` | RW | `TIMEOUT` 23:0 (1010000) |
+| 0x0074 | `BC_TS_DELAY` | RW | `DELAY` 15:0 (1000) |
+| 0x0078 | `BC_LATCH_TIME` | RW | `LATCH_TIME` 9:0 (200) |
+| 0x007C | `BC_TIMEOUT` | RW | `TIMEOUT` 15:0 (18.0 us in cycles) |
+| 0x0080 | `BC_GAP` | RW | `GAP` 15:0 (4.0 us in cycles) |
+| 0x0084 | `BC_TABLES` | RW | `FRAME_TABLE` 12:0 (0x0200), `STATUS_TABLE` 23:16 (0x18: bits 12 to 5 of the word address 0x0300) |
+| 0x0088 | `BC_RT_BUS` | RW | `BUS` 31:0 (0) |
+| 0x008C | `BC_FRAME_RSVD` | RW | `RSVD` 7:0 (0) |
+| 0x0090 | `BC_COMMAND` | W1 | `START` 0, `STOP` 1, `TICK` 2, `FS_CLR` 5:4 (bus B 5, bus A 4) |
+| 0x0094 | `BC_STATUS` | RO | `ACTIVE` 0, `STATE` 2:1, `FRAME_NUM` 15:8 |
+| 0x0098 | `BC_FRAME_COUNT` | RO | `COUNT` 15:0 |
 
 The register description `hdl/o1553_host/regs/o1553_regs.yml` holds this table; `tools/regmap.py` generates
-`o1553_regs_pkg`, the [register map](register_map.md) page and `sw/o1553_regs.h` from it.
+`o1553_regs_pkg`, the [register map](register_map.md) page and `sw/o1553_regs.h` from it. Register map 0.2 adds to
+map 0.1 the registers of the BC from 0x0064 (the fields and meanings of `o1553_bc` architecture section 3), the flags
+of its events in `IRQ_FLAGS` and `IRQ_ENABLE` and the two generics in `CORE_STATUS`. In the BC role the RT sees
+`CONTROL.RT_EN` and not `BC_STATUS.ACTIVE` (D20); `CONTROL.LOG_ERRORS` applies to the records of both engines.
 
 ## 4. Host port (HI-1)
 
@@ -125,18 +149,25 @@ open-logic-ft.
 
 ### 5.1 Arbitration and memory port
 
-Three requesters share the single port of `olo_ft_ram_sp_scrub`: the host access, the protocol engine and the
+Four requesters share the single port of `olo_ft_ram_sp_scrub`: the host access, the RT, the BC and the
 initialisation, in this priority (`olo_base_arb_prio` with `Latency_g` = 0, combinational grant). The granted request
-drives `Addr`, `WrEna`, `WrData` and `RdEna` in the same cycle; `Mem_Req_Ready` is the grant of the protocol engine.
-The host access requests the memory for one cycle per access of the host, and `olo_axi_lite_slave` presents these
-accesses at least 3 cycles apart, so a request of the protocol engine waits at most one cycle (`MemWait` = 1, the wait
-the response time budget of the RT holds, RT architecture section 6.2) and never two requests in a row. The scrubber
-uses the cycles without a request.
+drives `Addr`, `WrEna`, `WrData` and `RdEna` in the same cycle; `Mem_Req_Ready` is the grant of the RT,
+`BcMem_Req_Ready` that of the BC. The host access requests the memory for one cycle per access of the host, and
+`olo_axi_lite_slave` presents these accesses at least 3 cycles apart, so a request of the RT waits at most one cycle
+(`MemWait` = 1, the wait the response time budget of the RT holds, RT architecture section 6.2) and never two requests
+in a row, whatever the BC requests. In the BC role the RT is disabled; its jobs of the last message before the start
+of the BC (`MemLatency` + 18 cycles for the publication, then the record) are the only requests above the BC, so a
+request of the BC waits behind them once at its start and otherwise at most one cycle. The grant is decided in every
+cycle, so a request that the BC withdraws (BC-RO-02) leaves no grant behind. The scrubber uses the cycles without a
+request.
 
-A read returns from the RAM `RamRdLatency_g` + `EccPipeline_g` cycles after it was accepted (`RdValid`); a shift
-register of the same length carries the owner of each read (protocol engine or host), and one output register
-delivers the data, the double error flag and the owner's valid: `MemLatency` = `RamRdLatency_g` + `EccPipeline_g` + 1.
-The single and double error flags of the reads go to the EDAC monitor, per owner.
+A read returns from the RAM `RamRdLatency_g` + `EccPipeline_g` cycles after it was accepted (`RdValid`); shift
+registers of the same length carry the owner of each read (host, RT or BC, one bit per requester), and one output
+register delivers the data, the double error flag and the valid of the owner only: `MemLatency` = `RamRdLatency_g` +
+`EccPipeline_g` + 1. A response goes to its owner also when the owner no longer requests (HI-MEM-05); the reads of the
+RT that end after its message and those of the BC in flight at a role error therefore never reach the other engine
+(D20). The single and double error flags of the reads go to the EDAC monitor, per owner (both engines in the channel of
+the protocol reads).
 
 ```text
 cycle        c         c+1 ... c+L      c+L+1
@@ -170,15 +201,18 @@ cycles (82 us at 100 MHz); the RT accepts no command before it ends (RT-CV-01).
 ## 6. Register file, event log and interrupts (HI-2, HI-4)
 
 - Configuration fields are registers with the reset values of section 3.3, driving the `Cfg_*` outputs. `RESP_TIME`
-  resets to round(6.0e-6 x `ClkFreq_g`).
+  resets to round(6.0e-6 x `ClkFreq_g`), `BC_TIMEOUT` to round(18.0e-6 x `ClkFreq_g`), `BC_GAP` to round(4.0e-6 x
+  `ClkFreq_g`).
 - Command fields (W1, W1C of `BIT`, W1S of `HEALTH`) give one-cycle pulses: `Cfg_AddrCheck`, the clear of the error
-  counters, `Cfg_BitClr` (the written ones of bits 7 to 0), `Cfg_HealthSet` (the written ones).
+  counters, `Cfg_BitClr` (the written ones of bits 7 to 0), `Cfg_HealthSet` (the written ones), and the commands of the
+  BC: `Cmd_BcStart`, `Cmd_BcStop`, `Cmd_BcTick`, `Cmd_BcFsClr` (the written ones of bits 5 and 4).
 - Status fields read the `Stat_*` inputs directly.
 - Event log: `WR_IDX` advances at every `Log_Push`; a push with `WR_IDX` + 1 = `RD_IDX` (modulo 256) sets `LOG_OVF`.
 - Interrupt flags: each flag is set by its event (`RECORD`: `Log_Push` and `Log_Irq`; `TIME_SYNC`, `FRAME_SYNC`,
   `RESET_REQ`, `SELF_TEST`: the indications; `BIT`: a bit of `Stat_Bit` 7 to 0 rising; `ECC_SEC`, `ECC_DED`: the event
-  outputs of the EDAC monitor; `SCRUB_OVR`: `Scrub_Overrun`) and cleared by a written '1', the event winning in the
-  same cycle. `Irq` = any (flags and enables), registered.
+  outputs of the EDAC monitor; `SCRUB_OVR`: `Scrub_Overrun`; `BC_FRAME` to `BC_ROLE_ERR`: the `Ev_Bc*` inputs) and
+  cleared by a written '1', the event winning in the same cycle. `Irq` = any (flags and enables), registered.
+- `CORE_STATUS.BC_INCLUDED` and `CORE_STATUS.OPEN_PROFILE` are constants from `IncludeBc_g` and `AllowOpenProfile_g`.
 - `SYNC_DATA` takes `Rt_SyncData` at `Rt_FrameSync`.
 
 ## 7. EDAC monitor (HI-5)

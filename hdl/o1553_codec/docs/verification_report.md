@@ -6,8 +6,9 @@ Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 0380
 testbenches are those of release 0.1.0 (0358bc8): `python run.py -p 2 --xunit-xml results.xml`, 201 tests of the
 repository, 201 passed, 0 skipped; the tests of `o1553_codec_tb` below.
 
-The QuestaSim regression of release 0.1.0 (0358bc8) passes with code coverage and in the optimised run without it,
-201 of 201 tests each, 0 skipped; section 6 gives the code coverage.
+The regression of release 0.2.0 (916b2f4) passes in GHDL, 331 of 331 tests, 0 skipped, and in QuestaSim with
+code coverage and in the optimised run without it, 331 of 331 tests each, 0 skipped; section 6 gives the code
+coverage.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
@@ -93,7 +94,7 @@ Every bin of the coverpoints of the verification plan (section 5) is reached, an
 
 ## 6. Code coverage
 
-Statement, branch and state machine coverage of release 0.1.0 is collected with QuestaSim and reported in
+Statement, branch and state machine coverage of release 0.2.0 is collected with QuestaSim and reported in
 [docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss. The recovery branches
 of the state machines are marked as excluded (`coverage off`), since they cannot be reached through the ports.
 

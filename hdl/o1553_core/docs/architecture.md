@@ -2,16 +2,19 @@
 
 ## 1. Block diagram
 
-![o1553_core: the host interface o1553_host with the host port, the buffer memory and the reset synchroniser, the remote
-terminal o1553_rt with the address straps and the indications, and the bus interface o1553_codec with the transceiver
-signals of both buses](img/o1553_core_arch.drawio.svg)
+![o1553_core: the host interface o1553_host with the host port, the buffer memory with a port for each protocol engine
+and the reset synchroniser, the remote terminal o1553_rt with the address straps and the indications, the bus
+controller o1553_bc with the tick input and the frame start outputs, the role o1553_core_role between the protocol
+engines and the encoder, and the bus interface o1553_codec with the transceiver signals of both
+buses](img/o1553_core_arch.drawio.svg)
 
 | Entity | Content |
 | --- | --- |
-| `o1553_core` | Top level (`struct`): `o1553_host`, `o1553_rt` and `o1553_codec` and their connections; no logic of its own |
+| `o1553_core` | Top level (`struct`): `o1553_host`, `o1553_rt`, `o1553_bc` (with `IncludeBc_g`), `o1553_core_role` and `o1553_codec` and their connections; no logic of its own |
+| `o1553_core_role` | The role of D20 (section 3.1): the encoder stream and the fail-safe release of the active engine, the result of a transmission to the engine that started it, the transmission abort and the record events of both engines, the RT held disabled in the BC role; one register (the owner of the transmission in progress) |
 
-The core has no register and no process: every function is in a module, and the top level only connects them
-(CORE-ST-01). The internal interfaces are those of the core architecture, section 6.
+The top level has no register and no process: every function is in a module or in `o1553_core_role`, and the top level
+only connects them (CORE-ST-01). The internal interfaces are those of the core architecture, section 6.
 
 ## 2. Interfaces
 
@@ -19,15 +22,17 @@ The core has no register and no process: every function is in a module, and the 
 
 | Generic | Type | Default | Range | To |
 | --- | --- | --- | --- | --- |
-| `ClkFreq_g` | `real` | none | 16.0e6 to 400.0e6, integer multiple of 2.0e6 | all three modules |
+| `ClkFreq_g` | `real` | none | 16.0e6 to 400.0e6, integer multiple of 2.0e6 | `o1553_codec`, `o1553_rt`, `o1553_bc`, `o1553_host` |
 | `ScrubPeriod_g` | `real` | 0.0 | 0.0 or at least 1.0e-3 | `o1553_host` |
-| `SyncStages_g` | `positive` | 2 | 2 to 4 | `o1553_codec`, `o1553_rt` |
+| `SyncStages_g` | `positive` | 2 | 2 to 4 | `o1553_codec`, `o1553_rt`, `o1553_bc` |
 | `RamRdLatency_g` | `positive` | 1 | 1 to 4 | `o1553_host` |
 | `EccPipeline_g` | `natural` | 1 | 0 to 2 | `o1553_host` |
+| `IncludeBc_g` | `boolean` | false | | instance of `o1553_bc`; `o1553_host` (`CORE_STATUS.BC_INCLUDED`) |
+| `AllowOpenProfile_g` | `boolean` | false | | `o1553_bc`, `o1553_host` (`CORE_STATUS.OPEN_PROFILE`) |
 
-`o1553_rt` gets `MemLatency_g` = `RamRdLatency_g` + `EccPipeline_g` + 1 (`o1553_host_pkg.memLatency`, 2 to 7). The
-checks of the generics are those of the modules: `ClkFreq_g` in `o1553_codec`, `o1553_rt` and `o1553_host`
-(`checkClkFreq`), `ScrubPeriod_g` in `o1553_host`.
+`o1553_rt` and `o1553_bc` get `MemLatency_g` = `RamRdLatency_g` + `EccPipeline_g` + 1 (`o1553_host_pkg.memLatency`,
+2 to 7). The checks of the generics are those of the modules: `ClkFreq_g` in `o1553_codec`, `o1553_rt`, `o1553_bc` and
+`o1553_host` (`checkClkFreq`), `ScrubPeriod_g` in `o1553_host`.
 
 ### 2.2 Ports
 
@@ -47,26 +52,62 @@ checks of the generics are those of the modules: `ClkFreq_g` in `o1553_codec`, `
 | `Rt_Addr`, `Rt_AddrParity` | 5, 1 | in | Address straps and their odd parity, asynchronous |
 | `Rt_TimeSync`, `Rt_FrameSync`, `Rt_SyncData`, `Rt_ResetReq`, `Rt_SelfTestReq` | 1, 1, 16, 1, 1 | out | Indications (D19) |
 | `ErrInj_BitFlip`, `ErrInj_Valid` | 22, 1 | in | Error injection into the buffer memory, default no injection |
+| `Bc_TimeTick` | 1 | in | Tick of the on-board time master, asynchronous, default '0' (D22) |
+| `Bc_FrameSync`, `Bc_FrameNum` | 1, 8 | out | Frame start pulse and frame number of the BC (D22); '0' without the BC |
+| `ErrInj_RoleFlip` | 1 | in | Test input: inverts the complement copy of the role (D20), default '0'; a system ties it to '0' |
 
 ## 3. Connections
 
 | Signals | From | To | Content |
 | --- | --- | --- | --- |
-| `Rst` (synchronised) | `o1553_host` | `o1553_codec`, `o1553_rt` | Reset of the modules; `o1553_host` resets itself with it |
-| `Rx_Valid`, `Rx_Sync`, `Rx_Data`, `Rx_Error`, `Rx_Contig`, `Rx_Gap`, `Rx_Own`, `Rx_Active` | `o1553_codec` | `o1553_rt` | Word events and line activity of both buses |
-| `Tx_Valid`, `Tx_Sync`, `Tx_Data`, `Tx_Last`, `Tx_Bus`, `Tx_Abort` / `Tx_Ready`, `Tx_Done`, `Tx_Result`, `Tx_Suppressed` | `o1553_rt` / `o1553_codec` | `o1553_codec` / `o1553_rt` | Transmit word stream and its result |
-| `Sd_Set`, `Sd_Clr`, `Fs_Clr` | `o1553_rt` | `o1553_codec` | Transmitter shutdown and fail-safe release |
+| `Rst` (synchronised) | `o1553_host` | `o1553_codec`, `o1553_rt`, `o1553_bc`, `o1553_core_role` | Reset of the modules; `o1553_host` resets itself with it |
+| `Rx_Valid`, `Rx_Sync`, `Rx_Data`, `Rx_Error`, `Rx_Contig`, `Rx_Gap`, `Rx_Own`, `Rx_Active` | `o1553_codec` | `o1553_rt`, `o1553_bc` | Word events and line activity of both buses |
+| `Tx_Valid`, `Tx_Sync`, `Tx_Data`, `Tx_Last`, `Tx_Bus`, `Tx_Abort` / `Tx_Ready`, `Tx_Done`, `Tx_Result`, `Tx_Suppressed` | `o1553_rt`, `o1553_bc` / `o1553_codec` | `o1553_core_role` | Transmit word streams of both engines and the result (section 3.1) |
+| `Tx_*` (selected), `Tx_Abort` (both) / `Tx_Busy` | `o1553_core_role` / `o1553_codec` | `o1553_codec` / `o1553_core_role` | Transmit word stream of the active engine, transmission in progress |
+| `Sd_Set`, `Sd_Clr` | `o1553_rt` | `o1553_codec` | Transmitter shutdown |
+| `Fs_Clr` | `o1553_rt`, `o1553_bc` | `o1553_core_role`, then `o1553_codec` | Fail-safe release of the active engine |
 | `Stat_FailSafe`, `Mon_Error` | `o1553_codec` | `o1553_rt`, `o1553_host` (`Stat_FailSafe`) | Fail-safe state and loopback errors |
-| `Stat_TxEn`, `Stat_Shutdown` | `o1553_codec` | `o1553_host` | Transmitter state of both buses |
+| `Stat_TxEn`, `Stat_Shutdown` | `o1553_codec` | `o1553_host`, `o1553_bc` (`Stat_TxEn`) | Transmitter state of both buses |
 | `Cfg_BusEn`, `Cfg_MonEn` | `o1553_host` | `o1553_codec` | Bus enables, loopback monitor |
-| `Mem_Req_*`, `Mem_Rsp_*`, `Mem_InitDone` | `o1553_rt` / `o1553_host` | `o1553_host` / `o1553_rt` | Memory port of the protocol engine |
-| `Log_WrIdx`, `Time_Tag` / `Log_Push`, `Log_Irq` | `o1553_host` / `o1553_rt` | `o1553_rt` / `o1553_host` | Event log index, time tag, record events |
-| `Cfg_*` (RT), `Ecc_DedEvent` | `o1553_host` | `o1553_rt` | Configuration of the RT, double error event |
-| `Stat_*` (RT) | `o1553_rt` | `o1553_host` | State of the RT |
+| `Mem_Req_*`, `Mem_Rsp_*`, `Mem_InitDone` | `o1553_rt` / `o1553_host` | `o1553_host` / `o1553_rt`, `o1553_bc` (`Mem_InitDone`) | Memory port of the RT |
+| `BcMem_Req_*`, `BcMem_Rsp_*` | `o1553_bc` / `o1553_host` | `o1553_host` / `o1553_bc` | Memory port of the BC (`Mem_Req_*`, `Mem_Rsp_*` of `o1553_bc`) |
+| `Log_WrIdx`, `Time_Tag` | `o1553_host` | `o1553_rt`, `o1553_bc` | Event log index, time tag |
+| `Log_Push`, `Log_Irq` | `o1553_rt`, `o1553_bc` | `o1553_core_role`, then `o1553_host` | Record events of both engines |
+| `Cfg_*` (RT), `Ecc_DedEvent` | `o1553_host` | `o1553_rt` (`Cfg_RtEn` through `o1553_core_role`) | Configuration of the RT, double error event |
+| `Cfg_*`, `Cmd_*` (BC) | `o1553_host` | `o1553_bc` | Configuration and commands of the BC; `Cfg_RtEn` and `Cfg_LogErrors` of the BC are those of the host register |
+| `Stat_*` (RT) | `o1553_rt` | `o1553_host`, `o1553_bc` (`Stat_MsgActive` as `Rt_MsgActive`) | State of the RT |
+| `Stat_*`, `Ev_*` (BC) | `o1553_bc` | `o1553_host`, `o1553_core_role` (`Stat_BcActive`) | State and events of the BC |
 | `Rt_TimeSync`, `Rt_FrameSync`, `Rt_SyncData`, `Rt_ResetReq`, `Rt_SelfTestReq` | `o1553_rt` | `o1553_host` and the ports | Indications |
+| `Bc_TimeTick`, `ErrInj_RoleFlip` / `Bc_FrameSync`, `Bc_FrameNum` | the ports / `o1553_bc` | `o1553_bc` / the ports | Tick, role injection, frame start |
 
-`Tx_Busy` of `o1553_codec` has no user in phase a and stays open (the BC of phase b uses it). Every other output of a
-module has a user; every input of a module is driven (CORE-ST-03).
+With `IncludeBc_g` = false there is no `o1553_bc`: its outputs into the core are constant inactive (`Stat_BcActive`,
+`Stat_*`, `Ev_*`, `Tx_Valid`, `Tx_Abort`, `Fs_Clr`, `Log_Push`, `BcMem_Req_Valid` '0'), `Bc_FrameSync` and
+`Bc_FrameNum` are '0', and `Bc_TimeTick` and `ErrInj_RoleFlip` stay unused; `o1553_core_role` then passes the RT
+through (CORE-RL-06). Every other output of a module has a user; every input of a module is driven (CORE-ST-03).
+
+### 3.1 Role (`o1553_core_role`)
+
+The role is `Stat_BcActive` of `o1553_bc`, which is '1' only while its two role copies are complementary and say BC
+(BC-RO-04): it changes to RT in the cycle of a role error. `o1553_core_role` uses it as follows:
+
+| Path | Behaviour |
+| --- | --- |
+| Encoder stream (`Tx_Valid`, `Tx_Sync`, `Tx_Data`, `Tx_Last`, `Tx_Bus`) | From the BC while the role is BC, from the RT otherwise; `Tx_Ready` to the same engine only |
+| Transmission result (`Tx_Done`, `Tx_Result`, `Tx_Suppressed`) | To the engine that started the transmission in progress, the other gets '0': a register takes the role while the encoder is idle (`Tx_Busy` = '0') and holds it during a transmission, so the end of a transmission of the BC aborted at a role error reaches the BC, never the RT |
+| Transmission abort | `Tx_Abort` of the RT or of the BC: the abort of the BC in the cycle of a role error reaches the encoder although the stream already follows the RT (CORE-RL-03) |
+| Fail-safe release (`Fs_Clr`) | From the BC while the role is BC, from the RT otherwise (I20, CORE-RL-02) |
+| RT enable | `Cfg_RtEn` of the RT = `CONTROL.RT_EN` and not the role BC (D20) |
+| Record events | `Log_Push` = `Log_Push` of the RT or of the BC; `Log_Irq` = the `Log_Irq` of the engine that pushes. A concurrent assertion of severity error reports a cycle with a push of both (CORE-RL-05); synthesis ignores it |
+
+The memory ports need no path through the role: each engine has its own port in `o1553_host`, and every read response
+goes only to its requester (HI-MEM-05). The paths of the encoder stream are combinational, so the timing of the RT and
+the BC at the ports is that of the modules (`txLatency` from the presentation of a word to its sync).
+
+The record events never coincide: the RT pushes its last record at most `MemLatency` + 18 cycles and 8 record writes
+after its last message (`o1553_rt` architecture section 6.1), before the BC can have finished a message; the BC pushes
+only after a message it sent, and a role error ends a record of the BC without a push. In the other direction, the RT
+answers its first command at least a response time after the BC has ended. The assertion checks this argument in
+every simulation of the core.
 
 ## 4. Reset and start-up
 
@@ -77,6 +118,11 @@ module has a user; every input of a module is driven (CORE-ST-03).
 3. `o1553_rt` validates the address straps at the end of the reset (RT-AD-02) and answers no command before
    `Mem_InitDone` (RT-CV-01). The host programs the registers and the buffers from `INIT_DONE` on; with the reset values
    the RT answers every legal command at 6.0 us response time.
+4. In the BC role (`IncludeBc_g`), the host writes the bus profile into the buffer memory and the BC registers, clears
+   `CONTROL.RT_EN` and writes `BC_COMMAND.START`. The BC starts when the RT has no message in progress and the memory
+   is initialised; otherwise the start is refused with `BC_START_REFUSED` (CORE-RL-01). The jobs of the last message
+   of the RT complete on its own memory port while the BC begins its latch walk. A stop or a role error returns the
+   core to the RT role with the RT disabled until the host sets `CONTROL.RT_EN`.
 
 ## 5. Timing at the ports
 
@@ -94,6 +140,15 @@ section 8), depends on the generics:
 
 A request of the RT waits at most one cycle for the memory behind a host access (HI-MEM-02); `rtRespMin` includes that
 wait (RT architecture section 6.2), so host traffic does not change the response time.
+
+In the BC role the timing is that of `o1553_bc` at the ports of its codec, which are the core ports: the gap from the
+reference crossing of the last word to the mid-sync crossing of the next command (BC-TM-01), the no-response time-out
+(BC-TM-02, accurate to about 1.5 cycles), `Bc_FrameSync` `txLatency` cycles before the start of the sync of each
+synchronization message at `Bus_TxP`/`Bus_TxN` (BC-FR-06), and frame 0 `Cfg_BcTsDelay` and `SyncStages_g` + 5 cycles
+after the first clock edge at which `Bc_TimeTick` is '1' (`o1553_bc` architecture section 5.3).
+`o1553_core_role` adds no register in the encoder stream. A request of the BC waits behind host accesses (and, once at
+its start, behind the last jobs of the RT); the BC holds its timing with waits on every request (`o1553_bc`
+architecture section 8).
 
 ## 6. Host sequences of D9
 
@@ -129,3 +184,6 @@ selected buffer (transmit).
   by `Rst` (D11).
 - The response time range starts at `rtRespMin` of section 5; `RESP_TIME` below it gives `rtRespMin`.
 - The two host sequences of section 6, with their addresses.
+- The BC role: the start sequence of section 4 (step 4), a refused start retried after the message of the RT, the
+  return to the RT role with `CONTROL.RT_EN` set by the host, `CORE_STATUS.BC_INCLUDED` before any access to the BC
+  registers, and the BC registers without effect in a core without the BC.
