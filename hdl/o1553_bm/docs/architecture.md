@@ -118,7 +118,7 @@ The first word of every record gives its type and length:
 
 | Word | Content |
 | --- | --- |
-| 0 | Bits 15 to 14 "01"; bit 13 bus; bit 12 sync type ('1' command/status); bit 11 own; bit 10 contiguous; bits 9 to 7 error class; bits 6 to 0 zero |
+| 0 | Bits 15 to 14 "01"; bit 13 bus; bit 12 sync type ('1' command/status); bit 11 own; bit 10 contiguous; bits 9 to 7 error class; bit 6 buffer error (BM-FT-03); bits 5 to 0 zero |
 | 1 | Sequence number |
 | 2 | The 16 data bits of the word |
 | 3 | Its gap in clock cycles |
@@ -128,7 +128,7 @@ The first word of every record gives its type and length:
 
 | Word | Content |
 | --- | --- |
-| 0 | Bits 15 to 14 "10"; bit 13 bus; bits 12 to 0 zero |
+| 0 | Bits 15 to 14 "10"; bit 13 bus; bit 6 buffer error (BM-FT-03); the other bits zero |
 | 1 | Sequence number |
 | 2 | Duration of the line activity in clock cycles (`Rx_NoWordLen`, all ones when longer) |
 | 3 | Zero |
@@ -220,15 +220,18 @@ compare with `>=`.
 ### 6.1 Message buffers
 
 Each tracker writes its records into its message buffer, an `olo_ft_ram_sdp` of 256 words of 16 bits with ECC, in four
-slots of 64 words: the header words as they become known and the data words as they come. While the writer copies the
-records of some slots, the tracker fills another. A record that the tracker completes while all four of its slots wait
-for the writer is lost (BM-RG-05); section 7 shows when this can occur.
+slots of 64 words: the data words as they come, the header of a message from registers in the 12 cycles after its
+end, a word or activity record in 6 cycles. A slot is taken when its record begins and given back when the writer has
+written or discarded it. A word event and an activity event that come while the buffer is being written wait in one
+register each. A record that begins while all four slots are taken, and an activity that comes while the one before
+it still waits, are lost (BM-RG-05); section 7 shows when this can occur.
 
 ### 6.2 Order and filter
 
 The completed records enter a queue of eight entries (two trackers, four slots) in the order of their completion. The
-writer takes the oldest: for a message record with `Cfg_BmFilter` = '1' it reads the filter words of command word 1
-and, for an RT to RT transfer, of command word 2, and discards the record when no record bit is set. It gives the
+writer takes the oldest: for a message record with `Cfg_BmFilter` = '1' it reads the record word and the interrupt
+word of command word 1 and, for an RT to RT transfer, of command word 2 (two or four reads), takes a bit read with a
+double error as '1', and discards the record when no record bit is set. It gives the
 record the next sequence number, checks that it fits (BM-RG-03), copies it word by word from the slot to the ring, with
 the sequence number and the flags "filter error" and "buffer error" put in on the way, and then advances the write
 index (BM-RG-02).
@@ -240,12 +243,12 @@ with each word. The free space of BM-RG-03 is computed once per record from the 
 
 ## 7. Timing budget
 
-At 16 MHz a word takes 40`H` = 320 cycles. A record takes at most 2 filter reads and 44 writes; each memory request
+At 16 MHz a word takes 40`H` = 320 cycles. A record takes at most 4 filter reads and 44 writes; each memory request
 waits at most for one host access and for the requests of the RT. The RT issues its requests in jobs: per message a
 lookup (2 reads), one or two accesses per data word, a publication (3) and an event record (8) (`o1553_rt`
 architecture section 6.1); within one word time that is at most 20 requests, with commands on both buses. Per bus
 and word time the trackers complete at most one message record, one word record and one activity record, so the writer
-needs at most 2 x (2 + 44 + 6 + 6) = 116 requests, plus 116 host waits and 20 RT requests: 252 cycles, below the 320
+needs at most 2 x (4 + 44 + 6 + 6) = 120 requests, plus 120 host waits and 20 RT requests: 260 cycles, below the 320
 cycles of a word. At every clock frequency from 16 MHz the writer therefore empties
 the slots faster than the bus traffic fills them, and no record is lost for want of a slot. Only line activity without
 words in bursts that come faster than the writer copies their records (a record of 6 words and its waits take up to 13

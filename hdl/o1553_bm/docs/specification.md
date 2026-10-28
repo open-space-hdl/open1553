@@ -90,7 +90,7 @@ Terms used below:
 | BM-RG-02 | The write index (`Stat_BmWrIdx`) shall advance by `L` modulo `S` only after every word of the record has been written. | none |
 | BM-RG-03 | The host shall keep its read index in `Cfg_BmRdIdx`, which acts at once. A record shall be written only when it fits: `L` <= `S` - 1 - ((`w` - `Cfg_BmRdIdx`) modulo `S`). A record that does not fit shall not be written: the lost count (`Stat_BmLost`, 16 bits, saturating, cleared by the host) shall count it and the event "overflow" shall be given. | none |
 | BM-RG-04 | The BM shall write only ring words and shall read only words of the filter table. | none |
-| BM-RG-05 | The BM shall hold up to four completed records per bus until they are written. A record completed while four records of its bus wait shall be lost: the lost count shall count it and the event "overflow" shall be given; it takes no sequence number. With at most one message record, one word record and one activity record per bus and word time no record shall be lost this way, at every clock frequency (architecture section 7). | none |
+| BM-RG-05 | The BM shall hold up to four records per bus, from the beginning of a record until it is written. A record that begins while four records of its bus are held, and a line activity without a word that comes while the one before it on its bus is not yet recorded, shall be lost: the lost count shall count it and the event "overflow" shall be given; it takes no sequence number. With at most one message record, one word record and one activity record per bus and word time no record shall be lost this way, at every clock frequency (architecture section 7). | none |
 
 ### 2.6 Filter
 
@@ -98,14 +98,14 @@ Terms used below:
 | --- | --- | --- |
 | BM-FI-01 | The filter table at `Cfg_BmFilterBase` (256 words, the base a multiple of 256) shall have a record bit and an interrupt bit per RT address, T/R bit and subaddress (architecture section 4.5); the mode commands of an RT use the bits of subaddresses 0 and 31. | MIL 4.4.4 |
 | BM-FI-02 | With `Cfg_BmFilter` = '1', a message record shall be completed only when the record bit of command word 1 is set or, for an RT to RT transfer, that of command word 2; otherwise the message shall be discarded without a sequence number. With `Cfg_BmFilter` = '0' every message shall be recorded. Word and activity records shall not be filtered. | MIL 4.4.4 |
-| BM-FI-03 | A message record written into the ring whose interrupt bit (of command word 1 or, for an RT to RT transfer, of command word 2) is set shall give the event "record". | none |
-| BM-FI-04 | A double error in a read of the filter table shall record the message (record and interrupt bit taken as '1') with the flag "filter error". | none |
+| BM-FI-03 | With `Cfg_BmFilter` = '1', a message record written into the ring whose interrupt bit (of command word 1 or, for an RT to RT transfer, of command word 2) is set shall give the event "record". | none |
+| BM-FI-04 | A bit of the filter table read with a double error shall be taken as '1', and the message record shall have the flag "filter error". | none |
 
 ### 2.7 Events
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |
-| BM-EV-01 | The BM shall give one-cycle events: "record" (BM-FI-03), "overflow" (BM-RG-03) and "level", the latter when a record written into the ring makes the number of unread words, (`w` - `Cfg_BmRdIdx`) modulo `S`, reach or exceed `Cfg_BmIrqLevel`. | none |
+| BM-EV-01 | The BM shall give one-cycle events: "record" (BM-FI-03), "overflow" (BM-RG-03, BM-RG-05) and "level" for each record written into the ring after which the number of unread words, (`w` - `Cfg_BmRdIdx`) modulo `S`, is at least `Cfg_BmIrqLevel`. | none |
 
 ### 2.8 Fault tolerance and bounded waits
 
@@ -113,7 +113,7 @@ Terms used below:
 | --- | --- | --- |
 | BM-FT-01 | Every state machine of the BM shall return to its idle state from an illegal state, and the reset shall bring every register to its reset value. | none |
 | BM-FT-02 | Every wait of the BM shall have the bound of section 3, and every timer shall end its wait at or beyond its limit (`>=`). | none |
-| BM-FT-03 | The data words of a message shall be held in a message buffer with single error correction and double error detection (`olo_ft_ram_sdp`); a double error in a word read from it shall write that word as read and give the record the flag "buffer error". | none |
+| BM-FT-03 | The records shall be held in a message buffer with single error correction and double error detection (`olo_ft_ram_sdp`); a double error in a word read from it shall write that word as read and mark the record: the flag "buffer error" of a message record, bit 6 of word 0 of a word or activity record. | none |
 | BM-FT-04 | The BM shall not depend on the other protocol engine: its memory requests shall wait at most for the requests of the RT and the host (D8), and no state of the BM shall hold back the RT, the codec or the host. | MIL 4.4.4 |
 
 ### 2.9 Configuration
@@ -133,7 +133,7 @@ Terms used below:
 | Message | Command word 1 | The end of the message | The words of its format (at most 36 words of 40`H` cycles, and the words of BM-MR-07 while they come contiguously) and at most two response windows |
 | Record writing | End of a message, word outside a message or activity event | Write index advanced, or the record discarded | 44 memory writes, each waiting at most for the RT and the host (D8); architecture section 7 |
 | Records waiting to be written | Completion of a record | Its writing | Four per bus (BM-RG-05); the writer empties them faster than the traffic of BM-RG-05 fills them (architecture section 7) |
-| Filter read | Command word 1 (and 2) | Its response | `MemLatency_g` plus the waits of D8 |
+| Filter reads | A message record taken by the writer | Their responses | Two reads, four for an RT to RT transfer, each `MemLatency_g` plus the waits of D8 |
 | Lost count | Activation | Cleared by the host | 2^16 - 1, saturating |
 | Sequence number | Activation | Next activation | Modulo 2^16 |
 
@@ -177,9 +177,9 @@ table where the RT, if enabled, has no region (core architecture section 7.7).
 | Word outside a message | No message in progress | Word record (when enabled) |
 | Line activity without a word | `Rx_NoWord` | Activity record (when enabled) |
 | Ring full | Free words against the record length | Record not written, lost count, event "overflow" |
-| All four records of a bus waiting | Slots of the message buffer | New record lost, lost count, event "overflow" |
-| Double error in the filter table | ECC flag of the read | Message recorded, flag "filter error" |
-| Double error in the message buffer | ECC flag of the buffer read | Word written as read, flag "buffer error" |
+| All four records of a bus held, or an activity before the one before it is recorded | Slots and pending event of the tracker | New record lost, lost count, event "overflow" |
+| Double error in the filter table | ECC flag of the read | Bit taken as '1', flag "filter error" |
+| Double error in the message buffer | ECC flag of the buffer read | Word written as read, flag "buffer error" (bit 6 of word 0 of a word or activity record) |
 | Illegal state | `when others` | Idle state |
 
 ## 6. Configuration parameters

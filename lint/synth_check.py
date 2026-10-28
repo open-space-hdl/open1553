@@ -2,9 +2,9 @@
 # Copyright (c) 2026 by Julian Schneider
 # Authors: Julian Schneider
 # ---------------------------------------------------------------------------------------------------
-"""Synthesis check of Open1553 with GHDL: elaborates and synthesises o1553_codec, o1553_rt, o1553_bc and o1553_host at
-the ends of the clock range and at the nominal clock with every synchroniser length (o1553_rt and o1553_bc also at both
-ends of their memory latency, o1553_bc with and without the open profile, o1553_host at both ends of its memory latency
+"""Synthesis check of Open1553 with GHDL: elaborates and synthesises o1553_codec, o1553_rt, o1553_bc, o1553_bm and
+o1553_host at the ends of the clock range and at the nominal clock with every synchroniser length (o1553_rt, o1553_bc
+and o1553_bm also at both ends of their memory latency, o1553_bc with and without the open profile, o1553_host at both ends of its memory latency
 and with the scrub pacer), o1553_core in the same ranges without and with the BC (IncludeBc_g, also with the open
 profile), and checks that clock frequencies
 outside the rule CD-CF-01 and a scrub period below 1 ms stop with the message of the core.
@@ -55,6 +55,14 @@ def configs():
     cfg += [("o1553_bc", bc(100_000_000, 2, m, False), None) for m in (1, 8)]
     cfg += [("o1553_bc", bc(100_000_000, 2, 3, True), None)]
     cfg += [("o1553_bc", bc(125_000_000, 2, 3, False), CLK_MSG)]
+
+    def bm(f, sync, lat):
+        return {"ClkFreqHz_g": str(f), "SyncStages_g": str(sync), "MemLatency_g": str(lat)}
+
+    cfg += [("o1553_bm", bm(f, 2, 3), None) for f in (16_000_000, 100_000_000, 400_000_000)]
+    cfg += [("o1553_bm", bm(100_000_000, s, 3), None) for s in (3, 4)]
+    cfg += [("o1553_bm", bm(100_000_000, 2, m), None) for m in (1, 8)]
+    cfg += [("o1553_bm", bm(125_000_000, 2, 3), CLK_MSG)]
 
     def host(f, lat, ecc, scrub):
         return {"ClkFreqHz_g": str(f), "RamRdLatency_g": str(lat), "EccPipeline_g": str(ecc),
