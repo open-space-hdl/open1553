@@ -188,10 +188,10 @@ Requirements of the module specifications and the test cases that verify them.
 | --- | --- | --- | --- | --- |
 | `o1553_bc` | 91 | 91 | - | - |
 | `o1553_bm` | 44 | 41 | - | in specification |
-| `o1553_codec` | 41 | 39 | CD-IF-06, CD-DE-14 | - |
+| `o1553_codec` | 41 | 41 | - | - |
 | `o1553_core` | 31 | 31 | - | - |
 | `o1553_host` | 45 | 45 | - | - |
 | `o1553_rt` | 88 | 88 | - | - |
 
-Requirements: 340; of tested modules without a test case: 0, with planned test cases only: 2; test cases of the plans
+Requirements: 340; of tested modules without a test case: 0, with planned test cases only: 0; test cases of the plans
 not run by a testbench: 0.

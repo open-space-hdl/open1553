@@ -97,6 +97,8 @@ begin
             Rx_Gap        => TbRxGap,
             Rx_Own        => TbRxOwn,
             Rx_Active     => TbRxActive,
+            Rx_NoWord     => TbRxNoWord,
+            Rx_NoWordLen  => TbRxNoLen,
             Sd_Set        => TbSdSet,
             Sd_Clr        => TbSdClr,
             Fs_Clr        => TbFsClr,
@@ -143,6 +145,10 @@ begin
                     Ev_v.Gap    := to_integer(unsigned(TbRxGap(16 * b + 15 downto 16 * b)));
                     Ev_v.Own    := TbRxOwn(b);
                     TbEv_v.rxPush(b, Ev_v);
+                end if;
+                if TbRxNoWord(b) = '1' then
+                    TbEv_v.noWordPush(b, (T   => now - Period_c,
+                                          Len => to_integer(unsigned(TbRxNoLen(16 * b + 15 downto 16 * b)))));
                 end if;
                 if TbMonError(b) = '1' then
                     TbEv_v.monPush(b, now - Period_c);
