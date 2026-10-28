@@ -52,6 +52,8 @@ line state of its bus into word events.
 | `Rx_Gap` | 32 | out | Gap per bus in clock cycles, bus b in bits 16b+15 to 16b, all ones when not known or longer |
 | `Rx_Own` | 2 | out | Own-transmission flag per bus |
 | `Rx_Active` | 2 | out | Line activity per bus (CD-DE-13) |
+| `Rx_NoWord` | 2 | out | One-cycle event per bus: line activity without a word has ended (CD-DE-14) |
+| `Rx_NoWordLen` | 32 | out | With `Rx_NoWord`: the cycles of that activity, bus b in bits 16b+15 to 16b, all ones when more |
 | `Sd_Set`, `Sd_Clr` | 2 | in | One-cycle commands: shut the transmitter of a bus down, enable it again |
 | `Fs_Clr` | 2 | in | One-cycle command: valid command received on the bus, release its fail-safe state |
 | `Stat_TxEn` | 2 | out | Effective transmitter enable per bus |
@@ -256,6 +258,10 @@ data bits decoded so far, the others '0'.
   first zero sample. With the output register, `Rx_Active` rises `SyncStages_g` + `F` + 1 and falls
   `SyncStages_g` + ceil(0.8`H`) + 2 cycles after the line at the ports, at most one cycle earlier depending on the
   sampling phase (CD-DE-13). A zero window or a zero gap shorter than 0.4 us does not end the activity.
+- Activity without a word (CD-DE-14): a flag, cleared when the activity starts, is set when the decoder recognises a
+  sync half; a counter, cleared when the activity starts, counts the cycles of `Rx_Active` = '1' and saturates at
+  all ones. When `Rx_Active` falls with the flag at '0', the event `Rx_NoWord` is given with the count. Flag, counter
+  and event are added beside the existing registers and change none of them.
 
 ## 8. Transmission monitor (CD-5, `o1553_codec_monitor`)
 
