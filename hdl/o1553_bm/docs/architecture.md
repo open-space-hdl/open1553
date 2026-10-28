@@ -81,16 +81,17 @@ unchanged; no part of the BC is instantiated.
 | `Ev_BmOverflow` | 1 | `IRQ_FLAGS.BM_OVERFLOW` | A record did not fit into the ring |
 | `Ev_BmLevel` | 1 | `IRQ_FLAGS.BM_LEVEL` | The unread words reached `Cfg_BmIrqLevel` |
 
-The register names and addresses are those of register map 0.3 (`o1553_host`); they follow with the host interface.
+The register names are those of register map 0.3 (`o1553_host` architecture section 3.3); `Cmd_BmLostClr` is
+`BM_COMMAND.LOST_CLR`.
 
 ## 4. Records and the filter table in the buffer memory
 
 ### 4.1 Memory use
 
 The BM writes only ring words and reads only the filter table (BM-RG-04). Both are placed by the host. In a core that
-runs as RT with the BM, the region 0x0200 to 0x07FF that the RT does not use holds them (core architecture section
-7.7), shared with the bus profile of a backup BC as the host divides it, for example the filter table at 0x0200 and a
-ring of 1280 words at 0x0300. With the RT disabled, every region but the event log is free.
+runs as RT with the BM, the region 0x0200 to 0x07FF that the RT does not use holds them (core architecture section 7.7),
+shared with the bus profile of a backup BC as the host divides it, for example the filter table at 0x0200 and a ring of
+1280 words at 0x0300 (the reset values of the registers). With the RT disabled, every region but the event log is free.
 
 The first word of every record gives its type and length:
 
