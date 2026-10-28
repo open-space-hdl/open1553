@@ -63,6 +63,8 @@ package o1553_codec_tb_pkg is
     signal TbRxGap    : std_logic_vector(31 downto 0);
     signal TbRxOwn    : std_logic_vector(1 downto 0);
     signal TbRxActive : std_logic_vector(1 downto 0);
+    signal TbRxNoWord : std_logic_vector(1 downto 0);
+    signal TbRxNoLen  : std_logic_vector(31 downto 0);
     signal TbStatTxEn : std_logic_vector(1 downto 0);
     signal TbStatShut : std_logic_vector(1 downto 0);
     signal TbStatFs   : std_logic_vector(1 downto 0);
@@ -77,6 +79,12 @@ package o1553_codec_tb_pkg is
         Contig : std_logic;
         Gap    : natural;
         Own    : std_logic;
+    end record;
+
+    -- Line activity without a word of a bus (CD-DE-14); T as for a word event, Len its count of cycles
+    type NoWordEv_t is record
+        T   : time;
+        Len : natural;
     end record;
 
     -- Transmission result
@@ -101,6 +109,8 @@ package o1553_codec_tb_pkg is
     type TxEvArr_t is array (0 to 1023) of TxEv_t;
 
     type TimeArr_t is array (0 to EvMax_c - 1) of time;
+
+    type NoWordArr_t is array (0 to 255) of NoWordEv_t;
 
     type EvLog_t is protected
 
@@ -156,6 +166,17 @@ package o1553_codec_tb_pkg is
 
         impure function busyGet (i : natural) return time;
 
+        -- Events of line activity without a word of a bus (CD-DE-14)
+        procedure noWordPush (
+            b  : natural;
+            ev : NoWordEv_t);
+
+        impure function noWordCount (b : natural) return natural;
+
+        impure function noWordGet (
+            b : natural;
+            i : natural) return NoWordEv_t;
+
         procedure clear;
 
     end protected;
@@ -175,18 +196,22 @@ package body o1553_codec_tb_pkg is
 
         type NatArr_t is array (0 to 1) of natural;
 
-        variable Rx_v       : RxEvArr2_t;
-        variable RxCnt_v    : NatArr_t := (0, 0);
-        variable Tx_v       : TxEvArr_t;
-        variable TxCnt_v    : natural  := 0;
-        variable Mon_v      : TimeArr2_t;
-        variable MonCnt_v   : NatArr_t := (0, 0);
-        variable Ready_v    : TimeArr_t;
-        variable ReadyCnt_v : natural  := 0;
-        variable Busy_v     : TimeArr_t;
-        variable Act_v      : TimeArr2_t;
-        variable ActCnt_v   : NatArr_t := (0, 0);
-        variable BusyCnt_v  : natural  := 0;
+        type NoWordArr2_t is array (0 to 1) of NoWordArr_t;
+
+        variable Rx_v        : RxEvArr2_t;
+        variable RxCnt_v     : NatArr_t := (0, 0);
+        variable Tx_v        : TxEvArr_t;
+        variable TxCnt_v     : natural  := 0;
+        variable Mon_v       : TimeArr2_t;
+        variable MonCnt_v    : NatArr_t := (0, 0);
+        variable Ready_v     : TimeArr_t;
+        variable ReadyCnt_v  : natural  := 0;
+        variable Busy_v      : TimeArr_t;
+        variable Act_v       : TimeArr2_t;
+        variable ActCnt_v    : NatArr_t := (0, 0);
+        variable BusyCnt_v   : natural  := 0;
+        variable NoWord_v    : NoWordArr2_t;
+        variable NoWordCnt_v : NatArr_t := (0, 0);
 
         procedure rxPush (
             b  : natural;
@@ -299,17 +324,39 @@ package body o1553_codec_tb_pkg is
             return Busy_v(i);
         end function;
 
+        procedure noWordPush (
+            b  : natural;
+            ev : NoWordEv_t) is
+        begin
+            NoWord_v(b)(NoWordCnt_v(b)) := ev;
+            NoWordCnt_v(b)              := NoWordCnt_v(b) + 1;
+        end procedure;
+
+        impure function noWordCount (b : natural) return natural is
+        begin
+            return NoWordCnt_v(b);
+        end function;
+
+        impure function noWordGet (
+            b : natural;
+            i : natural) return NoWordEv_t is
+        begin
+            return NoWord_v(b)(i);
+        end function;
+
         procedure clear is
         begin
-            RxCnt_v    := (0,
-                           0);
-            TxCnt_v    := 0;
-            MonCnt_v   := (0,
-                           0);
-            ReadyCnt_v := 0;
-            BusyCnt_v  := 0;
-            ActCnt_v   := (0,
-                           0);
+            RxCnt_v     := (0,
+                            0);
+            TxCnt_v     := 0;
+            MonCnt_v    := (0,
+                            0);
+            ReadyCnt_v  := 0;
+            BusyCnt_v   := 0;
+            ActCnt_v    := (0,
+                            0);
+            NoWordCnt_v := (0,
+                            0);
         end procedure;
 
     end protected body;
