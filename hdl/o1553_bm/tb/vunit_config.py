@@ -16,7 +16,8 @@ CONFIGS = {
 }
 
 ALL_TESTS = ("test_reset_state", "test_formats", "test_response_window", "test_activity")
-LATENCY_TESTS = ("test_filter", "test_throughput")
+THROUGHPUT_CONFIGS = ("c100", "c100_l1", "c100_l8", "c16", "c16_l8")
+LATENCY_TESTS = ("test_filter",)
 LATENCY_CONFIGS = ("c100", "c100_l1", "c100_l8", "c16_l8")
 
 
@@ -27,6 +28,8 @@ def configure(lib):
             names = CONFIGS
         elif test.name in LATENCY_TESTS:
             names = LATENCY_CONFIGS
+        elif test.name == "test_throughput":
+            names = THROUGHPUT_CONFIGS
         else:
             names = ("c100",)
         for name in names:

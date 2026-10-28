@@ -68,13 +68,13 @@ architecture sim of o1553_bm_th is
 
     -- Memory port
     signal MemValid   : std_logic;
-    signal MemReady   : std_logic := '1';
+    signal MemReady   : std_logic                     := '1';
     signal MemAddr    : std_logic_vector(12 downto 0);
     signal MemWrite   : std_logic;
     signal MemWrData  : std_logic_vector(15 downto 0);
-    signal MemRspVal  : std_logic := '0';
+    signal MemRspVal  : std_logic                     := '0';
     signal MemRspData : std_logic_vector(15 downto 0) := (others => '0');
-    signal MemRspDed  : std_logic := '0';
+    signal MemRspDed  : std_logic                     := '0';
 
     -- Events
     signal EvRecord : std_logic;
@@ -203,7 +203,6 @@ begin
     -- Memory model: a read accepted at a clock edge is answered MemLatency_g edges later; every access of the BM
     -- is checked against its regions (BM-RG-04)
     p_mem : process (TbClk) is
-
         type Rsp_t is record
             Valid : std_logic;
             Data  : std_logic_vector(15 downto 0);
@@ -223,7 +222,7 @@ begin
         variable S2_v   : positive  := 1009;
         variable R_v    : real;
         variable Held_v : std_logic := '0';
-
+        variable Cyc_v  : natural   := 0;
     begin
         if rising_edge(TbClk) then
 
@@ -259,6 +258,7 @@ begin
 
             -- Wait cycles: every request, or a request at random, is held back for one cycle (a host access, D8)
             uniform(S1_v, S2_v, R_v);
+            Cyc_v  := (Cyc_v + 1) mod (20 * Mhz_c);
             Held_v := MemValid and not MemReady;
 
             case TbMem_v.getWait is
@@ -271,6 +271,9 @@ begin
 
                 when TbWaitRandom =>
                     MemReady <= '1' when R_v < 0.5 or Held_v = '1' else '0';
+
+                when TbWaitWorst =>
+                    MemReady <= '1' when Held_v = '1' and Cyc_v >= 20 else '0';
 
             end case;
 

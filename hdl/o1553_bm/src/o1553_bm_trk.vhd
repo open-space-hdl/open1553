@@ -210,22 +210,23 @@ begin
             v.Elapsed        := r.WAge;
         end procedure;
 
-        -- A word where a word of the message is expected ends it (BM-MR-08); the word is handled again
-        procedure deviation (dataMissing : boolean) is
+        -- A word where a word of the message is expected ends it (BM-MR-08); the word is handled again. dataPos: a
+        -- contiguous data word is expected (data words are then missing), else a status word
+        procedure deviation (dataPos : boolean) is
         begin
-            if dataMissing then
+            if dataPos then
                 v.Flags(FlCntLow_c) := '1';
             end if;
             if not Valid_v then
                 v.Flags(FlInvalid_c) := '1';
                 v.ErrCls             := r.WErr;
                 v.ErrPos             := r.Pos;
-            elsif Cmd_v then
+            elsif Cmd_v or not dataPos then
+                -- Wrong sync type: command sync where a data word, data sync where a status word is expected
                 v.Flags(FlSync_c) := '1';
-            elsif r.WContig = '0' then
-                v.Flags(FlGap_c) := '1';
             else
-                v.Flags(FlSync_c) := '1';
+                -- A data word that is not contiguous
+                v.Flags(FlGap_c) := '1';
             end if;
             End_v  := true;
             Keep_v := true;

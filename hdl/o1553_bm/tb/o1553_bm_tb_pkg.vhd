@@ -27,7 +27,7 @@ package o1553_bm_tb_pkg is
     signal TbClk : std_logic := '0';
     signal TbRst : std_logic := '1';
     -- Time of the clock edge that ended the reset: the time base counts from there
-    signal TbT0  : time      := 0 ns;
+    signal TbT0  : time := 0 ns;
 
     -- Configuration and command of the BM (o1553_bm architecture section 3)
     signal TbCfgEn       : std_logic                     := '0';
@@ -65,7 +65,9 @@ package o1553_bm_tb_pkg is
     -- Memory model
     type TbMemErr_t is (TbMemOk, TbMemSingle, TbMemDouble);
 
-    type TbMemWait_t is (TbWaitNone, TbWaitRandom, TbWaitAlways);
+    -- TbWaitWorst: every request waits one cycle (a host access) and the memory serves no request of the BM for
+    -- 20 cycles of every word time (the requests of the RT, o1553_bm architecture section 7)
+    type TbMemWait_t is (TbWaitNone, TbWaitRandom, TbWaitAlways, TbWaitWorst);
 
     constant TbMemWords_c : positive := 8192;
     constant TbMemLog_c   : positive := 65536;
@@ -73,6 +75,8 @@ package o1553_bm_tb_pkg is
     type TbMemArr_t is array (0 to TbMemWords_c - 1) of std_logic_vector(15 downto 0);
 
     type TbErrArr_t is array (0 to TbMemWords_c - 1) of TbMemErr_t;
+
+    type TbTimeArr_t is array (0 to TbMemLog_c - 1) of time;
 
     -- Pattern of a word that depends on every address bit
     function tbPattern (
@@ -108,10 +112,10 @@ package o1553_bm_tb_pkg is
 
         -- Accesses of the BM; ok is false for an access outside its region
         procedure bmWrite (
-            addr    : natural;
-            data    : std_logic_vector(15 downto 0);
-            t       : time;
-            ok      : out boolean);
+            addr : natural;
+            data : std_logic_vector(15 downto 0);
+            t    : time;
+            ok   : out boolean);
 
         procedure bmRead (
             addr : natural;
@@ -122,6 +126,9 @@ package o1553_bm_tb_pkg is
 
         impure function wrCount return natural;
         impure function rdCount return natural;
+
+        -- Time of write i of the BM
+        impure function wrTime (i : natural) return time;
 
     end protected;
 
@@ -172,13 +179,16 @@ package body o1553_bm_tb_pkg is
         variable FiltBase_v : integer     := -1;
         variable WrCnt_v    : natural     := 0;
         variable RdCnt_v    : natural     := 0;
+        variable WrT_v      : TbTimeArr_t;
 
         procedure clear (seed : natural) is
         begin
+
             for a in 0 to TbMemWords_c - 1 loop
                 Mem_v(a) := tbPattern(a, seed);
                 Err_v(a) := TbMemOk;
             end loop;
+
             Wait_v     := TbWaitRandom;
             RingBase_v := 0;
             RingSize_v := 0;
@@ -227,14 +237,15 @@ package body o1553_bm_tb_pkg is
         end procedure;
 
         procedure bmWrite (
-            addr    : natural;
-            data    : std_logic_vector(15 downto 0);
-            t       : time;
-            ok      : out boolean) is
+            addr : natural;
+            data : std_logic_vector(15 downto 0);
+            t    : time;
+            ok   : out boolean) is
         begin
-            ok := (addr - RingBase_v) mod TbMemWords_c < RingSize_v;
-            Mem_v(addr) := data;
-            WrCnt_v     := WrCnt_v + 1;
+            ok                            := (addr - RingBase_v) mod TbMemWords_c < RingSize_v;
+            Mem_v(addr)                   := data;
+            WrT_v(WrCnt_v mod TbMemLog_c) := t;
+            WrCnt_v                       := WrCnt_v + 1;
         end procedure;
 
         procedure bmRead (
@@ -257,6 +268,11 @@ package body o1553_bm_tb_pkg is
         impure function wrCount return natural is
         begin
             return WrCnt_v;
+        end function;
+
+        impure function wrTime (i : natural) return time is
+        begin
+            return WrT_v(i mod TbMemLog_c);
         end function;
 
         impure function rdCount return natural is
