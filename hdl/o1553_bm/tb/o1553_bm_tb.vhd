@@ -976,6 +976,15 @@ begin
                 message(1, 30 us, cmd(6, 1, 2, 3), x"0000", 0, 8 us, stat(6, StME_c), 3, 0 ns, x"0000", E_v);
                 waitModel(1);
                 checkRecord(E_v, "message error with the data words");
+                -- A status word with busy alone and a data word 1 us after it: the message ends without a flag, the
+                -- data word is a word outside it
+                message(0, 30 us, cmd(6, 1, 2, 3), x"0000", 0, 8 us, stat(6, StBusy_c), 0, 0 ns, x"0000", E_v);
+                D_v  := nextData(0);
+                word(0, '0', D_v, 1 us);
+                E2_v := expWord(0, E_v.Rt1Idx + 1, E_v.Rt1Idx, '0', '0', "000", D_v);
+                waitModel(0);
+                checkRecord(E_v, "busy status word alone, a data word 1 us later");
+                checkRecord(E2_v, "the data word outside the message");
 
             elsif run("test_invalid_words") then
                 log(ID_LOG_HDR, "TC-BM-06 invalid words in every position");
@@ -1412,6 +1421,23 @@ begin
                 message(0, 10 us, cmd(4, 1, 2, 2), x"0000", 0, 8 us, stat(4), 2, 0 ns, x"0000", E_v);
                 waitModel(0);
                 checkRecord(E_v, "ring of 8192 words");
+                -- Records of 16 words in a ring of 64: three fit (63 free words), the fourth is one word too long
+                disable;
+                enable(16#0300#, 64, 16#0200#);
+                N_v := to_integer(unsigned(TbStatLost));
+
+                for i in 0 to 3 loop
+                    message(1, 10 us, cmd(3, 0, 1, 4), x"0000", 4, 8 us, stat(3), 0, 0 ns, x"0000", Ea_v(i));
+                    waitModel(1);
+                    wait for 30 us;
+                end loop;
+
+                check_value(to_integer(unsigned(TbStatLost)) - N_v, 1, ERROR, "the fourth record of 16 words lost");
+                check_value(to_integer(unsigned(TbStatWrIdx)), 48, ERROR, "three records in the ring");
+
+                for i in 0 to 2 loop
+                    checkRecord(Ea_v(i), "record " & to_string(i) & " of 16 words");
+                end loop;
 
             elsif run("test_own") then
                 log(ID_LOG_HDR, "TC-BM-13 own words");
@@ -1442,6 +1468,20 @@ begin
                 txSend(Ea_v(0).Data(0 to 0), "0", 0);
                 E_v             := expWord(0, -1, -2, '0', '0', "000", Ea_v(0).Data(0), '1');
                 checkRecord(E_v, "own word outside a message");
+                -- A mode command answered by an own status word alone
+                I0_v               := nextIdx(0);
+                word(0, '1', cmd(5, 1, 31, 2), 40 us);
+                waitModel(0);
+                wait for 6 us;
+                Ea_v(0).Data(0)    := stat(5);
+                txSend(Ea_v(0).Data(0 to 0), "1", 0);
+                E_v                := ExpInit_c;
+                E_v.Cw1            := cmd(5, 1, 31, 2);
+                E_v.TtIdx          := I0_v;
+                E_v.St1            := stat(5);
+                E_v.Rt1Idx         := -2;
+                E_v.Flags(FlOwn_c) := '1';
+                checkRecord(E_v, "mode command with an own status word alone");
 
             elsif run("test_buffer_errors") then
                 log(ID_LOG_HDR, "TC-BM-14 errors in the message buffer");
@@ -1553,6 +1593,22 @@ begin
                 waitModel(0);
                 wait for 50 us;
                 check_value(TbStatWrIdx, "0000000000000", ERROR, "no record of a message ended by the deactivation");
+
+                -- Deactivated after the status word and active again during the data words: the message in progress
+                -- is discarded (no words outside a message recorded here)
+                disable;
+                TbCfgOutside <= '0';
+                enable(16#0300#, 1280, 16#0200#);
+                message(0, 30 us, cmd(6, 1, 2, 3), x"0000", 0, 8 us, stat(6), 3, 0 ns, x"0000", E_v);
+                waitSent(0, E_v.Rt1Idx);
+                wait for 25 us;
+                disable;
+                TbCfgEn      <= '1';
+                clk(3);
+                waitModel(0);
+                checkNoRecord(50 us, "message in progress at a re-activation");
+                disable;
+                TbCfgOutside <= '1';
 
                 -- During the record writing, at every cycle of the copy of a record of 15 words
                 for k in 0 to 24 loop
