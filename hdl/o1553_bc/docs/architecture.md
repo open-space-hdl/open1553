@@ -56,7 +56,7 @@ status table and the event records. The top level holds the role state and the c
 | `Bc_TimeTick` | 1 | in | Tick of the on-board time master, asynchronous |
 | `Bc_FrameSync`, `Bc_FrameNum` | 1, 8 | out | Frame start pulse and frame number |
 | `ErrInj_RoleFlip` | 1 | in | Test input: invert `RoleN` (default '0') |
-| `Rt_MsgActive` | 1 | in | A message of the RT is in progress (`Stat_MsgActive` of `o1553_rt`) |
+| `Rt_MsgActive` | 1 | in | A message of the RT is in progress (`Stat_MsgActive` of `o1553_rt`); in the core also '1' while the BM is enabled or active, so that the start is refused (D27, `o1553_core` architecture section 3.1) |
 | `Cfg_*`, `Cmd_*` | section 3 | in | Configuration and commands from the register file |
 | `Stat_*`, `Ev_*` | section 3 | out | State and events for the register file and the interrupt flags |
 
