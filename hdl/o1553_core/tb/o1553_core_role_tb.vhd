@@ -6,9 +6,9 @@
 ---------------------------------------------------------------------------------------------------
 -- Description
 ---------------------------------------------------------------------------------------------------
--- Unit testbench of o1553_core_role (TC-CORE-20): random streams, aborts, fail-safe releases and record
--- events of both engines, random handshakes and Tx_Busy of the codec, and changes of the role in every
--- phase of a transmission. A checker compares every output in every cycle with a reference model of
+-- Unit testbench of o1553_core_role (TC-CORE-20, TC-CORE-29): random streams, aborts, fail-safe releases and
+-- record events of both engines, random handshakes and Tx_Busy of the codec, random terms of the start condition
+-- of the BC, and changes of the role in every phase of a transmission. A checker compares every output in every cycle with a reference model of
 -- architecture section 3.1, which keeps its own owner of the transmission in progress; each test
 -- counts the situations it is about, so that a fault of a path cannot pass unseen.
 --
@@ -79,6 +79,9 @@ architecture sim of o1553_core_role_tb is
     signal TxDone       : std_logic                     := '0';
     signal TxResult     : std_logic_vector(1 downto 0)  := (others => '0');
     signal TxSuppressed : std_logic                     := '0';
+    signal RtMsgActive  : std_logic                     := '0';
+    signal BmEn         : std_logic                     := '0';
+    signal BmActive     : std_logic                     := '0';
 
     -- Outputs of the role
     signal RtCfgRtEn      : std_logic;
@@ -99,6 +102,7 @@ architecture sim of o1553_core_role_tb is
     signal FsClr          : std_logic_vector(1 downto 0);
     signal LogPush        : std_logic;
     signal LogIrq         : std_logic;
+    signal BcStartBlock   : std_logic;
 
     -- Reference model: owner of the transmission in progress ('1' the BC)
     signal OwnModel : std_logic := '0';
@@ -112,6 +116,11 @@ architecture sim of o1553_core_role_tb is
     signal SeenIrqDiffer   : natural := 0; -- a push with Log_Irq of the other engine different
     signal SeenReady       : natural := 0; -- cycles with Tx_Ready
     signal SeenChangeBusy  : natural := 0; -- a change of the role while the encoder is busy
+    signal SeenBlockMsg    : natural := 0; -- start condition: only a message of the RT in progress
+    signal SeenBlockEn     : natural := 0; -- start condition: only BM_CONTROL.EN
+    signal SeenBlockActive : natural := 0; -- start condition: only the activity of the BM
+    signal SeenBlockNone   : natural := 0; -- start condition: no term
+    signal SeenBlockChange : natural := 0; -- a term of the start condition in the cycle of a change of the role
 
     -- One of two values, without a conditional expression as an actual
     function sel (
@@ -149,6 +158,10 @@ begin
             Bc_Active       => BcActive,
             Cfg_RtEnIn      => RtEnIn,
             Rt_CfgRtEn      => RtCfgRtEn,
+            Rt_MsgActive    => RtMsgActive,
+            Bm_En           => BmEn,
+            Bm_Active       => BmActive,
+            Bc_StartBlock   => BcStartBlock,
             Rt_TxValid      => RtTxValid,
             Rt_TxReady      => RtTxReady,
             Rt_TxSync       => RtTxSync,
@@ -260,6 +273,9 @@ begin
             check_value(LogPush, Exp_v, ERROR, "Log_Push of both engines");
             Exp_v := (RtLogPush and RtLogIrq) or (BcLogPush and BcLogIrq);
             check_value(LogIrq, Exp_v, ERROR, "Log_Irq of the engine that pushes");
+            -- Start condition of the BC (D27)
+            Exp_v := RtMsgActive or BmEn or BmActive;
+            check_value(BcStartBlock, Exp_v, ERROR, "start condition of the BC");
             -- Situations
             if TxDone = '1' and OwnModel = '1' and BcActive = '0' then
                 SeenDoneOwnerBc <= SeenDoneOwnerBc + 1;
@@ -284,6 +300,21 @@ begin
             end if;
             if TxBusy = '1' and BcActive /= Prev_v then
                 SeenChangeBusy <= SeenChangeBusy + 1;
+            end if;
+            if RtMsgActive = '1' and BmEn = '0' and BmActive = '0' then
+                SeenBlockMsg <= SeenBlockMsg + 1;
+            end if;
+            if RtMsgActive = '0' and BmEn = '1' and BmActive = '0' then
+                SeenBlockEn <= SeenBlockEn + 1;
+            end if;
+            if RtMsgActive = '0' and BmEn = '0' and BmActive = '1' then
+                SeenBlockActive <= SeenBlockActive + 1;
+            end if;
+            if RtMsgActive = '0' and BmEn = '0' and BmActive = '0' then
+                SeenBlockNone <= SeenBlockNone + 1;
+            end if;
+            if (RtMsgActive or BmEn or BmActive) = '1' and BcActive /= Prev_v then
+                SeenBlockChange <= SeenBlockChange + 1;
             end if;
         end if;
         Prev_v := BcActive;
@@ -353,8 +384,11 @@ begin
                 RtLogPush <= RtP_v;
                 BcLogPush <= Push_v and not RtP_v;
             end if;
-            RtLogIrq <= rnd(0.5);
-            BcLogIrq <= rnd(0.5);
+            RtLogIrq    <= rnd(0.5);
+            BcLogIrq    <= rnd(0.5);
+            RtMsgActive <= rnd(0.3);
+            BmEn        <= rnd(0.3);
+            BmActive    <= rnd(0.3);
         end procedure;
 
         -- Random traffic: the role changes at random, Tx_Busy and Tx_Done form transmissions of random length
@@ -487,6 +521,16 @@ begin
                 traffic(200);
                 drive('0', '0', '0', true);
                 traffic(200);
+
+            elsif run("test_role_bc_start_block") then
+                -- Start condition of the BC (TC-CORE-29): each term alone, none, and terms in the cycles of a change
+                -- of the role; the checker compares the output in every cycle
+                traffic(4000);
+                check_value(SeenBlockMsg > 100, ERROR, "a message of the RT alone");
+                check_value(SeenBlockEn > 100, ERROR, "BM_CONTROL.EN alone");
+                check_value(SeenBlockActive > 100, ERROR, "the activity of the BM alone");
+                check_value(SeenBlockNone > 100, ERROR, "no term");
+                check_value(SeenBlockChange > 50, ERROR, "a term in the cycle of a change of the role");
 
             end if;
 

@@ -6,9 +6,11 @@
 ---------------------------------------------------------------------------------------------------
 -- Description
 ---------------------------------------------------------------------------------------------------
--- Testbench of o1553_core: the test cases TC-CORE-01 to TC-CORE-13 of the verification plan. The host
--- is the UVVM AXI4-Lite VVC, the bus controller and the other terminals are the bus model of tb/; the
--- host sequence tests run a bus controller process (p_bc) beside the host sequence of p_main.
+-- Testbench of o1553_core: the test cases of the verification plan run at the core ports (TC-CORE-01 to
+-- TC-CORE-27 without the synthesis checks and the tests of o1553_core_role). The host is the UVVM AXI4-Lite VVC,
+-- the bus controller and the other terminals are the bus model of tb/, the remote terminals of the BC role the RT
+-- model; the host sequence tests and the load of the BM run a bus controller process (p_bc) beside the host
+-- sequence of p_main.
 --
 -- Documentation: hdl/o1553_core/docs/verification_plan.md
 
@@ -54,7 +56,8 @@ entity o1553_core_tb is
         RamRdLatency_g     : positive := 1;
         EccPipeline_g      : natural  := 1;
         IncludeBc_g        : boolean  := false;
-        AllowOpenProfile_g : boolean  := false
+        AllowOpenProfile_g : boolean  := false;
+        IncludeBm_g        : boolean  := false
     );
 end entity;
 
@@ -122,6 +125,59 @@ architecture sim of o1553_core_tb is
     constant FBcRefused_c : natural := 18;
     constant FBcRoleErr_c : natural := 19;
 
+    -- BM (phase c): the latencies of the codec for the activity records, the response window, the echo of the
+    -- transceivers in the bus model (doReset), the reset placement of the ring and the filter table, the IRQ bits of the
+    -- BM flags, the flags of a message record (o1553_bm architecture section 4.6)
+    constant ActRise_c      : positive := SyncStages_g + F_c + 1;
+    constant ActFall_c      : positive := SyncStages_g + (8 * H_c + 9) / 10 + 2;
+    constant Tout18_c       : positive := 36 * H_c;
+    constant Echo_c         : time     := 400 ns;
+    constant Ring0_c        : natural  := 16#0300#;
+    constant Size0_c        : natural  := 1280;
+    constant Filt0_c        : natural  := 16#0200#;
+    constant FBmRecord_c    : natural  := 20;
+    constant FBmOverflow_c  : natural  := 21;
+    constant FBmLevel_c     : natural  := 22;
+    constant FlBcst_c       : natural  := 0;
+    constant FlRtRt_c       : natural  := 1;
+    constant FlNoResp1_c    : natural  := 2;
+    constant FlSuperseded_c : natural  := 11;
+    constant FlOwn_c        : natural  := 12;
+    constant FlFilterErr_c  : natural  := 13;
+    constant FlBufErr_c     : natural  := 14;
+
+    -- Expected record of the BM (o1553_bm architecture section 4)
+    type BmData_t is array (0 to 31) of std_logic_vector(15 downto 0);
+
+    type BmExp_t is record
+        Kind    : natural;                       -- 0 message, 1 word, 2 activity
+        BusIdx  : natural;
+        Flags   : std_logic_vector(15 downto 0);
+        Cw1     : std_logic_vector(15 downto 0);
+        Cw2     : std_logic_vector(15 downto 0);
+        St1     : std_logic_vector(15 downto 0);
+        St2     : std_logic_vector(15 downto 0);
+        N       : natural;
+        Data    : BmData_t;
+        Rt1Idx  : integer;                       -- sent-log indexes of status word 1 (of the word of a word record)
+        Rt1Prev : integer;                       -- and of the word before it: -1 no response (0), -2 not checked
+        Rt2Idx  : integer;
+        Rt2Prev : integer;
+        Rt1Cyc  : integer;                       -- response times of the status words of the core in cycles (-1: from
+        Rt2Cyc  : integer;                       -- the sent log)
+        Info    : std_logic_vector(15 downto 0); -- word 0 of a word or activity record
+        Word    : std_logic_vector(15 downto 0); -- the word of a word record
+        DurMin  : natural;                       -- activity record: duration bounds in cycles
+        DurMax  : natural;
+        TtLo    : natural;                       -- time tag bounds in us from TIME_TAG (TtHi = 0: not checked)
+        TtHi    : natural;
+    end record;
+
+    constant BmInit_c : BmExp_t := (Kind => 0, BusIdx => 0, Flags => x"0000", Cw1 => x"0000", Cw2 => x"0000",
+                                    St1 => x"0000", St2 => x"0000", N => 0, Data => (others => x"0000"), Rt1Idx => -1,
+                                    Rt1Prev => -1, Rt2Idx => -1, Rt2Prev => -1, Rt1Cyc => -1, Rt2Cyc => -1,
+                                    Info => x"0000", Word => x"0000", DurMin => 0, DurMax => 0, TtLo => 0, TtHi => 0);
+
 begin
 
     test_runner_watchdog(runner, 1000 ms);
@@ -133,7 +189,8 @@ begin
             RamRdLatency_g     => RamRdLatency_g,
             EccPipeline_g      => EccPipeline_g,
             IncludeBc_g        => IncludeBc_g,
-            AllowOpenProfile_g => AllowOpenProfile_g
+            AllowOpenProfile_g => AllowOpenProfile_g,
+            IncludeBm_g        => IncludeBm_g
         );
 
     p_main : process is
@@ -196,6 +253,19 @@ begin
         variable Open_v   : boolean;
         variable Snap_v   : TbDataArr_t(0 to 63);
         variable Snap2_v  : TbDataArr_t(0 to 63);
+        -- BM: the ring that the host reads (base, size, read index), the next sequence number, the count of the data
+        -- words of the bus model, expected and read records, a time tag
+        variable BmBase_v : natural := Ring0_c;
+        variable BmSize_v : natural := Size0_c;
+        variable BmRd_v   : natural := 0;
+        variable BmSeq_v  : natural := 0;
+        variable BmCnt_v  : natural := 0;
+        variable Be_v     : BmExp_t;
+        variable Be2_v    : BmExp_t;
+        variable Bw_v     : TbDataArr_t(0 to 43);
+        variable Bl_v     : natural;
+        variable Tt_v     : natural;
+        variable T0_v     : time;
 
         procedure clk (n : natural := 1) is
         begin
@@ -1011,6 +1081,517 @@ begin
             snap(N_v) := D_v(15 downto 0);
         end procedure;
 
+        -------------------------------------------------------------------------------------------
+        -- BM
+        -------------------------------------------------------------------------------------------
+        -- TIME_TAG in microseconds
+        procedure timeTag (tt : out natural) is
+            variable D_v : std_logic_vector(31 downto 0);
+        begin
+            regRead(RegTimeTag_c, D_v);
+            tt := to_integer(unsigned(D_v(30 downto 0)));
+        end procedure;
+
+        -- Command word of a terminal: RT address, T/R bit, subaddress, word count or mode code; status word of a
+        -- terminal without status bits
+        function cmd (
+            rt : natural;
+            tr : natural;
+            sa : natural;
+            wc : natural) return std_logic_vector is
+        begin
+            return std_logic_vector(to_unsigned(rt, 5)) & std_logic_vector(to_unsigned(tr, 1)) &
+                   std_logic_vector(to_unsigned(sa, 5)) & std_logic_vector(to_unsigned(wc mod 32, 5));
+        end function;
+
+        function stat (rt : natural) return std_logic_vector is
+        begin
+            return std_logic_vector(to_unsigned(rt, 5)) & "00000000000";
+        end function;
+
+        -- The BM with its ring and filter table and the control bits ACTIVITY, OUTSIDE and FILTER (BM_CONTROL bits 3 to
+        -- 1); the host reads the ring from its start
+        procedure bmEnable (
+            base : natural                      := Ring0_c;
+            size : natural                      := Size0_c;
+            filt : natural                      := Filt0_c;
+            ctrl : std_logic_vector(3 downto 1) := "110") is
+            variable D_v : std_logic_vector(31 downto 0);
+        begin
+            BmBase_v := base;
+            BmSize_v := size;
+            BmRd_v   := 0;
+            BmSeq_v  := 0;
+            regWrite(RegBmRingBase_c, cyc(base));
+            regWrite(RegBmRingSize_c, cyc(size));
+            regWrite(RegBmFilterBase_c, cyc(filt));
+            regWrite(RegBmReadIndex_c, cyc(0));
+            regWrite(RegBmControl_c, x"0000000" & ctrl & '1');
+            regRead(RegBmStatus_c, D_v);
+            check_value(D_v(0), '1', ERROR, "BM_STATUS.ACTIVE after the enable");
+            check_value(D_v(31 downto 16), x"0000", ERROR, "BM_STATUS.SEQ 0 at the activation");
+            regCheck(RegBmWriteIndex_c, x"00000000", "BM_WRITE_INDEX 0 at the activation");
+        end procedure;
+
+        -- Word of the bus model on bus b: gap from the end of its word before, or (at > 0 ns) an absolute start
+        procedure bmWord (
+            b    : natural;
+            sync : std_logic;
+            data : std_logic_vector(15 downto 0);
+            gap  : time;
+            at   : time := 0 ns) is
+            variable W_v : TbWord_t;
+        begin
+            W_v         := tbWord(sync, data, gap);
+            W_v.StartAt := at;
+            TbBus_v.txPush(b, W_v);
+        end procedure;
+
+        -- Line activity without a sync on bus b: a positive level of length len, after gap
+        procedure bmPulse (
+            b   : natural;
+            gap : time;
+            len : time) is
+            variable W_v : TbWord_t;
+        begin
+            W_v             := tbWord('0', x"0000", gap);
+            W_v.Fault       := TbFaultNoWord;
+            W_v.FaultTime   := len + 3 us;
+            W_v.GlitchAt    := 1 us;
+            W_v.GlitchLen   := len;
+            W_v.GlitchLevel := 1;
+            TbBus_v.txPush(b, W_v);
+        end procedure;
+
+        -- Sent-log index of the next word of bus b
+        impure function bmIdx (b : natural) return natural is
+        begin
+            return TbBus_v.sentCount(b) + TbBus_v.txCount(b);
+        end function;
+
+        -- Until the bus model of bus b has sent its queue
+        procedure bmIdle (b : natural) is
+            variable T0_v : time;
+        begin
+            T0_v := now;
+
+            while (TbBus_v.txCount(b) > 0 or not TbBus_v.isIdle(b)) and now - T0_v < 20 ms loop
+                wait for 1 us;
+            end loop;
+
+            check_value(TbBus_v.txCount(b) = 0 and TbBus_v.isIdle(b), ERROR, "bus model " & to_string(b) & " idle");
+        end procedure;
+
+        -- Data word of the bus model: depends on the bus and a running count
+        impure function bmData (b : natural) return std_logic_vector is
+        begin
+            BmCnt_v := BmCnt_v + 1;
+            return std_logic_vector(to_unsigned((b * 32768 + BmCnt_v * 613 + 77) mod 65536, 16));
+        end function;
+
+        -- Response time in cycles of the word idx of bus b sent by the bus model after its word prev
+        impure function respSent (
+            b    : natural;
+            idx  : natural;
+            prev : natural) return integer is
+        begin
+            return (TbBus_v.sentGet(b, idx).TMidSync - TbBus_v.sentGet(b, prev).TRef) / Period_c;
+        end function;
+
+        -- A message of the bus model on bus b as MIL 4.3.3.6 defines its formats: command word 1, command word 2
+        -- (cw2 /= 0), nBc data words of the BC, status word 1 after rt1 (0 ns: none), nRt data words of the RT, status
+        -- word 2 after rt2 (0 ns: none); 40 us after the word before, or at an absolute start. The expected record
+        procedure bmMsg (
+            b          : natural;
+            cw1        : std_logic_vector(15 downto 0);
+            cw2        : std_logic_vector(15 downto 0);
+            nBc        : natural;
+            rt1        : time;
+            st1        : std_logic_vector(15 downto 0);
+            nRt        : natural;
+            rt2        : time;
+            st2        : std_logic_vector(15 downto 0);
+            variable e : out BmExp_t;
+            at         : time := 0 ns) is
+            variable D_v : std_logic_vector(15 downto 0);
+            variable I_v : natural;
+        begin
+            e        := BmInit_c;
+            e.BusIdx := b;
+            e.Cw1    := cw1;
+            e.Cw2    := cw2;
+            if cw1(15 downto 11) = "11111" then
+                e.Flags(FlBcst_c) := '1';
+            end if;
+            if cw2 /= x"0000" then
+                e.Flags(FlRtRt_c) := '1';
+            end if;
+            bmWord(b, '1', cw1, 40 us, at);
+            if cw2 /= x"0000" then
+                bmWord(b, '1', cw2, 0 ns);
+            end if;
+
+            for k in 1 to nBc loop
+                D_v         := bmData(b);
+                e.Data(e.N) := D_v;
+                e.N         := e.N + 1;
+                bmWord(b, '0', D_v, 0 ns);
+            end loop;
+
+            if rt1 > 0 ns then
+                I_v       := bmIdx(b);
+                bmWord(b, '1', st1, rt1 - 2 us);
+                e.St1     := st1;
+                e.Rt1Idx  := I_v;
+                e.Rt1Prev := I_v - 1;
+
+                for k in 1 to nRt loop
+                    D_v         := bmData(b);
+                    e.Data(e.N) := D_v;
+                    e.N         := e.N + 1;
+                    bmWord(b, '0', D_v, 0 ns);
+                end loop;
+
+                if rt2 > 0 ns then
+                    I_v       := bmIdx(b);
+                    bmWord(b, '1', st2, rt2 - 2 us);
+                    e.St2     := st2;
+                    e.Rt2Idx  := I_v;
+                    e.Rt2Prev := I_v - 1;
+                end if;
+            end if;
+        end procedure;
+
+        -- Status word s (1 or 2) of e sent by the core: word r of the decoded log of the bus of e. Its response time at
+        -- the ports, from the reference crossing ref of the word before it, within one cycle of resp (CORE-RT-02); the
+        -- BM measures it on the echo of the transceivers, Echo_c later; the flag "own"
+        procedure bmOwnStatus (
+            variable e : inout BmExp_t;
+            s          : natural;
+            r          : natural;
+            ref        : time;
+            resp       : natural;
+            msg        : string) is
+            variable L_v  : TbLog_t;
+            variable Dt_v : time;
+        begin
+            L_v  := TbBus_v.rxGet(e.BusIdx, r);
+            Dt_v := L_v.TMidSync - ref;
+            check_value(Dt_v >= (resp - 1) * Period_c and Dt_v <= (resp + 1) * Period_c, ERROR,
+                        msg & ": response time of the core " & to_string(Dt_v) & " for " & to_string(resp) &
+                        " cycles (+/- 1)");
+            if s = 1 then
+                e.St1    := L_v.Data;
+                e.Rt1Idx := -2;
+                e.Rt1Cyc := (Dt_v + Echo_c) / Period_c;
+            else
+                e.St2    := L_v.Data;
+                e.Rt2Idx := -2;
+                e.Rt2Cyc := (Dt_v + Echo_c) / Period_c;
+            end if;
+            e.Flags(FlOwn_c) := '1';
+        end procedure;
+
+        -- Waits until a record is in the ring after the read index of the host; reads it through the memory window
+        procedure bmRead (
+            variable w : out TbDataArr_t(0 to 43);
+            variable l : out natural;
+            msg        : string) is
+            variable D_v      : std_logic_vector(31 downto 0);
+            variable Unread_v : natural;
+            variable T0_v     : time;
+            variable L_v      : natural;
+        begin
+            l    := 0;
+            T0_v := now;
+
+            loop
+                regRead(RegBmWriteIndex_c, D_v);
+                Unread_v := (to_integer(unsigned(D_v(12 downto 0))) - BmRd_v) mod BmSize_v;
+                exit when Unread_v > 0 or now - T0_v > 2 ms;
+                wait for 5 us;
+            end loop;
+
+            check_value(Unread_v > 0, ERROR, msg & ": record in the ring");
+            if Unread_v = 0 then
+                return;
+            end if;
+            memRead((BmBase_v + BmRd_v) mod 8192, w(0));
+            L_v := 6;
+            if w(0)(15 downto 14) = "00" then
+                L_v := 12 + to_integer(unsigned(w(0)(12 downto 7)));
+            end if;
+            check_value(Unread_v >= L_v, ERROR, msg & ": whole record in the ring");
+
+            for k in 1 to L_v - 1 loop
+                memRead((BmBase_v + (BmRd_v + k) mod BmSize_v) mod 8192, w(k));
+            end loop;
+
+            l := L_v;
+        end procedure;
+
+        -- The host has read a record of l words: BM_READ_INDEX
+        procedure bmConsume (l : natural) is
+        begin
+            BmRd_v := (BmRd_v + l) mod BmSize_v;
+            regWrite(RegBmReadIndex_c, cyc(BmRd_v));
+        end procedure;
+
+        -- A record read from the ring checked word by word against e
+        procedure bmMatch (
+            w   : TbDataArr_t;
+            e   : BmExp_t;
+            msg : string) is
+            variable Tt_v  : natural;
+            variable Got_v : integer;
+            variable Exp_v : integer;
+            variable Idx_v : integer;
+            variable Prv_v : integer;
+            variable Own_v : integer;
+        begin
+            check_value(to_integer(unsigned(w(1))), BmSeq_v mod 65536, ERROR, msg & ": sequence number");
+            BmSeq_v := BmSeq_v + 1;
+            if e.Kind = 0 then
+                check_value(w(0), "00" & std_logic_vector(to_unsigned(e.BusIdx, 1)) &
+                                  std_logic_vector(to_unsigned(e.N, 6)) & "0000000", ERROR,
+                            msg & ": word 0 (type, bus, data words)");
+                check_value(w(2), e.Flags, ERROR, msg & ": flags");
+                check_value(w(3), x"0000", ERROR, msg & ": no invalid word");
+                check_value(w(4), e.Cw1, ERROR, msg & ": command word 1");
+                check_value(w(5), e.Cw2, ERROR, msg & ": command word 2");
+                check_value(w(6), e.St1, ERROR, msg & ": status word 1");
+                check_value(w(7), e.St2, ERROR, msg & ": status word 2");
+
+                for s in 0 to 1 loop
+                    if s = 0 then
+                        Idx_v := e.Rt1Idx;
+                        Prv_v := e.Rt1Prev;
+                        Own_v := e.Rt1Cyc;
+                    else
+                        Idx_v := e.Rt2Idx;
+                        Prv_v := e.Rt2Prev;
+                        Own_v := e.Rt2Cyc;
+                    end if;
+                    Got_v := to_integer(unsigned(w(8 + s)));
+                    if Own_v >= 0 then
+                        check_value(Got_v >= Own_v - 3 and Got_v <= Own_v + 3, ERROR,
+                                    msg & ": response time " & to_string(s + 1) & " " & to_string(Got_v) &
+                                    " cycles, expected " & to_string(Own_v));
+                    elsif Idx_v >= 0 then
+                        Exp_v := respSent(e.BusIdx, Idx_v, Prv_v);
+                        check_value(Got_v >= Exp_v - 2 and Got_v <= Exp_v + 2, ERROR,
+                                    msg & ": response time " & to_string(s + 1) & " " & to_string(Got_v) &
+                                    " cycles, expected " & to_string(Exp_v));
+                    elsif Idx_v = -1 then
+                        check_value(Got_v, 0, ERROR, msg & ": no response time " & to_string(s + 1));
+                    end if;
+                end loop;
+
+                for k in 0 to e.N - 1 loop
+                    check_value(w(12 + k), e.Data(k), ERROR, msg & ": data word " & to_string(k));
+                end loop;
+
+                Tt_v := to_integer(unsigned(std_logic_vector'(w(11)(14 downto 0) & w(10))));
+            else
+                check_value(w(0), e.Info, ERROR, msg & ": word 0 of the record");
+                if e.Kind = 1 then
+                    check_value(w(2), e.Word, ERROR, msg & ": the word");
+                    if e.Rt1Idx >= 0 then
+                        Exp_v := respSent(e.BusIdx, e.Rt1Idx, e.Rt1Prev);
+                        Got_v := to_integer(unsigned(w(3)));
+                        check_value(Got_v >= Exp_v - 2 and Got_v <= Exp_v + 2, ERROR,
+                                    msg & ": gap " & to_string(Got_v) & " cycles, expected " & to_string(Exp_v));
+                    end if;
+                else
+                    Got_v := to_integer(unsigned(w(2)));
+                    check_value(Got_v >= e.DurMin and Got_v <= e.DurMax, ERROR,
+                                msg & ": duration " & to_string(Got_v) & " cycles, expected " & to_string(e.DurMin) &
+                                " to " & to_string(e.DurMax));
+                    check_value(w(3), x"0000", ERROR, msg & ": word 3 zero");
+                end if;
+                Tt_v := to_integer(unsigned(std_logic_vector'(w(5)(14 downto 0) & w(4))));
+            end if;
+            if e.TtHi > 0 then
+                check_value(Tt_v >= e.TtLo and Tt_v <= e.TtHi, ERROR,
+                            msg & ": time tag " & to_string(Tt_v) & " us, TIME_TAG " & to_string(e.TtLo) & " to " &
+                            to_string(e.TtHi));
+            end if;
+        end procedure;
+
+        -- The next record of the ring, checked against e; the host consumes it
+        procedure bmCheck (
+            e   : BmExp_t;
+            msg : string) is
+            variable W_v : TbDataArr_t(0 to 43);
+            variable L_v : natural;
+        begin
+            bmRead(W_v, L_v, msg);
+            if L_v > 0 then
+                bmMatch(W_v, e, msg);
+                bmConsume(L_v);
+            end if;
+        end procedure;
+
+        -- The next two records in either order, each checked against the expectation of its bus
+        procedure bmPair (
+            e1  : BmExp_t;
+            e2  : BmExp_t;
+            msg : string) is
+            variable W_v : TbDataArr_t(0 to 43);
+            variable L_v : natural;
+        begin
+
+            for i in 0 to 1 loop
+                bmRead(W_v, L_v, msg);
+                exit when L_v = 0;
+                if (W_v(0)(13) = '1') = (e1.BusIdx = 1) then
+                    bmMatch(W_v, e1, msg & " (bus " & to_string(e1.BusIdx) & ")");
+                else
+                    bmMatch(W_v, e2, msg & " (bus " & to_string(e2.BusIdx) & ")");
+                end if;
+                bmConsume(L_v);
+            end loop;
+
+        end procedure;
+
+        -- No further record in the ring within the time t
+        procedure bmNoRecord (
+            t   : time;
+            msg : string) is
+        begin
+            wait for t;
+            regCheck(RegBmWriteIndex_c, cyc(BmRd_v), msg & ": no further record");
+        end procedure;
+
+        -- A message of the bus model alone, its record checked with the time tag between the TIME_TAG values before and
+        -- after it; flags: further flags of the record
+        procedure bmOne (
+            b     : natural;
+            cw1   : std_logic_vector(15 downto 0);
+            cw2   : std_logic_vector(15 downto 0);
+            nBc   : natural;
+            rt1   : time;
+            st1   : std_logic_vector(15 downto 0);
+            nRt   : natural;
+            rt2   : time;
+            st2   : std_logic_vector(15 downto 0);
+            msg   : string;
+            flags : std_logic_vector(15 downto 0) := x"0000") is
+            variable E_v : BmExp_t;
+        begin
+            timeTag(Tt_v);
+            bmMsg(b, cw1, cw2, nBc, rt1, st1, nRt, rt2, st2, E_v);
+            E_v.Flags := E_v.Flags or flags;
+            E_v.TtLo  := Tt_v;
+            bmIdle(b);
+            wait for 40 us;
+            timeTag(Tt_v);
+            E_v.TtHi  := Tt_v;
+            bmCheck(E_v, msg);
+        end procedure;
+
+        -- A word of the bus model outside a message on bus b (data sync, 40 us after the word before); its expected
+        -- word record with the gap from that word
+        procedure bmOutside (
+            b          : natural;
+            variable e : out BmExp_t) is
+            variable I_v : natural;
+            variable D_v : std_logic_vector(15 downto 0);
+        begin
+            I_v       := bmIdx(b);
+            D_v       := bmData(b);
+            bmWord(b, '0', D_v, 40 us);
+            e         := BmInit_c;
+            e.Kind    := 1;
+            e.BusIdx  := b;
+            e.Info    := "01" & std_logic_vector(to_unsigned(b, 1)) & "0000000000000";
+            e.Word    := D_v;
+            e.Rt1Idx  := I_v;
+            e.Rt1Prev := I_v - 1;
+        end procedure;
+
+        -- Line activity without a word of length len on bus b and its expected activity record: the cycles of
+        -- Rx_Active = '1' (+/- 1)
+        procedure bmActivity (
+            b          : natural;
+            len        : time;
+            variable e : out BmExp_t) is
+            variable C_v : natural;
+        begin
+            bmPulse(b, 40 us, len);
+            e        := BmInit_c;
+            e.Kind   := 2;
+            e.BusIdx := b;
+            e.Info   := "10" & std_logic_vector(to_unsigned(b, 1)) & "0000000000000";
+            C_v      := len / Period_c + ActFall_c - ActRise_c;
+            e.DurMin := C_v - 1;
+            e.DurMax := C_v + 1;
+        end procedure;
+
+        -- Error pattern for the next write into the message buffer of bus b: codeword positions p1 and p2 (p2 = p1:
+        -- one); codeword bit 3 is data bit 0, bit 5 data bit 1
+        procedure bmInj (
+            b  : natural;
+            p1 : natural;
+            p2 : natural) is
+        begin
+            wait until rising_edge(TbClk);
+            TbBmErrFlip              <= (others => '0');
+            TbBmErrFlip(22 * b + p1) <= '1';
+            TbBmErrFlip(22 * b + p2) <= '1';
+            TbBmErrValid(b)          <= '1';
+            wait until rising_edge(TbClk);
+            TbBmErrValid             <= "00";
+            TbBmErrFlip              <= (others => '0');
+        end procedure;
+
+        -- A record of the load of TC-CORE-24 (p_bc, message k): in turn a receive and a transmit message of 32 data
+        -- words to the core and an RT to RT transfer of 32 data words from RT 7 to RT 6; the response times are not
+        -- checked (the response time of the core is checked at the ports)
+        procedure bmLoadMatch (
+            w   : TbDataArr_t;
+            k   : natural;
+            msg : string) is
+            variable E_v : BmExp_t;
+        begin
+            E_v        := BmInit_c;
+            E_v.BusIdx := k mod 2;
+            E_v.N      := 32;
+            E_v.Rt1Idx := -2;
+            E_v.Rt2Idx := -2;
+
+            for i in 0 to 31 loop
+                E_v.Data(i) := tbMsgWord(k, i);
+            end loop;
+
+            case k mod 3 is
+
+                when 0 =>
+                    E_v.Cw1            := tbCmd(Addr_c, '0', 2, 32);
+                    E_v.St1            := st;
+                    E_v.Flags(FlOwn_c) := '1';
+
+                when 1 =>
+                    E_v.Cw1            := tbCmd(Addr_c, '1', 2, 32);
+                    E_v.St1            := st;
+                    E_v.Flags(FlOwn_c) := '1';
+
+                    for i in 0 to 31 loop
+                        E_v.Data(i) := tbMsgWord(1500, i);
+                    end loop;
+
+                when others =>
+                    E_v.Cw1             := cmd(6, 0, 3, 32);
+                    E_v.Cw2             := cmd(7, 1, 3, 32);
+                    E_v.St1             := stat(7);
+                    E_v.St2             := stat(6);
+                    E_v.Flags(FlRtRt_c) := '1';
+
+            end case;
+
+            bmMatch(w, E_v, msg & ", message " & to_string(k));
+        end procedure;
+
     -- Comment for the style checker: subprograms above, statements below
     begin
         test_runner_setup(runner, runner_cfg);
@@ -1042,7 +1623,9 @@ begin
                 txMsg(0, 3, 2);
                 expectNoReply("transmit command during the initialisation");
                 waitInit;
-                regCheck(RegId_c, x"15530002", "ID: register map 0.2");
+                regCheck(RegId_c, x"15530003", "ID: register map 0.3");
+                regCheck(RegCoreStatus_c, x"0000000" & toBit(IncludeBm_g) & toBit(AllowOpenProfile_g) &
+                         toBit(IncludeBc_g) & '1', "CORE_STATUS: INIT_DONE and the generics");
                 regCheck(RegControl_c, x"000F033F", "CONTROL reset value");
                 regCheck(RegRespTime_c, cyc(Resp6_c), "RESP_TIME reset value: 6.0 us");
                 regCheck(RegRtAddress_c, x"00000105", "RT_ADDRESS: address 5, valid");
@@ -1975,8 +2558,8 @@ begin
                 -- the MIL profile; runs B and C: every field of the run changed; run D: the profile check; run E: time
                 -- synchronization; then the remaining BC flags. RT 3 and RT 6 are present, RT 9 is absent.
                 doReset;
-                W_v := x"000" & '0' & toBit(AllowOpenProfile_g) & "11";
-                regCheck(RegCoreStatus_c, x"0000" & W_v, "CORE_STATUS: BC_INCLUDED, OPEN_PROFILE");
+                W_v := x"000" & toBit(IncludeBm_g) & toBit(AllowOpenProfile_g) & "11";
+                regCheck(RegCoreStatus_c, x"0000" & W_v, "CORE_STATUS: BC_INCLUDED, OPEN_PROFILE, BM_INCLUDED");
                 TbRt_v.clear;
                 TbRt_v.setPresent(3, true);
                 TbRt_v.setPresent(6, true);
@@ -2919,6 +3502,664 @@ begin
                 expectReply(1, st, Resp6_c, "the RT in a core without the BC, bus B");
                 checkReceived(1, 3, 1, "the RT in a core without the BC");
 
+            elsif run("test_bm_alone") then
+
+                -- TC-CORE-22: the BM alone (RT_EN = '0'). The bus model plays the BC and the other terminals: every
+                -- format on both buses, a message without a response, a word outside a message, line activity without a
+                -- word; each record read through the memory window and checked against the words on the bus, its time
+                -- tag between TIME_TAG before and after it. The filter table with its interrupt bit, the event "level",
+                -- a ring across the end of the memory; the core transmits no word
+                doReset;
+                regWrite(RegControl_c, CtrlNoRt_c);
+                regRead(RegCoreStatus_c, Rd_v);
+                check_value(Rd_v(3), '1', ERROR, "CORE_STATUS.BM_INCLUDED");
+                bmEnable;
+
+                for b in 0 to 1 loop
+
+                    -- BC to RT and RT to BC with 1, 2 and 32 data words
+                    for n in 0 to 2 loop
+                        N_v := 1;
+                        if n = 1 then
+                            N_v := 2;
+                        elsif n = 2 then
+                            N_v := 32;
+                        end if;
+                        bmOne(b, cmd(3, 0, 1, N_v), x"0000", N_v, 6 us, stat(3), 0, 0 ns, x"0000",
+                              "bus " & to_string(b) & ", BC to RT, " & to_string(N_v) & " words");
+                        bmOne(b, cmd(4, 1, 2, N_v), x"0000", 0, 5 us, stat(4), N_v, 0 ns, x"0000",
+                              "bus " & to_string(b) & ", RT to BC, " & to_string(N_v) & " words");
+                    end loop;
+
+                    bmOne(b, cmd(6, 0, 3, 4), cmd(8, 1, 3, 4), 0, 6 us, stat(8), 4, 12 us, stat(6),
+                          "bus " & to_string(b) & ", RT to RT");
+                    bmOne(b, cmd(9, 1, 31, 2), x"0000", 0, 5 us, stat(9), 0, 0 ns, x"0000",
+                          "bus " & to_string(b) & ", mode command without data word");
+                    bmOne(b, cmd(10, 0, 31, 17), x"0000", 1, 9 us, stat(10), 0, 0 ns, x"0000",
+                          "bus " & to_string(b) & ", mode command with a received data word");
+                    bmOne(b, cmd(11, 1, 0, 18), x"0000", 0, 12 us, stat(11), 1, 0 ns, x"0000",
+                          "bus " & to_string(b) & ", mode command with a transmitted data word");
+                    bmOne(b, cmd(31, 0, 4, 3), x"0000", 3, 0 ns, x"0000", 0, 0 ns, x"0000",
+                          "bus " & to_string(b) & ", broadcast BC to RTs");
+                    bmOne(b, cmd(31, 0, 5, 2), cmd(12, 1, 5, 2), 0, 4 us, stat(12), 2, 0 ns, x"0000",
+                          "bus " & to_string(b) & ", broadcast RT to RTs");
+                    bmOne(b, cmd(31, 1, 31, 1), x"0000", 0, 0 ns, x"0000", 0, 0 ns, x"0000",
+                          "bus " & to_string(b) & ", broadcast mode command without data word");
+                    bmOne(b, cmd(31, 0, 31, 17), x"0000", 1, 0 ns, x"0000", 0, 0 ns, x"0000",
+                          "bus " & to_string(b) & ", broadcast mode command with a data word");
+                    bmOne(b, cmd(13, 0, 1, 1), x"0000", 1, 0 ns, x"0000", 0, 0 ns, x"0000",
+                          "bus " & to_string(b) & ", no response", (FlNoResp1_c => '1', others => '0'));
+                    -- A word outside a message
+                    timeTag(Tt_v);
+                    bmOutside(b, Be_v);
+                    Be_v.TtLo := Tt_v;
+                    bmIdle(b);
+                    wait for 20 us;
+                    timeTag(Be_v.TtHi);
+                    bmCheck(Be_v, "bus " & to_string(b) & ", word outside a message");
+                    -- Line activity without a word
+                    timeTag(Tt_v);
+                    bmActivity(b, 3 us, Be_v);
+                    Be_v.TtLo := Tt_v;
+                    bmIdle(b);
+                    wait for 20 us;
+                    timeTag(Be_v.TtHi);
+                    bmCheck(Be_v, "bus " & to_string(b) & ", line activity without a word");
+                end loop;
+
+                -- Filter table: the record and the interrupt bit of RT 3, receive, subaddress 1 (words 12 and 140, bit
+                -- 1); BM_RECORD with Irq; subaddress 2 without its record bit: no record
+                regWrite(RegBmControl_c, x"00000000");
+                memWrite(Filt0_c + 12, x"0002");
+                memWrite(Filt0_c + 140, x"0002");
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                regWrite(RegIrqEnable_c, x"00100000");
+                bmEnable(ctrl => "111");
+                bmOne(0, cmd(3, 0, 1, 2), x"0000", 2, 6 us, stat(3), 0, 0 ns, x"0000", "filter: record and interrupt bit");
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(FBmRecord_c), '1', ERROR, "BM_RECORD for the interrupt bit");
+                check_value(TbIrq, '1', ERROR, "Irq with the enable of BM_RECORD");
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                bmMsg(1, cmd(3, 0, 2, 2), x"0000", 2, 6 us, stat(3), 0, 0 ns, x"0000", Be_v);
+                bmIdle(1);
+                bmNoRecord(60 us, "filter: no record bit");
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(FBmRecord_c), '0', ERROR, "no BM_RECORD without a record");
+                check_value(TbIrq, '0', ERROR, "no Irq without a record");
+                regWrite(RegIrqEnable_c, x"00000000");
+
+                -- Event "level" at 50 unread words: a record of 44 words, then a record of 6
+                regWrite(RegBmControl_c, x"00000000");
+                regWrite(RegBmIrqLevel_c, cyc(50));
+                bmEnable;
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                timeTag(Tt_v);
+                bmMsg(1, cmd(3, 0, 1, 32), x"0000", 32, 6 us, stat(3), 0, 0 ns, x"0000", Be_v);
+                Be_v.TtLo  := Tt_v;
+                bmIdle(1);
+                wait for 40 us;
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(FBmLevel_c), '0', ERROR, "no BM_LEVEL at 44 unread words");
+                bmOutside(1, Be2_v);
+                Be2_v.TtLo := Tt_v;
+                bmIdle(1);
+                wait for 20 us;
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(FBmLevel_c), '1', ERROR, "BM_LEVEL at 50 unread words");
+                timeTag(Be_v.TtHi);
+                Be2_v.TtHi := Be_v.TtHi;
+                bmCheck(Be_v, "level: record of 44 words");
+                bmCheck(Be2_v, "level: record of 6 words");
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+
+                -- A ring of 128 words from 0x1FC0: the second record crosses the end of the memory, the third the end of
+                -- the ring
+                regWrite(RegBmControl_c, x"00000000");
+                bmEnable(16#1FC0#, 128, Filt0_c);
+
+                for i in 0 to 3 loop
+                    bmOne(i mod 2, cmd(3, 0, 1, 32), x"0000", 32, 6 us, stat(3), 0, 0 ns, x"0000",
+                          "ring across the end of the memory, record " & to_string(i));
+                end loop;
+
+                regCheck(RegBmLost_c, x"00000000", "BM_LOST");
+                check_value(TbBus_v.rxCount(0) + TbBus_v.rxCount(1), 0, ERROR, "no word of the core on either bus");
+
+            elsif run("test_bm_beside_rt") then
+
+                -- TC-CORE-23: the BM beside the RT. Messages to the core and to other terminals (the bus model) on both
+                -- buses, the core at RESP_TIME = rtRespMin on bus A and 12.0 us on bus B: the core answers only its own
+                -- address with its response time at the ports; the BM records every message, those of the core with the
+                -- flag "own" and its response time; the RT publishes and writes its event records
+                doReset;
+                setCtrl('0', 1, rec => '1');
+
+                for k in 0 to 2 loop
+                    memWrite(tbBuf('1', 2, 0, k), tbMsgWord(700, k));
+                    memWrite(tbBuf('1', 4, 0, k), tbMsgWord(800, k));
+                end loop;
+
+                bmEnable;
+
+                for b in 0 to 1 loop
+                    if b = 0 then
+                        K_v := RespMin_c;
+                    else
+                        K_v := RespMax_c;
+                    end if;
+                    regWrite(RegRespTime_c, cyc(K_v));
+
+                    -- Receive message to the core: published, recorded by the RT and by the BM
+                    recIndex(Rec0_v);
+                    timeTag(Tt_v);
+                    I_v       := tbRxCount(b);
+                    bmMsg(b, tbCmd(Addr_c, '0', 1, 2), x"0000", 2, 0 ns, x"0000", 0, 0 ns, x"0000", Be_v);
+                    Be_v.TtLo := Tt_v;
+                    bmIdle(b);
+                    tbWaitRx(b, I_v, 1, 40 us, Ok_v);
+                    check_value(Ok_v, ERROR, "bus " & to_string(b) & ": status word of the core");
+                    bmOwnStatus(Be_v, 1, I_v, TbBus_v.sentGet(b, bmIdx(b) - 1).TRef, K_v,
+                                "bus " & to_string(b) & ", receive to the core");
+                    check_value(Be_v.St1, st, ERROR, "bus " & to_string(b) & ": status word of the core");
+                    wait for 30 us;
+                    timeTag(Be_v.TtHi);
+                    bmCheck(Be_v, "bus " & to_string(b) & ", receive to the core");
+                    readRx(1, Buf_v, Wc_v, N_v);
+                    check_value(Wc_v, 2, ERROR, "bus " & to_string(b) & ": word count published");
+
+                    for i in 0 to 1 loop
+                        memCheck(tbBuf('0', 1, Buf_v, i), Be_v.Data(i), "bus " & to_string(b) & ": published data");
+                    end loop;
+
+                    recIndex(Rec_v);
+                    check_value((Rec_v - Rec0_v) mod 256, 1, ERROR, "bus " & to_string(b) & ": event record of the RT");
+
+                    -- Transmit message of the core: its data words in the record
+                    timeTag(Tt_v);
+                    I_v       := tbRxCount(b);
+                    bmMsg(b, tbCmd(Addr_c, '1', 2, 3), x"0000", 0, 0 ns, x"0000", 0, 0 ns, x"0000", Be_v);
+                    Be_v.TtLo := Tt_v;
+                    bmIdle(b);
+                    tbWaitRx(b, I_v, 4, 120 us, Ok_v);
+                    check_value(Ok_v, ERROR, "bus " & to_string(b) & ": status and data words of the core");
+                    bmOwnStatus(Be_v, 1, I_v, TbBus_v.sentGet(b, bmIdx(b) - 1).TRef, K_v,
+                                "bus " & to_string(b) & ", transmit of the core");
+
+                    for i in 0 to 2 loop
+                        Be_v.Data(i) := TbBus_v.rxGet(b, I_v + 1 + i).Data;
+                        check_value(Be_v.Data(i), tbMsgWord(700, i), ERROR,
+                                    "bus " & to_string(b) & ": transmitted word " & to_string(i));
+                    end loop;
+
+                    Be_v.N := 3;
+                    wait for 30 us;
+                    timeTag(Be_v.TtHi);
+                    bmCheck(Be_v, "bus " & to_string(b) & ", transmit of the core");
+
+                    -- RT to RT, the core receiving from RT 8 (the bus model)
+                    timeTag(Tt_v);
+                    I_v       := tbRxCount(b);
+                    bmMsg(b, tbCmd(Addr_c, '0', 3, 2), cmd(8, 1, 3, 2), 0, 6 us, stat(8), 2, 0 ns, x"0000", Be_v);
+                    Be_v.TtLo := Tt_v;
+                    bmIdle(b);
+                    tbWaitRx(b, I_v, 1, 40 us, Ok_v);
+                    check_value(Ok_v, ERROR, "bus " & to_string(b) & ": status word of the receiving core");
+                    bmOwnStatus(Be_v, 2, I_v, TbBus_v.sentGet(b, bmIdx(b) - 1).TRef, K_v,
+                                "bus " & to_string(b) & ", RT to RT to the core");
+                    wait for 30 us;
+                    timeTag(Be_v.TtHi);
+                    bmCheck(Be_v, "bus " & to_string(b) & ", RT to RT to the core");
+
+                    -- RT to RT, the core transmitting to RT 8, whose status word follows 6 us after the last data word
+                    timeTag(Tt_v);
+                    I_v       := tbRxCount(b);
+                    bmMsg(b, cmd(8, 0, 4, 2), tbCmd(Addr_c, '1', 4, 2), 0, 0 ns, x"0000", 0, 0 ns, x"0000", Be_v);
+                    Be_v.TtLo := Tt_v;
+                    bmIdle(b);
+                    tbWaitRx(b, I_v, 3, 80 us, Ok_v);
+                    check_value(Ok_v, ERROR, "bus " & to_string(b) & ": status and data words of the transmitting core");
+                    bmOwnStatus(Be_v, 1, I_v, TbBus_v.sentGet(b, bmIdx(b) - 1).TRef, K_v,
+                                "bus " & to_string(b) & ", RT to RT from the core");
+
+                    for i in 0 to 1 loop
+                        Be_v.Data(i) := TbBus_v.rxGet(b, I_v + 1 + i).Data;
+                    end loop;
+
+                    Be_v.N      := 2;
+                    T_v         := TbBus_v.rxGet(b, I_v + 2).TRef + Echo_c;
+                    K_v         := bmIdx(b);
+                    bmWord(b, '1', stat(8), 0 ns, T_v + 6 us - 1.5 us);
+                    bmIdle(b);
+                    Be_v.St2    := stat(8);
+                    Be_v.Rt2Idx := -2;
+                    Be_v.Rt2Cyc := (TbBus_v.sentGet(b,
+                                                    K_v).TMidSync - T_v) / Period_c;
+                    wait for 30 us;
+                    timeTag(Be_v.TtHi);
+                    bmCheck(Be_v, "bus " & to_string(b) & ", RT to RT from the core");
+                    if b = 0 then
+                        K_v := RespMin_c;
+                    else
+                        K_v := RespMax_c;
+                    end if;
+
+                    -- Mode code 2 to the core
+                    timeTag(Tt_v);
+                    I_v       := tbRxCount(b);
+                    bmMsg(b, tbCmd(Addr_c, '1', 31, 2), x"0000", 0, 0 ns, x"0000", 0, 0 ns, x"0000", Be_v);
+                    Be_v.TtLo := Tt_v;
+                    bmIdle(b);
+                    tbWaitRx(b, I_v, 1, 40 us, Ok_v);
+                    check_value(Ok_v, ERROR, "bus " & to_string(b) & ": status word of the core to mode code 2");
+                    bmOwnStatus(Be_v, 1, I_v, TbBus_v.sentGet(b, bmIdx(b) - 1).TRef, K_v,
+                                "bus " & to_string(b) & ", mode code 2 to the core");
+                    wait for 30 us;
+                    timeTag(Be_v.TtHi);
+                    bmCheck(Be_v, "bus " & to_string(b) & ", mode code 2 to the core");
+
+                    -- Broadcast receive and a message to RT 6: the core silent, the BM records them
+                    I_v := tbRxCount(b);
+                    bmOne(b, cmd(31, 0, 1, 2), x"0000", 2, 0 ns, x"0000", 0, 0 ns, x"0000",
+                          "bus " & to_string(b) & ", broadcast receive");
+                    bmOne(b, cmd(6, 0, 1, 1), x"0000", 1, 6 us, stat(6), 0, 0 ns, x"0000",
+                          "bus " & to_string(b) & ", message to RT 6");
+                    check_value(tbRxCount(b), I_v, ERROR, "bus " & to_string(b) & ": the core silent");
+
+                    -- A command to the core on the other bus in the response window of a message to RT 6: the message
+                    -- superseded; the core answers on the other bus
+                    T0_v                       := now + 30 us;
+                    bmMsg(b, cmd(6, 1, 1, 2), x"0000", 0, 10 us, stat(6), 2, 0 ns, x"0000", Be_v, T0_v);
+                    Be_v.Flags(FlSuperseded_c) := '1';
+                    I_v                        := tbRxCount(1 - b);
+                    K_v                        := bmIdx(1 - b);
+                    bmMsg(1 - b, tbCmd(Addr_c, '1', 31, 2), x"0000", 0, 0 ns, x"0000", 0, 0 ns, x"0000", Be2_v,
+                          T0_v + 22 us);
+                    bmIdle(b);
+                    bmIdle(1 - b);
+                    tbWaitRx(1 - b, I_v, 1, 40 us, Ok_v);
+                    check_value(Ok_v, ERROR, "bus " & to_string(1 - b) & ": status word of the superseding message");
+                    if b = 0 then
+                        N_v := RespMin_c;
+                    else
+                        N_v := RespMax_c;
+                    end if;
+                    bmOwnStatus(Be2_v, 1, I_v, TbBus_v.sentGet(1 - b, K_v).TRef, N_v,
+                                "bus " & to_string(1 - b) & ", superseding command to the core");
+                    wait for 60 us;
+                    bmPair(Be_v, Be2_v, "superseded on bus " & to_string(b));
+                end loop;
+
+            elsif run("test_bm_load") then
+
+                -- TC-CORE-24: messages back to back on both buses in turn (p_bc), while the host reads the ring and runs
+                -- the receive sequence of TC-CORE-08 with pauses: every message recorded, the sequence numbers without a
+                -- gap, BM_LOST 0, the response time of the core at rtRespMin. Then the host stops reading: the records
+                -- that do not fit are lost, counted and show as a gap of the sequence numbers; LOST_CLR
+                doReset;
+                regWrite(RegRespTime_c, cyc(RespMin_c));
+
+                for k in 0 to 31 loop
+                    memWrite(tbBuf('1', 2, 0, k), tbMsgWord(1500, k));
+                end loop;
+
+                -- Only message records: no records of words outside a message or of line activity
+                bmEnable(ctrl => "000");
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                TbBcSa   <= 2;
+                TbBcMsgs <= 24;
+                TbBcMode <= TbBcLoad;
+                K_v      := 0;
+                Reads_v  := 0;
+                Again_v  := 0;
+                T0_v     := now;
+
+                while K_v < 24 and now - T0_v < 40 ms loop
+                    -- A record when there is one
+                    regRead(RegBmWriteIndex_c, Rd_v);
+                    if (to_integer(unsigned(Rd_v(12 downto 0))) - BmRd_v) mod BmSize_v > 0 then
+                        bmRead(Bw_v, Bl_v, "load");
+                        if Bl_v > 0 then
+                            bmLoadMatch(Bw_v, K_v + 1, "load");
+                            bmConsume(Bl_v);
+                        end if;
+                        K_v := K_v + 1;
+                    end if;
+                    -- The receive sequence of TC-CORE-08 on subaddress 2, with a pause
+                    memRead(tbDesc('0', 2, 2), D16_v);
+                    C1_v  := to_integer(unsigned(D16_v));
+                    memRead(tbDesc('0', 2, 1), D16_v);
+                    Buf_v := to_integer(unsigned(D16_v(0 downto 0)));
+                    Wc_v  := to_integer(unsigned(D16_v(6 downto 1)));
+
+                    for i in 0 to Wc_v - 1 loop
+                        memRead(tbBuf('0', 2, Buf_v, i), Data_v(i));
+                    end loop;
+
+                    memRead(tbDesc('0', 2, 2), D16_v);
+                    C2_v := to_integer(unsigned(D16_v));
+                    if C1_v = C2_v and C1_v > 0 then
+                        Reads_v := Reads_v + 1;
+                        M_v     := to_integer(unsigned(Data_v(0)(15 downto 5)));
+
+                        for i in 0 to Wc_v - 1 loop
+                            check_value(Data_v(i), tbMsgWord(M_v, i), ERROR, "receive sequence: word " & to_string(i));
+                        end loop;
+
+                    elsif C1_v /= C2_v then
+                        Again_v := Again_v + 1;
+                    end if;
+                    rnd(0, 30, N_v);
+                    wait for N_v * 1 us;
+                end loop;
+
+                check_value(K_v, 24, ERROR, "load: a record of every message");
+                wait until TbBcDone for 10 ms;
+                TbBcMode <= TbBcOff;
+                seqNote("load: " & to_string(Reads_v) & " complete receive sequences, " & to_string(Again_v) &
+                        " repeated");
+                check_value(Reads_v > 0, ERROR, "load: complete receive sequences");
+                regCheck(RegBmLost_c, x"00000000", "load: BM_LOST 0");
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(FBmOverflow_c), '0', ERROR, "load: no BM_OVERFLOW");
+
+                -- The response time of the core at the ports: every status word of the core from the word before it
+                for b in 0 to 1 loop
+
+                    for i in 0 to TbBus_v.rxCount(b) - 1 loop
+                        L_v := TbBus_v.rxGet(b, i);
+                        if L_v.Sync = '1' then
+                            T_v := L_v.TMidSync - lastSentRef(L_v.TStart);
+                            check_value(T_v >= (RespMin_c - 1) * Period_c and T_v <= (RespMin_c + 1) * Period_c, ERROR,
+                                        "load: response time of the core " & to_string(T_v) & " on bus " &
+                                        to_string(b));
+                        end if;
+                    end loop;
+
+                end loop;
+
+                -- The host stops reading: 36 messages, 29 records of 44 words fit, 7 are lost
+                wait until TbBcDone = false for 1 ms;
+                busClear;
+                regWrite(RegIrqEnable_c, x"00200000");
+                TbBcMsgs <= 36;
+                TbBcMode <= TbBcLoad;
+                wait until TbBcDone for 60 ms;
+                check_value(TbBcDone, ERROR, "overflow: messages sent");
+                TbBcMode <= TbBcOff;
+                wait for 100 us;
+                regCheck(RegBmLost_c, x"00000007", "overflow: BM_LOST counts the 7 records that did not fit");
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(FBmOverflow_c), '1', ERROR, "overflow: BM_OVERFLOW");
+                check_value(TbIrq, '1', ERROR, "overflow: Irq with the enable of BM_OVERFLOW");
+
+                for j in 0 to 28 loop
+                    bmRead(Bw_v, Bl_v, "overflow");
+                    if Bl_v > 0 then
+                        bmLoadMatch(Bw_v, j + 1, "overflow");
+                        bmConsume(Bl_v);
+                    end if;
+                end loop;
+
+                bmNoRecord(10 us, "overflow: 29 records");
+                -- The lost records took their sequence numbers: the next record shows the gap of 7
+                BmSeq_v  := BmSeq_v + 7;
+                wait until TbBcDone = false for 1 ms;
+                busClear;
+                TbBcMsgs <= 1;
+                TbBcMode <= TbBcLoad;
+                wait until TbBcDone for 5 ms;
+                TbBcMode <= TbBcOff;
+                bmRead(Bw_v, Bl_v, "after the overflow");
+                if Bl_v > 0 then
+                    bmLoadMatch(Bw_v, 1, "after the overflow (sequence number with the gap of 7)");
+                    bmConsume(Bl_v);
+                end if;
+                regWrite(RegBmCommand_c, x"00000001");
+                regCheck(RegBmLost_c, x"00000000", "BM_COMMAND.LOST_CLR clears BM_LOST");
+                regWrite(RegIrqEnable_c, x"00000000");
+
+            elsif run("test_bm_bc_exclusion") then
+
+                -- TC-CORE-25: the BM and the BC in one core, RT_EN = '0'. With the BM active the start of the BC is
+                -- refused; the core as a backup BC; BM_CONTROL.EN set while the BC runs leaves the BM inactive; after a
+                -- stop and after a role error the BM becomes active and records
+                doReset;
+                TbRt_v.clear;
+                TbRt_v.setPresent(3, true);
+                -- Profile: one frame of 2000 us with the mode code 2 to RT 3; the ring beside it
+                descSet(dsc(2), x"0010", tbCmd(3, '1', 31, 2));
+                slotSet(0, 0, dsc(2), true);
+                frameSet(0, 0);
+                regWrite(RegBcControl_c, x"00000001");
+                bcConfig(1, 2000, 4, 18, x"00000000", x"00");
+                regWrite(RegControl_c, CtrlNoRt_c);
+                bmEnable(16#1C00#, 1024, 16#1B00#);
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+
+                -- Start with the BM active: refused, no word of a BC, the BM active
+                regWrite(RegBcCommand_c, x"00000001");
+                regRead(RegBcStatus_c, Rd_v);
+                check_value(Rd_v(0), '0', ERROR, "start with the BM active refused");
+                bcFlag(FBcRefused_c, "start with the BM active");
+                regRead(RegBmStatus_c, Rd_v);
+                check_value(Rd_v(0), '1', ERROR, "the BM active after the refused start");
+                wait for 100 us;
+                check_value(TbBus_v.rxCount(0) + TbBus_v.rxCount(1), 0, ERROR, "no word of a BC on the bus");
+
+                -- The core as a backup BC: the BM records the bus model as the BC
+                bmOne(0, cmd(3, 1, 31, 2), x"0000", 0, 6 us, stat(3), 0, 0 ns, x"0000", "the BM records the BC");
+                -- Take-over: BM_CONTROL.EN cleared, the BC starts and sends its profile
+                regWrite(RegBmControl_c, x"0000000C");
+                regRead(RegBmStatus_c, Rd_v);
+                check_value(Rd_v(0), '0', ERROR, "the BM inactive after BM_CONTROL.EN cleared");
+                busClear;
+                bcStart("the backup BC");
+                waitFrames(2, "the backup BC");
+                check_value(findTx(0, tbCmd(3, '1', 31, 2), 0) >= 0, ERROR, "the backup BC sends its profile");
+
+                -- BM_CONTROL.EN set while the BC runs: the BM stays inactive, no write into the ring, no BM flag
+                for k in 0 to 63 loop
+                    memRead(16#1C00# + k, Snap_v(k));
+                end loop;
+
+                regRead(RegBmWriteIndex_c, Rd2_v);
+                regWrite(RegBmReadIndex_c, cyc(0));
+                regWrite(RegBmControl_c, x"0000000D");
+                waitFrames(2, "the BC with BM_CONTROL.EN set");
+                regRead(RegBmStatus_c, Rd_v);
+                check_value(Rd_v(0), '0', ERROR, "the BM inactive while the BC is active");
+                regCheck(RegBmWriteIndex_c, Rd2_v, "BM_WRITE_INDEX unchanged while the BC is active");
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(22 downto 20), "000", ERROR, "no BM flag while the BC is active");
+
+                for k in 0 to 63 loop
+                    memCheck(16#1C00# + k, Snap_v(k), "ring unchanged while the BC is active");
+                end loop;
+
+                -- Stop: the BM active with the write index and the sequence number at 0, and recording
+                bcStop("stop with BM_CONTROL.EN set");
+                regRead(RegBmStatus_c, Rd_v);
+                check_value(Rd_v(0), '1', ERROR, "the BM active after the stop of the BC");
+                check_value(Rd_v(31 downto 16), x"0000", ERROR, "BM_STATUS.SEQ 0 after the stop of the BC");
+                regCheck(RegBmWriteIndex_c, x"00000000", "BM_WRITE_INDEX 0 after the stop of the BC");
+                BmRd_v  := 0;
+                BmSeq_v := 0;
+                bmOne(1, cmd(4, 0, 1, 2), x"0000", 2, 6 us, stat(4), 0, 0 ns, x"0000", "the BM after the stop of the BC");
+
+                -- The same after a role error
+                regWrite(RegBmControl_c, x"0000000C");
+                bcStart("the BC before the role error");
+                regWrite(RegBmReadIndex_c, cyc(0));
+                regWrite(RegBmControl_c, x"0000000D");
+                waitFrames(1, "the BC before the role error");
+                wait until rising_edge(TbClk);
+                TbRoleFlip <= '1';
+                wait until rising_edge(TbClk);
+                TbRoleFlip <= '0';
+                wait for 100 us;
+                regRead(RegBcStatus_c, Rd_v);
+                check_value(Rd_v(0), '0', ERROR, "the BC inactive after the role error");
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(FBcRoleErr_c), '1', ERROR, "BC_ROLE_ERR");
+                regRead(RegBmStatus_c, Rd_v);
+                check_value(Rd_v(0), '1', ERROR, "the BM active after the role error");
+                -- The BM is active from the cycle of the role error and records what remains of the aborted
+                -- transmission of the BC; the host takes up the ring from the write index
+                BmSeq_v := to_integer(unsigned(Rd_v(31 downto 16)));
+                regRead(RegBmWriteIndex_c, Rd_v);
+                BmRd_v  := to_integer(unsigned(Rd_v(12 downto 0)));
+                regWrite(RegBmReadIndex_c, cyc(BmRd_v));
+                bmOne(0, cmd(4, 0, 1, 2), x"0000", 2, 6 us, stat(4), 0, 0 ns, x"0000", "the BM after the role error");
+
+            elsif run("test_bm_memory_errors") then
+
+                -- TC-CORE-26: errors in the words that the BM reads and in its message buffers. The scrubber held, so
+                -- that the injected errors stay
+                doReset;
+                regWrite(RegControl_c, x"000F031F");
+                -- Filter table: RT 6 and RT 7, receive, subaddress 1 (words 24 and 28, bit 1), the first with a double,
+                -- the second with a single error
+                memWriteErr(Filt0_c + 24, x"0002", true);
+                memWriteErr(Filt0_c + 28, x"0002", false);
+                bmEnable(ctrl => "111");
+                regRead(RegEccProtocol_c, Rd_v);
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                regWrite(RegBit_c, x"000000FF");
+
+                -- Double error: the bit taken as '1', the record with the flag "filter error", counted, ECC_DED, BIT word
+                -- bit 4 and the terminal flag of the next status word of the core
+                bmOne(0, cmd(6, 0, 1, 2), x"0000", 2, 6 us, stat(6), 0, 0 ns, x"0000", "filter word with a double error",
+                      (FlFilterErr_c => '1', others => '0'));
+                regCheck(RegEccProtocol_c, x"00010000", "ECC_PROTOCOL: the double error of the filter read");
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(8), '1', ERROR, "ECC_DED of the filter read");
+                regRead(RegBit_c, Rd_v);
+                check_value(Rd_v(4), '1', ERROR, "BIT word bit 4 after the double error of the filter read");
+                -- (mode code 1: a new status word; mode code 2 would send the status word of the message before)
+                mcMsg(0, 1);
+                expectReply(1, st(tf => '1'), 0, "terminal flag after the double error of the filter read");
+
+                -- Single error: corrected, the record without a flag of its own, counted
+                regRead(RegEccProtocol_c, Rd_v);
+                bmOne(1, cmd(7, 0, 1, 2), x"0000", 2, 6 us, stat(7), 0, 0 ns, x"0000", "filter word with a single error");
+                regCheck(RegEccProtocol_c, x"00000001", "ECC_PROTOCOL: the single error of the filter read");
+
+                -- Message buffers: a single error in data bit 0 of the first word written into the buffer (data word 0
+                -- of the RT): the record correct; a double error in data bits 0 and 1: the word as read and the flag
+                -- "buffer error"; a double error in a word record: bit 6 of its word 0
+                regWrite(RegBmControl_c, x"00000000");
+                bmEnable;
+
+                for b in 0 to 1 loop
+
+                    for e in 1 to 2 loop
+                        timeTag(Tt_v);
+                        bmMsg(b, cmd(6, 1, 2, 3), x"0000", 0, 8 us, stat(6), 3, 0 ns, x"0000", Be_v);
+                        Be_v.TtLo := Tt_v;
+                        T0_v      := now;
+
+                        while TbBus_v.sentCount(b) <= Be_v.Rt1Idx and now - T0_v < 1 ms loop
+                            wait until rising_edge(TbClk);
+                        end loop;
+
+                        if e = 1 then
+                            bmInj(b, 3, 3);
+                        else
+                            bmInj(b, 3, 5);
+                            Be_v.Data(0)           := Be_v.Data(0) xor x"0003";
+                            Be_v.Flags(FlBufErr_c) := '1';
+                        end if;
+                        bmIdle(b);
+                        wait for 40 us;
+                        timeTag(Be_v.TtHi);
+                        bmCheck(Be_v, "bus " & to_string(b) & ", " & to_string(e) & " bit error in the message buffer");
+                    end loop;
+
+                    -- Double error in a word record
+                    I_v  := bmIdx(b);
+                    bmOutside(b, Be_v);
+                    T0_v := now;
+
+                    while TbBus_v.sentCount(b) <= I_v and now - T0_v < 1 ms loop
+                        wait until rising_edge(TbClk);
+                    end loop;
+
+                    bmInj(b, 3, 5);
+                    bmIdle(b);
+                    bmRead(Bw_v, Bl_v, "bus " & to_string(b) & ", double error in a word record");
+                    if Bl_v > 0 then
+                        check_value(Bw_v(0)(15 downto 14), "01", ERROR, "bus " & to_string(b) & ": a word record");
+                        check_value(Bw_v(0)(6), '1', ERROR, "bus " & to_string(b) & ": buffer error in word 0, bit 6");
+                        BmSeq_v := BmSeq_v + 1;
+                        bmConsume(Bl_v);
+                    end if;
+                end loop;
+
+            elsif run("test_no_bm") then
+
+                -- TC-CORE-27 (IncludeBm_g = false): the BM registers without effect; with the BC, BM_CONTROL.EN refuses
+                -- no start
+                doReset;
+                regRead(RegCoreStatus_c, Rd_v);
+                check_value(Rd_v(3), '0', ERROR, "CORE_STATUS.BM_INCLUDED = '0'");
+
+                for k in 0 to 63 loop
+                    memRead(Ring0_c + k, Snap_v(k));
+                    memRead(Filt0_c + k, Snap2_v(k));
+                end loop;
+
+                regWrite(RegBmRingBase_c, cyc(Ring0_c));
+                regWrite(RegBmRingSize_c, cyc(64));
+                regWrite(RegBmFilterBase_c, cyc(Filt0_c));
+                regWrite(RegBmTimeout_c, cyc(Tout18_c));
+                regWrite(RegBmReadIndex_c, cyc(0));
+                regWrite(RegBmIrqLevel_c, cyc(1));
+                regWrite(RegBmControl_c, x"0000000F");
+                regWrite(RegBmCommand_c, x"00000001");
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+
+                for b in 0 to 1 loop
+                    TbBmErrFlip  <= (others => '1');
+                    TbBmErrValid <= "11";
+                    bmMsg(b, cmd(3, 0, 1, 2), x"0000", 2, 6 us, stat(3), 0, 0 ns, x"0000", Be_v);
+                    bmOutside(b, Be_v);
+                    bmPulse(b, 40 us, 3 us);
+                    bmIdle(b);
+                    TbBmErrValid <= "00";
+                    TbBmErrFlip  <= (others => '0');
+                    rndData(2);
+                    rxMsg(b, 1, 2);
+                    expectReply(1, st, Resp6_c, "bus " & to_string(b) & ": the RT in a core without the BM");
+                end loop;
+
+                wait for 50 us;
+                regCheck(RegBmStatus_c, x"00000000", "BM_STATUS reads 0");
+                regCheck(RegBmWriteIndex_c, x"00000000", "BM_WRITE_INDEX reads 0");
+                regCheck(RegBmLost_c, x"00000000", "BM_LOST reads 0");
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(22 downto 20), "000", ERROR, "no BM flag");
+
+                for k in 0 to 63 loop
+                    memCheck(Ring0_c + k, Snap_v(k), "ring region unchanged");
+                    memCheck(Filt0_c + k, Snap2_v(k), "filter table region unchanged");
+                end loop;
+
+                if IncludeBc_g then
+                    TbRt_v.clear;
+                    TbRt_v.setPresent(3, true);
+                    descSet(dsc(2), x"0010", tbCmd(3, '1', 31, 2));
+                    slotSet(0, 0, dsc(2), true);
+                    frameSet(0, 0);
+                    regWrite(RegBcControl_c, x"00000001");
+                    bcConfig(1, 2000, 4, 18, x"00000000", x"00");
+                    busClear;
+                    bcStart("start with BM_CONTROL.EN = '1' in a core without the BM");
+                    waitFrames(1, "the BC in a core without the BM");
+                    wait for 200 us;
+                    check_value(findTx(0, tbCmd(3, '1', 31, 2), 0) >= 0, ERROR, "the BC sends its profile");
+                    bcStop("the BC in a core without the BM");
+                end if;
+
             end if;
 
         end loop;
@@ -2968,7 +4209,44 @@ begin
             M_v  := M_v + 1;
             B_v  := M_v mod 2;
             R0_v := tbRxCount(B_v);
-            if TbBcMode = TbBcReceive then
+            if TbBcMode = TbBcLoad then
+
+                -- Load of the BM (TC-CORE-24): in turn a receive and a transmit message of 32 data words to the core,
+                -- and an RT to RT transfer of 32 data words from RT 7 to RT 6, both played by the bus model
+                case M_v mod 3 is
+
+                    when 0 =>
+                        TbBus_v.txPush(B_v, tbWord('1', tbCmd(5, '0', TbBcSa, 32), 0 ns));
+
+                        for i in 0 to 31 loop
+                            TbBus_v.txPush(B_v, tbWord('0', tbMsgWord(M_v, i), 0 ns));
+                        end loop;
+
+                        tbWaitSent(B_v, 2 ms);
+                        tbWaitRx(B_v, R0_v, 1, 40 us, Ok_v);
+                        check_value(Ok_v, ERROR, "p_bc: status word of load message " & to_string(M_v));
+
+                    when 1 =>
+                        TbBus_v.txPush(B_v, tbWord('1', tbCmd(5, '1', TbBcSa, 32), 0 ns));
+                        tbWaitSent(B_v, 2 ms);
+                        tbWaitRx(B_v, R0_v, 33, 800 us, Ok_v);
+                        check_value(Ok_v, ERROR, "p_bc: status and data words of load message " & to_string(M_v));
+
+                    when others =>
+                        TbBus_v.txPush(B_v, tbWord('1', tbCmd(6, '0', 3, 32), 0 ns));
+                        TbBus_v.txPush(B_v, tbWord('1', tbCmd(7, '1', 3, 32), 0 ns));
+                        TbBus_v.txPush(B_v, tbWord('1', tbStatus(7), 4 us));
+
+                        for i in 0 to 31 loop
+                            TbBus_v.txPush(B_v, tbWord('0', tbMsgWord(M_v, i), 0 ns));
+                        end loop;
+
+                        TbBus_v.txPush(B_v, tbWord('1', tbStatus(6), 4 us));
+                        tbWaitSent(B_v, 2 ms);
+
+                end case;
+
+            elsif TbBcMode = TbBcReceive then
                 rnd(1, 32, Wc_v);
                 if M_v mod 11 = 7 then
                     -- Superseded: the message on bus B_v ends by a valid message on the other bus after 3 words

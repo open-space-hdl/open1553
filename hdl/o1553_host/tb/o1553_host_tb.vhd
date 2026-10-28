@@ -6,8 +6,8 @@
 ---------------------------------------------------------------------------------------------------
 -- Description
 ---------------------------------------------------------------------------------------------------
--- Testbench of o1553_host: the test cases TC-HI-01 to TC-HI-15 of the verification plan. The host is
--- the UVVM AXI4-Lite VVC, the protocol engines the requester models of the RT and the BC in the
+-- Testbench of o1553_host: the test cases TC-HI-01 to TC-HI-17 of the verification plan. The host is
+-- the UVVM AXI4-Lite VVC, the protocol engines the requester models of the RT, the BC and the BM in the
 -- harness; expected register values come from the register description and the architecture, the
 -- memory content from the reference model of the testbench package.
 --
@@ -50,7 +50,8 @@ entity o1553_host_tb is
         EccPipeline_g      : natural  := 1;
         ScrubPeriodUs_g    : natural  := 0;
         IncludeBc_g        : boolean  := false;
-        AllowOpenProfile_g : boolean  := false
+        AllowOpenProfile_g : boolean  := false;
+        IncludeBm_g        : boolean  := false
     );
 end entity;
 
@@ -75,14 +76,15 @@ architecture sim of o1553_host_tb is
     constant Timeout_c    : positive := 128;
     constant Axi_c        : natural  := 1;
     constant Win_c        : natural  := 16#8000#;
-    -- Reset values (architecture section 3.3); BC_TIMEOUT 18.0 us and BC_GAP 4.0 us in cycles
-    constant IdValue_c    : std_logic_vector(31 downto 0) := x"15530002";
+    -- Reset values (architecture section 3.3); BC_TIMEOUT and BM_TIMEOUT 18.0 us and BC_GAP 4.0 us in cycles
+    constant IdValue_c    : std_logic_vector(31 downto 0) := x"15530003";
     constant CtrlRst_c    : std_logic_vector(31 downto 0) := x"000F033F";
     constant Bc18_c       : positive                      := 18 * Tick_c;
     constant Bc4_c        : positive                      := 4 * Tick_c;
-    -- CORE_STATUS after the initialisation: INIT_DONE, BC_INCLUDED and OPEN_PROFILE as the generics
+    -- CORE_STATUS after the initialisation: INIT_DONE, BC_INCLUDED, OPEN_PROFILE and BM_INCLUDED as the generics
     constant CoreStatus_c : std_logic_vector(31 downto 0) := (0 => '1', 1 => toBit(IncludeBc_g),
-                                                              2 => toBit(AllowOpenProfile_g), others => '0');
+                                                              2 => toBit(AllowOpenProfile_g),
+                                                              3 => toBit(IncludeBm_g), others => '0');
     -- Writable bits of the RW registers
     constant CtrlMsk_c    : std_logic_vector(31 downto 0) := x"000F033F";
     -- Interrupt flags (architecture section 3.3)
@@ -103,7 +105,8 @@ begin
             EccPipeline_g      => EccPipeline_g,
             ScrubPeriodUs_g    => ScrubPeriodUs_g,
             IncludeBc_g        => IncludeBc_g,
-            AllowOpenProfile_g => AllowOpenProfile_g
+            AllowOpenProfile_g => AllowOpenProfile_g,
+            IncludeBm_g        => IncludeBm_g
         );
 
     p_main : process is
@@ -114,6 +117,7 @@ begin
         variable Exp_v   : std_logic_vector(31 downto 0);
         variable Cnt_v   : natural;
         variable Cnt2_v  : natural;
+        variable Cnt3_v  : natural;
         variable N_v     : natural;
         variable T_v     : time;
         variable T2_v    : time;
@@ -269,6 +273,40 @@ begin
             end if;
         end procedure;
 
+        -- Read of the BM through its requester model (checked there against the reference model)
+        procedure bmDirRead (
+            addr : natural;
+            data : out std_logic_vector(15 downto 0);
+            ded  : out std_logic) is
+            variable Ack_v : boolean;
+        begin
+            Ack_v        := TbBmDirAck;
+            TbBmDirAddr  <= addr;
+            TbBmDirWrite <= '0';
+            TbBmDirReq   <= not TbBmDirReq;
+            wait until TbBmDirAck /= Ack_v for 100 * Period_c;
+            check_value(TbBmDirAck /= Ack_v, ERROR, "response of the directed read of the BM");
+            data         := TbBmDirRspData;
+            ded          := TbBmDirRspDed;
+            clk(3);
+        end procedure;
+
+        -- Generated traffic of the requester model of the BM; Off waits until its requests are answered
+        procedure bmMode (
+            mode : TbBmMode_t;
+            lo   : natural := 0;
+            hi   : natural := TbMemWords_c - 1) is
+        begin
+            TbBmLo   <= lo;
+            TbBmHi   <= hi;
+            TbBmMode <= mode;
+            clk(2);
+            if mode = TbBmOff then
+                wait until TbBmIdle and TbBmOut = 0 for 1000 * Period_c;
+                check_value(TbBmIdle and TbBmOut = 0, ERROR, "requester model of the BM idle");
+            end if;
+        end procedure;
+
         -- Generated traffic of the requester model; Off waits until the requests are answered
         procedure reqMode (
             mode : TbReqMode_t;
@@ -410,6 +448,18 @@ begin
             regCheck(RegBcCommand_c, x"00000000", msg & ": BC_COMMAND");
             regCheck(RegBcStatus_c, x"00000000", msg & ": BC_STATUS");
             regCheck(RegBcFrameCount_c, x"00000000", msg & ": BC_FRAME_COUNT");
+            -- BM (register map 0.3)
+            regCheck(RegBmControl_c, x"0000000C", msg & ": BM_CONTROL");
+            regCheck(RegBmCommand_c, x"00000000", msg & ": BM_COMMAND");
+            regCheck(RegBmTimeout_c, std_logic_vector(to_unsigned(Bc18_c, 32)), msg & ": BM_TIMEOUT 18.0 us");
+            regCheck(RegBmRingBase_c, x"00000300", msg & ": BM_RING_BASE");
+            regCheck(RegBmRingSize_c, std_logic_vector(to_unsigned(1280, 32)), msg & ": BM_RING_SIZE");
+            regCheck(RegBmFilterBase_c, x"00000200", msg & ": BM_FILTER_BASE");
+            regCheck(RegBmReadIndex_c, x"00000000", msg & ": BM_READ_INDEX");
+            regCheck(RegBmIrqLevel_c, std_logic_vector(to_unsigned(640, 32)), msg & ": BM_IRQ_LEVEL");
+            regCheck(RegBmStatus_c, x"00000000", msg & ": BM_STATUS");
+            regCheck(RegBmWriteIndex_c, x"00000000", msg & ": BM_WRITE_INDEX");
+            regCheck(RegBmLost_c, x"00000000", msg & ": BM_LOST");
         end procedure;
 
         -- Interrupt flags against an expected set
@@ -473,16 +523,20 @@ begin
         constant RwRegs_c : RegList_t  := (RegControl_c, RegRespTime_c, RegTermCond_c, RegVector_c, RegBit_c,
                                            RegLogRdIdx_c, RegIrqEnable_c, RegBcControl_c, RegBcFrames_c,
                                            RegBcFrameTime_c, RegBcTickTimeout_c, RegBcTsDelay_c, RegBcLatchTime_c,
-                                           RegBcTimeout_c, RegBcGap_c, RegBcTables_c, RegBcRtBus_c, RegBcFrameRsvd_c);
+                                           RegBcTimeout_c, RegBcGap_c, RegBcTables_c, RegBcRtBus_c, RegBcFrameRsvd_c,
+                                           RegBmControl_c, RegBmTimeout_c, RegBmRingBase_c, RegBmRingSize_c,
+                                           RegBmFilterBase_c, RegBmReadIndex_c, RegBmIrqLevel_c);
         constant RwMask_c : MaskList_t := (CtrlMsk_c, x"0000FFFF", x"0000000F", x"0000FFFF", x"0000FF00",
-                                           x"000000FF", x"000FFFFF", x"0000000F", x"000001FF", x"000FFFFF",
+                                           x"000000FF", x"007FFFFF", x"0000000F", x"000001FF", x"000FFFFF",
                                            x"00FFFFFF", x"0000FFFF", x"000003FF", x"0000FFFF", x"0000FFFF",
-                                           x"00FF1FFF", x"FFFFFFFF", x"000000FF");
+                                           x"00FF1FFF", x"FFFFFFFF", x"000000FF", x"0000000F", x"0000FFFF",
+                                           x"00001FFF", x"00003FFF", x"00001F00", x"00001FFF", x"00001FFF");
         constant RoRegs_c : RegList_t  := (RegId_c, RegRtAddress_c, RegRtStatus_c, RegRtLastCmd_c, RegRtFrame_c,
                                            RegTxInUse_c, RegBusStatus_c, RegCoreStatus_c, RegLogWrIdx_c,
                                            RegSyncData_c, RegEccProtocol_c, RegEccHost_c, RegEccScrub_c,
-                                           RegBcStatus_c, RegBcFrameCount_c);
-        constant NoRegs_c : RegList_t  := (16#009C#, 16#00A0#, 16#00FC#, 16#0100#, 16#1000#, 16#4000#, 16#7FFC#);
+                                           RegBcStatus_c, RegBcFrameCount_c, RegBmStatus_c, RegBmWriteIndex_c,
+                                           RegBmLost_c);
+        constant NoRegs_c : RegList_t  := (16#00C8#, 16#00CC#, 16#00FC#, 16#0100#, 16#1000#, 16#4000#, 16#7FFC#);
 
         -- BC configuration registers (TC-HI-15): writable bits and reset values
         constant BcRegs_c  : RegList_t  := (RegBcControl_c, RegBcFrames_c, RegBcFrameTime_c, RegBcTickTimeout_c,
@@ -501,8 +555,18 @@ begin
         -- Bits of BC_COMMAND in the order of TbCmdBc: start, stop, tick, fail-safe release of bus A and B
         constant BcCmd_c   : RegList_t := (0, 1, 2, 4, 5);
 
-        variable Snap_v : MaskList_t(RwRegs_c'range);
-        variable Img_v  : MaskList_t(BcRegs_c'range);
+        -- BM configuration registers (TC-HI-17): writable bits and reset values
+        constant BmRegs_c  : RegList_t  := (RegBmControl_c, RegBmTimeout_c, RegBmRingBase_c, RegBmRingSize_c,
+                                            RegBmFilterBase_c, RegBmReadIndex_c, RegBmIrqLevel_c);
+        constant BmMask_c  : MaskList_t := (x"0000000F", x"0000FFFF", x"00001FFF", x"00003FFF", x"00001F00",
+                                            x"00001FFF", x"00001FFF");
+        constant BmReset_c : MaskList_t := (x"0000000C", std_logic_vector(to_unsigned(Bc18_c, 32)), x"00000300",
+                                            std_logic_vector(to_unsigned(1280, 32)), x"00000200", x"00000000",
+                                            std_logic_vector(to_unsigned(640, 32)));
+
+        variable Snap_v  : MaskList_t(RwRegs_c'range);
+        variable Img_v   : MaskList_t(BcRegs_c'range);
+        variable BmImg_v : MaskList_t(BmRegs_c'range);
 
         -- Configuration inputs of the BC against the images of BcRegs_c
         procedure checkBcCfg (msg : string) is
@@ -522,6 +586,22 @@ begin
             check_value(TbCfgBcRtBus, Img_v(9), ERROR, msg & ": Cfg_BcRtBus");
             check_value(TbCfgBcFrameRsvd, Img_v(10)(7 downto 0), ERROR, msg & ": Cfg_BcFrameRsvd");
             check_value(TbCmdBc, "00000", ERROR, msg & ": BC commands idle");
+        end procedure;
+
+        -- Configuration inputs of the BM against the images of BmRegs_c
+        procedure checkBmCfg (msg : string) is
+        begin
+            check_value(TbCfgBmEn, BmImg_v(0)(0), ERROR, msg & ": Cfg_BmEn");
+            check_value(TbCfgBmFilter, BmImg_v(0)(1), ERROR, msg & ": Cfg_BmFilter");
+            check_value(TbCfgBmOutside, BmImg_v(0)(2), ERROR, msg & ": Cfg_BmOutside");
+            check_value(TbCfgBmActivity, BmImg_v(0)(3), ERROR, msg & ": Cfg_BmActivity");
+            check_value(TbCfgBmTimeout, BmImg_v(1)(15 downto 0), ERROR, msg & ": Cfg_BmTimeout");
+            check_value(TbCfgBmRingBase, BmImg_v(2)(12 downto 0), ERROR, msg & ": Cfg_BmRingBase");
+            check_value(TbCfgBmRingSize, BmImg_v(3)(13 downto 0), ERROR, msg & ": Cfg_BmRingSize");
+            check_value(TbCfgBmFilterBase, BmImg_v(4)(12 downto 0), ERROR, msg & ": Cfg_BmFilterBase");
+            check_value(TbCfgBmRdIdx, BmImg_v(5)(12 downto 0), ERROR, msg & ": Cfg_BmRdIdx");
+            check_value(TbCfgBmIrqLevel, BmImg_v(6)(12 downto 0), ERROR, msg & ": Cfg_BmIrqLevel");
+            check_value(TbCmdBmLostClr, '0', ERROR, msg & ": BM command idle");
         end procedure;
 
         -- A write of BC_COMMAND: one pulse of one cycle on each command of the written bits, none on the others
@@ -1139,7 +1219,7 @@ begin
                         Exp_v(f)      := '1';
                         checkFlags(Exp_v(9 downto 0), "flag " & to_string(f) & " set");
                         check_value(TbIrq, '0', ERROR, "flag " & to_string(f) & ": no Irq without its enable");
-                        regWrite(RegIrqEnable_c, x"000FFFFF" and not Exp_v);
+                        regWrite(RegIrqEnable_c, x"007FFFFF" and not Exp_v);
                         check_value(TbIrq, '0', ERROR, "flag " & to_string(f) & ": no Irq with the other enables");
                         regWrite(RegIrqEnable_c, Exp_v);
                         check_value(TbIrq, '1', ERROR, "flag " & to_string(f) & ": Irq with its enable");
@@ -1263,7 +1343,7 @@ begin
                     regWrite(RegVector_c, x"00005555");
                     regWrite(RegBit_c, x"0000AA00");
                     regWrite(RegLogRdIdx_c, x"00000033");
-                    regWrite(RegIrqEnable_c, x"000FFFFF");
+                    regWrite(RegIrqEnable_c, x"007FFFFF");
                     regWrite(RegBcControl_c, x"0000000F");
                     regWrite(RegBcFrames_c, x"00000101");
                     regWrite(RegBcFrameTime_c, x"000ABCDE");
@@ -1487,7 +1567,7 @@ begin
 
             elsif run("test_bc_registers") then
 
-                -- TC-HI-15: register map 0.2, the BC configuration, state, commands and interrupt flags
+                -- TC-HI-15: the BC configuration, state, commands and interrupt flags
                 dutReset;
                 checkResetRegs("after the reset");
                 regCheck(RegCoreStatus_c, CoreStatus_c, "CORE_STATUS.BC_INCLUDED and OPEN_PROFILE as the generics");
@@ -1588,7 +1668,7 @@ begin
                     clk(2);
                     regCheck(RegIrqFlags_c, Exp_v, "BC flag " & to_string(f) & " set by its event");
                     check_value(TbIrq, '0', ERROR, "BC flag " & to_string(f) & ": no Irq without its enable");
-                    regWrite(RegIrqEnable_c, x"000FFFFF" and not Exp_v);
+                    regWrite(RegIrqEnable_c, x"007FFFFF" and not Exp_v);
                     check_value(TbIrq, '0', ERROR, "BC flag " & to_string(f) & ": no Irq with the other enables");
                     regWrite(RegIrqEnable_c, Exp_v);
                     check_value(TbIrq, '1', ERROR, "BC flag " & to_string(f) & ": Irq with its enable");
@@ -1618,6 +1698,256 @@ begin
                 end loop;
 
                 checkBcCfg("after the flags");
+
+            elsif run("test_bm_port") then
+
+                -- TC-HI-16: the requester models of the RT and the BM with the host accesses of TC-HI-07 (host in
+                -- 0x1000 to 0x1FFF). Rounds 0 to 5: the shapes of both in separate ranges; 6 to 11: on the same
+                -- words; 12 to 17: the BM in every cycle; 18 to 23: runs of 16 requests of the RT and the BM in every
+                -- cycle on the same words; 24 to 27: the BC and the BM in their shapes, the RT off (the arbiter alone:
+                -- in the core the BC and the BM are never active together). From round 3 the BM withdraws waiting
+                -- requests. Every request of the RT accepted within one cycle, of the BM in the first cycle without
+                -- a request of the RT, the BC or the host access, every response on the port of its read (requester
+                -- models)
+                dutReset;
+                TbRdLatClr <= not TbRdLatClr;
+
+                for round in 0 to 27 loop
+
+                    case round is
+
+                        when 0 =>
+                            reqMode(TbReqRt, 0, 16#07FF#);
+                            bmMode(TbBmShapes, 16#0800#, 16#0FFF#);
+
+                        when 3 =>
+                            TbBmWithdraw <= true;
+
+                        when 6 =>
+                            reqMode(TbReqRt, 0, 16#00FF#);
+                            bmMode(TbBmShapes, 0, 16#00FF#);
+
+                        when 12 =>
+                            reqMode(TbReqRt, 0, 16#07FF#);
+                            bmMode(TbBmHog, 16#0800#, 16#0FFF#);
+
+                        when 18 =>
+                            reqMode(TbReqBurst, 0, 16#00FF#);
+                            bmMode(TbBmHog, 0, 16#00FF#);
+
+                        when 24 =>
+                            reqMode(TbReqOff);
+                            bmMode(TbBmShapes, 16#0800#, 16#0FFF#);
+                            bcMode(TbBcShapes, 0, 16#07FF#);
+
+                        when others =>
+                            null;
+
+                    end case;
+
+                    for k in 0 to 63 loop
+                        rnd(0, 16#07FF#, N_v);
+                        N_v := 16#1000# + (round mod 2) * 16#0800# + N_v;
+                        axilite_write(AXILITE_VVCT, Axi_c, to_unsigned(Win_c + 4 * N_v, 16),
+                                      x"0000" & tbPattern(N_v, 30 + round), "host write");
+                        TbRef_v.write(N_v, tbPattern(N_v, 30 + round));
+                        if round > 0 and round mod 4 /= 3 then
+                            rnd(0, 16#07FF#, N_v);
+                            N_v := 16#1000# + ((round + 1) mod 2) * 16#0800# + N_v;
+                            axilite_check(AXILITE_VVCT, Axi_c, to_unsigned(Win_c + 4 * N_v, 16),
+                                          x"0000" & TbRef_v.read(N_v), "host read of word 0x" &
+                                          to_hstring(to_unsigned(N_v, 16)));
+                        end if;
+                    end loop;
+
+                    await_completion(AXILITE_VVCT, Axi_c, 10 ms);
+                end loop;
+
+                TbBmWithdraw <= false;
+                bmMode(TbBmOff);
+                bcMode(TbBcOff);
+                seqNote("host reads: longest " & to_string(TbRdLatMax) & " cycles; RT requests " &
+                        to_string(TbReqAcc) & ", longest wait " & to_string(TbReqWaitMax) & " cycle; BM requests " &
+                        to_string(TbBmAcc) & ", " & to_string(TbBmWdr) & " withdrawn, longest read run " &
+                        to_string(TbBmRunMax) & ", longest write run " & to_string(TbBmWrRunMax));
+                check_value(TbRdLatMax <= 64, ERROR, "every host read answered within 64 cycles (" &
+                            to_string(TbRdLatMax) & ")");
+                check_value(TbReqWaitMax, 1, ERROR, "a request of the RT waits at most one cycle, and some waited");
+                check_value(TbBmRunMax >= 4, ERROR, "runs of 4 reads of the BM in consecutive requests");
+                check_value(TbBmWrRunMax >= 44, ERROR, "records of 44 writes of the BM in consecutive requests");
+                check_value(TbBmWdr > 0, ERROR, "requests of the BM withdrawn");
+                check_value(TbCovEngBmHost, ERROR, "coverage: BM behind the host access");
+                check_value(TbCovEngBmRt, ERROR, "coverage: BM behind the RT");
+                check_value(TbCovEngBmBc, ERROR, "coverage: BM behind the BC");
+                check_value(TbCovEngBmRsp, ERROR, "coverage: responses of the RT and the BM in consecutive cycles");
+                check_value(TbCovEngBmWdr, ERROR, "coverage: BM request withdrawn");
+                check_value(TbCovEngBmTail, ERROR, "coverage: BM reads in flight after its withdrawn request");
+                -- No access of a withdrawn request and no lost write: every word against the reference model
+                sweep(0, TbMemWords_c - 1, "content after the traffic of the RT, the BC and the BM");
+
+                -- Double and single errors into reads of the BM reach only the BM and count as protocol reads
+                regWrite(RegControl_c, CtrlRst_c and not x"00000020");
+                clk(50);
+                regRead(RegEccProtocol_c, Rd_v);
+                injArm(tbDataPos(5), tbDataPos(12));
+                memWrite(16#1210#, x"5A5A");
+                TbRef_v.setErr(16#1210#, TbMemDouble);
+                injArm(tbDataPos(6), tbDataPos(6));
+                memWrite(16#1211#, x"A5C3");
+                TbRef_v.setErr(16#1211#, TbMemSingle);
+                Cnt_v  := TbDedEvtPls;
+                Cnt2_v := TbReqDed;
+                N_v    := TbBcDed;
+                Cnt3_v := TbBmDed;
+                -- Reads of the BM while the RT runs its shapes elsewhere
+                reqMode(TbReqRt, 0, 16#0FFF#);
+                bmDirRead(16#1210#, D16_v, Ded_v);
+                check_value(Ded_v, '1', ERROR, "double error of a read of the BM on the port of the BM");
+                bmDirRead(16#1211#, E16_v, Ded_v);
+                check_value(Ded_v, '0', ERROR, "single error of a read of the BM: no double error flag");
+                check_value(E16_v, x"A5C3", ERROR, "single error of a read of the BM corrected");
+                reqMode(TbReqOff);
+                check_value(TbBmDed - Cnt3_v, 1, ERROR, "one double error flag on the port of the BM");
+                check_value(TbReqDed, Cnt2_v, ERROR, "no double error flag on the port of the RT");
+                check_value(TbBcDed, N_v, ERROR, "no double error flag on the port of the BC");
+                check_value(TbDedEvtPls - Cnt_v, 1, ERROR, "Ecc_DedEvent: one pulse for the double error");
+                regCheck(RegEccProtocol_c, x"00010001", "ECC_PROTOCOL: the errors of the reads of the BM");
+                -- SCRUB_OVR (bit 9) may be set in p1, where the traffic holds the scrubber back
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(8 downto 0), "110000000", ERROR, "ECC_SEC and ECC_DED of the reads of the BM");
+                regWrite(RegIrqFlags_c, x"00000380");
+
+            elsif run("test_bm_registers") then
+
+                -- TC-HI-17: register map 0.3, the BM configuration, state, command and interrupt flags
+                dutReset;
+                regCheck(RegId_c, x"15530003", "ID: register map 0.3");
+                checkResetRegs("after the reset");
+                regCheck(RegCoreStatus_c, CoreStatus_c, "CORE_STATUS.BM_INCLUDED as the generic");
+                BmImg_v := BmReset_c;
+                Img_v   := BcReset_c;
+                checkBmCfg("reset");
+
+                -- Every BM configuration field drives its input of the BM and only that input: walking ones and
+                -- zeros, then random values; the configuration of the RT, the codec and the BC does not change.
+                -- BM_FILTER_BASE takes bits 12 to 8 only: bits 7 to 0 read 0 and drive '0'
+                for r in BmRegs_c'range loop
+
+                    for b in 0 to 31 loop
+                        if BmMask_c(r)(b) = '1' then
+                            Exp_v      := (others => '0');
+                            Exp_v(b)   := '1';
+                            regWrite(BmRegs_c(r), Exp_v);
+                            BmImg_v(r) := Exp_v;
+                            checkBmCfg("walking one, register 0x" & to_hstring(to_unsigned(BmRegs_c(r), 16)) &
+                                       ", bit " & to_string(b));
+                            regWrite(BmRegs_c(r), not Exp_v);
+                            BmImg_v(r) := BmMask_c(r) and not Exp_v;
+                            checkBmCfg("walking zero, register 0x" & to_hstring(to_unsigned(BmRegs_c(r), 16)) &
+                                       ", bit " & to_string(b));
+                        end if;
+                    end loop;
+
+                    regWrite(BmRegs_c(r), BmReset_c(r));
+                    BmImg_v(r) := BmReset_c(r);
+                end loop;
+
+                checkCfg(CtrlRst_c, std_logic_vector(to_unsigned(Resp6_c, 16)), "0000", x"0000", x"00",
+                         "RT and codec after the BM writes");
+                checkBcCfg("BC after the BM writes");
+
+                for k in 1 to 8 loop
+
+                    for r in BmRegs_c'range loop
+                        rnd16(D16_v);
+                        rnd16(E16_v);
+                        regWrite(BmRegs_c(r), D16_v & E16_v);
+                        BmImg_v(r) := BmMask_c(r) and (D16_v & E16_v);
+                        regCheck(BmRegs_c(r), BmImg_v(r), "random value, register 0x" &
+                                 to_hstring(to_unsigned(BmRegs_c(r), 16)));
+                    end loop;
+
+                    checkBmCfg("random values, round " & to_string(k));
+                end loop;
+
+                -- BM_STATUS, BM_WRITE_INDEX and BM_LOST show the state inputs of the BM
+                for k in 1 to 16 loop
+                    rnd16(D16_v);
+                    rnd16(E16_v);
+                    wait until rising_edge(TbClk);
+                    TbStatBmActive <= D16_v(0);
+                    TbStatBmSeq    <= E16_v;
+                    TbStatBmWrIdx  <= D16_v(15 downto 3);
+                    TbStatBmLost   <= E16_v(7 downto 0) & D16_v(15 downto 8);
+                    clk(2);
+                    regCheck(RegBmStatus_c, E16_v & x"000" & "000" & D16_v(0), "BM_STATUS, value " & to_string(k));
+                    regCheck(RegBmWriteIndex_c, x"0000" & "000" & D16_v(15 downto 3),
+                             "BM_WRITE_INDEX, value " & to_string(k));
+                    regCheck(RegBmLost_c, x"0000" & E16_v(7 downto 0) & D16_v(15 downto 8),
+                             "BM_LOST, value " & to_string(k));
+                end loop;
+
+                TbStatBmActive <= '0';
+                TbStatBmSeq    <= x"0000";
+                TbStatBmWrIdx  <= (others => '0');
+                TbStatBmLost   <= x"0000";
+
+                -- BM_COMMAND: LOST_CLR gives one pulse of one cycle and reads 0; the other bits give none
+                Cnt_v := TbCmdBmCyc;
+                N_v   := TbCmdBmPls;
+                regWrite(RegBmCommand_c, x"00000001");
+                -- A pulse held beyond one cycle shows in the count of the cycles
+                clk(5);
+                check_value(TbCmdBmCyc - Cnt_v, 1, ERROR, "BM_COMMAND.LOST_CLR: one cycle");
+                check_value(TbCmdBmPls - N_v, 1, ERROR, "BM_COMMAND.LOST_CLR: one pulse");
+                regCheck(RegBmCommand_c, x"00000000", "BM_COMMAND reads 0");
+                regWrite(RegBmCommand_c, x"FFFFFFFE");
+                regWrite(RegBmCommand_c, x"00000001", "1110");
+                clk(5);
+                check_value(TbCmdBmCyc - Cnt_v, 1, ERROR, "BM_COMMAND: no pulse for the other bits, a disabled byte");
+
+                -- Each BM flag set by its event, kept by a written '0', cleared by a written '1', set by an event in
+                -- or one cycle after the cycle of the clear; Irq with its enable
+                for f in 20 to 22 loop
+                    Exp_v          := (others => '0');
+                    Exp_v(f)       := '1';
+                    wait until rising_edge(TbClk);
+                    TbEvBm(f - 20) <= '1';
+                    wait until rising_edge(TbClk);
+                    TbEvBm         <= (others => '0');
+                    clk(2);
+                    regCheck(RegIrqFlags_c, Exp_v, "BM flag " & to_string(f) & " set by its event");
+                    check_value(TbIrq, '0', ERROR, "BM flag " & to_string(f) & ": no Irq without its enable");
+                    regWrite(RegIrqEnable_c, x"007FFFFF" and not Exp_v);
+                    check_value(TbIrq, '0', ERROR, "BM flag " & to_string(f) & ": no Irq with the other enables");
+                    regWrite(RegIrqEnable_c, Exp_v);
+                    check_value(TbIrq, '1', ERROR, "BM flag " & to_string(f) & ": Irq with its enable");
+                    regWrite(RegIrqFlags_c, x"FFFFFFFF" and not Exp_v);
+                    regCheck(RegIrqFlags_c, Exp_v, "BM flag " & to_string(f) & " kept by a written 0");
+                    regWrite(RegIrqFlags_c, Exp_v);
+                    regCheck(RegIrqFlags_c, x"00000000", "BM flag " & to_string(f) & " cleared by a written 1");
+                    check_value(TbIrq, '0', ERROR, "BM flag " & to_string(f) & ": Irq after the clear");
+
+                    for ofs in -1 to 1 loop
+                        TbEvAtWrOfs <= ofs;
+                        TbEvAtWr    <= f;
+                        regWrite(RegIrqFlags_c, Exp_v);
+                        TbEvAtWr    <= -1;
+                        if ofs = -1 then
+                            regCheck(RegIrqFlags_c, x"00000000", "BM flag " & to_string(f) &
+                                     ": event before the clear");
+                        else
+                            regCheck(RegIrqFlags_c, Exp_v, "BM flag " & to_string(f) & ": event at offset " &
+                                     to_string(ofs) & " of the clear");
+                            regWrite(RegIrqFlags_c, Exp_v);
+                        end if;
+                        clk(2);
+                    end loop;
+
+                    regWrite(RegIrqEnable_c, x"00000000");
+                end loop;
+
+                checkBmCfg("after the flags");
 
             end if;
 

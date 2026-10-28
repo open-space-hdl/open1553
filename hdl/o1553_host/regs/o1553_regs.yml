@@ -16,14 +16,14 @@
 #   RC   read only; the read clears the counters
 # A reset value written as text depends on generics; status fields have none.
 
-id: 0x15530002
+id: 0x15530003
 
 registers:
   - name: ID
     offset: 0x0000
     description: Identification of the core and version of the register map
     fields:
-      - {name: VERSION, bits: "15:0", access: RO, reset: 0x0002, description: "Version of the register map: 0.2"}
+      - {name: VERSION, bits: "15:0", access: RO, reset: 0x0003, description: "Version of the register map: 0.3"}
       - {name: IDENT, bits: "31:16", access: RO, reset: 0x1553, description: Identification of Open1553}
 
   - name: CONTROL
@@ -136,6 +136,7 @@ registers:
       - {name: INIT_DONE, bits: "0", access: RO, description: Buffer memory initialised}
       - {name: BC_INCLUDED, bits: "1", access: RO, description: "The core includes the BC (IncludeBc_g)"}
       - {name: OPEN_PROFILE, bits: "2", access: RO, description: "The open profile of the BC can be selected (AllowOpenProfile_g)"}
+      - {name: BM_INCLUDED, bits: "3", access: RO, description: "The core includes the BM (IncludeBm_g)"}
 
   - name: TIME_TAG
     offset: 0x003C
@@ -179,12 +180,15 @@ registers:
       - {name: BC_STOPPED, bits: "17", access: W1C, reset: 0, description: "BC: stopped, also after control passed (Ev_BcStopped)"}
       - {name: BC_START_REFUSED, bits: "18", access: W1C, reset: 0, description: "BC: a start was refused (Ev_BcStartRefused)"}
       - {name: BC_ROLE_ERR, bits: "19", access: W1C, reset: 0, description: "BC: the role copies were not complementary (Ev_BcRoleErr)"}
+      - {name: BM_RECORD, bits: "20", access: W1C, reset: 0, description: "BM: a record with its interrupt bit was written (Ev_BmRecord)"}
+      - {name: BM_OVERFLOW, bits: "21", access: W1C, reset: 0, description: "BM: a record was lost (Ev_BmOverflow)"}
+      - {name: BM_LEVEL, bits: "22", access: W1C, reset: 0, description: "BM: the unread words of the ring reached BM_IRQ_LEVEL (Ev_BmLevel)"}
 
   - name: IRQ_ENABLE
     offset: 0x004C
     description: Interrupt enables, one per flag of IRQ_FLAGS
     fields:
-      - {name: ENABLE, bits: "19:0", access: RW, reset: 0, description: Enable of the flag with the same bit}
+      - {name: ENABLE, bits: "22:0", access: RW, reset: 0, description: Enable of the flag with the same bit}
 
   - name: SYNC_DATA
     offset: 0x0050
@@ -310,3 +314,73 @@ registers:
     description: Frames since the start of the BC
     fields:
       - {name: COUNT, bits: "15:0", access: RO, description: "Frame count, modulo 65536 (Stat_BcFrameCount)"}
+
+  - name: BM_CONTROL
+    offset: 0x009C
+    description: Configuration of the BM; all fields but EN are taken when the BM becomes active
+    fields:
+      - {name: EN, bits: "0", access: RW, reset: 0, description: "BM enabled (Cfg_BmEn)"}
+      - {name: FILTER, bits: "1", access: RW, reset: 0, description: "Filter table used (Cfg_BmFilter)"}
+      - {name: OUTSIDE, bits: "2", access: RW, reset: 1, description: "Records of words outside a message (Cfg_BmOutside)"}
+      - {name: ACTIVITY, bits: "3", access: RW, reset: 1, description: "Records of line activity without a word (Cfg_BmActivity)"}
+
+  - name: BM_COMMAND
+    offset: 0x00A0
+    description: Commands of the BM
+    fields:
+      - {name: LOST_CLR, bits: "0", access: W1, reset: 0, description: "Clear BM_LOST (Cmd_BmLostClr)"}
+
+  - name: BM_TIMEOUT
+    offset: 0x00A4
+    description: Response window of the BM in clock cycles
+    fields:
+      - {name: TIMEOUT, bits: "15:0", access: RW, reset: "18.0 us in cycles", description: "Time-out (Cfg_BmTimeout), bounded to at least 14.0 us"}
+
+  - name: BM_RING_BASE
+    offset: 0x00A8
+    description: First memory word of the ring of the BM
+    fields:
+      - {name: BASE, bits: "12:0", access: RW, reset: 0x0300, description: "Word address (Cfg_BmRingBase)"}
+
+  - name: BM_RING_SIZE
+    offset: 0x00AC
+    description: Size of the ring of the BM in words
+    fields:
+      - {name: SIZE, bits: "13:0", access: RW, reset: 1280, description: "Ring size (Cfg_BmRingSize), bounded to 64 to 8192"}
+
+  - name: BM_FILTER_BASE
+    offset: 0x00B0
+    description: Filter table of the BM, a multiple of 256 words
+    fields:
+      - {name: BASE, bits: "12:8", access: RW, reset: 0x02, description: "Bits 12 to 8 of the word address (Cfg_BmFilterBase); the register reads as the word address"}
+
+  - name: BM_READ_INDEX
+    offset: 0x00B4
+    description: Read index of the host, in ring words from the base
+    fields:
+      - {name: RD_IDX, bits: "12:0", access: RW, reset: 0, description: "Read index (Cfg_BmRdIdx)"}
+
+  - name: BM_IRQ_LEVEL
+    offset: 0x00B8
+    description: Fill level of the event BM_LEVEL, in ring words
+    fields:
+      - {name: LEVEL, bits: "12:0", access: RW, reset: 640, description: "Level (Cfg_BmIrqLevel)"}
+
+  - name: BM_STATUS
+    offset: 0x00BC
+    description: State of the BM
+    fields:
+      - {name: ACTIVE, bits: "0", access: RO, description: "The BM is active (Stat_BmActive)"}
+      - {name: SEQ, bits: "31:16", access: RO, description: "Sequence number of the next record (Stat_BmSeq)"}
+
+  - name: BM_WRITE_INDEX
+    offset: 0x00C0
+    description: Write index of the BM, in ring words from the base
+    fields:
+      - {name: WR_IDX, bits: "12:0", access: RO, description: "Write index (Stat_BmWrIdx)"}
+
+  - name: BM_LOST
+    offset: 0x00C4
+    description: Records lost by the BM
+    fields:
+      - {name: LOST, bits: "15:0", access: RO, description: "Lost count, saturating (Stat_BmLost)"}

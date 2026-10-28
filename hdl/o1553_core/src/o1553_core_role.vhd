@@ -8,8 +8,9 @@
 ---------------------------------------------------------------------------------------------------
 -- Role of the Open1553 core (D20): the encoder stream and the fail-safe release of the active protocol
 -- engine, the result of a transmission to the engine that started it, the transmission abort and the
--- record events of both engines, and the RT held disabled while the BC is active. The paths of the
--- encoder stream are combinational; one register holds the owner of the transmission in progress.
+-- record events of both engines, and the RT held disabled while the BC is active. With the BM, the start
+-- condition of the BC (D27). The paths of the encoder stream are combinational; one register holds the owner
+-- of the transmission in progress.
 --
 -- Documentation: hdl/o1553_core/docs/architecture.md (section 3.1)
 
@@ -31,6 +32,12 @@ entity o1553_core_role is
         -- RT enable: CONTROL.RT_EN of the host interface, and the enable the RT sees
         Cfg_RtEnIn       : in    std_logic;
         Rt_CfgRtEn       : out   std_logic;
+        -- Start condition of the BC: a message of the RT in progress, BM_CONTROL.EN and the activity of the BM
+        -- ('0' without the BM), into Rt_MsgActive of o1553_bc
+        Rt_MsgActive     : in    std_logic;
+        Bm_En            : in    std_logic;
+        Bm_Active        : in    std_logic;
+        Bc_StartBlock    : out   std_logic;
         -- Transmit stream, fail-safe release and record events of the RT
         Rt_TxValid       : in    std_logic;
         Rt_TxReady       : out   std_logic;
@@ -132,6 +139,10 @@ begin
 
     -- RT held disabled while the BC is active (D20)
     Rt_CfgRtEn <= Cfg_RtEnIn and not Bc_Active;
+
+    -- The BC refuses a start while the BM is enabled or active (D27); the enable covers the cycle in which both
+    -- would start at the end of the memory initialisation, the activity the cycle after a clear of the enable
+    Bc_StartBlock <= Rt_MsgActive or Bm_En or Bm_Active;
 
     -- Record events of both engines; they never coincide (D20, CORE-RL-05)
     Log_Push <= Rt_LogPush or Bc_LogPush;

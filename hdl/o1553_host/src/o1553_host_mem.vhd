@@ -7,12 +7,12 @@
 -- Description
 ---------------------------------------------------------------------------------------------------
 -- Buffer memory of the Open1553 host interface (HI-3): 8192 words of 16 bits in an olo_ft_ram_sp_scrub,
--- shared by the host access, the RT, the BC and the initialisation in this priority (olo_base_arb_prio,
+-- shared by the host access, the RT, the BC, the BM and the initialisation in this priority (olo_base_arb_prio,
 -- combinational grant). The host access holds one access of the host and takes the memory in the cycle
 -- after it arrives, so every host write reaches the memory and a request of the RT waits at most one cycle;
 -- the initialisation writes the default tables and zeros after the reset. Read responses return memLatency
 -- cycles after their acceptance, only to the owner of the read; the error flags of the reads go out per source
--- (the reads of the RT and the BC are the protocol reads).
+-- (the reads of the RT, the BC and the BM are the protocol reads).
 --
 -- Documentation: hdl/o1553_host/docs/architecture.md (section 5)
 
@@ -61,6 +61,15 @@ entity o1553_host_mem is
         BcMem_Rsp_Valid  : out   std_logic;
         BcMem_Rsp_Data   : out   std_logic_vector(15 downto 0);
         BcMem_Rsp_Ded    : out   std_logic;
+        -- Memory port of the BM
+        BmMem_Req_Valid  : in    std_logic;
+        BmMem_Req_Ready  : out   std_logic;
+        BmMem_Req_Addr   : in    std_logic_vector(12 downto 0);
+        BmMem_Req_Write  : in    std_logic;
+        BmMem_Req_WrData : in    std_logic_vector(15 downto 0);
+        BmMem_Rsp_Valid  : out   std_logic;
+        BmMem_Rsp_Data   : out   std_logic_vector(15 downto 0);
+        BmMem_Rsp_Ded    : out   std_logic;
         -- Host access (memory window)
         Hst_Wr           : in    std_logic;
         Hst_Rd           : in    std_logic;
@@ -75,7 +84,7 @@ entity o1553_host_mem is
         Scrub_Enable     : in    std_logic;
         Scrub_PassDone   : out   std_logic;
         Scrub_Overrun    : out   std_logic;
-        -- Single and double errors per source: 0 protocol reads (RT and BC), 1 host reads, 2 scrubber
+        -- Single and double errors per source: 0 protocol reads (RT, BC and BM), 1 host reads, 2 scrubber
         Ecc_Sec          : out   std_logic_vector(2 downto 0);
         Ecc_Ded          : out   std_logic_vector(2 downto 0)
     );
@@ -91,9 +100,10 @@ architecture rtl of o1553_host_mem is
 
     -- Requesters of the arbiter: the highest index has priority
     constant ReqInit_c : natural := 0;
-    constant ReqBc_c   : natural := 1;
-    constant ReqRt_c   : natural := 2;
-    constant ReqHost_c : natural := 3;
+    constant ReqBm_c   : natural := 1;
+    constant ReqBc_c   : natural := 2;
+    constant ReqRt_c   : natural := 3;
+    constant ReqHost_c : natural := 4;
 
     -- Default words of the illegal command tables (word addresses 0x0100 to 0x01FF)
     type Table_t is array (0 to 255) of std_logic_vector(15 downto 0);
@@ -124,6 +134,7 @@ architecture rtl of o1553_host_mem is
         -- Owner of the reads in flight, one bit per requester, aligned with RdValid at index RdLat_c
         OwnRt      : std_logic_vector(1 to RdLat_c);
         OwnBc      : std_logic_vector(1 to RdLat_c);
+        OwnBm      : std_logic_vector(1 to RdLat_c);
         OwnHost    : std_logic_vector(1 to RdLat_c);
         -- Output register
         RspValid   : std_logic;
@@ -131,6 +142,8 @@ architecture rtl of o1553_host_mem is
         RspDed     : std_logic;
         BcRspValid : std_logic;
         BcRspDed   : std_logic;
+        BmRspValid : std_logic;
+        BmRspDed   : std_logic;
         HstRdValid : std_logic;
         HstRdData  : std_logic_vector(15 downto 0);
         EccSec     : std_logic_vector(2 downto 0);
@@ -139,8 +152,8 @@ architecture rtl of o1553_host_mem is
 
     signal r, r_next : TwoProcess_r;
 
-    signal Req         : std_logic_vector(3 downto 0);
-    signal Grant       : std_logic_vector(3 downto 0);
+    signal Req         : std_logic_vector(4 downto 0);
+    signal Grant       : std_logic_vector(4 downto 0);
     signal RamAddr     : std_logic_vector(12 downto 0);
     signal RamWrEna    : std_logic;
     signal RamWrData   : std_logic_vector(15 downto 0);
@@ -154,18 +167,21 @@ architecture rtl of o1553_host_mem is
 
 begin
 
-    -- Requests: the host access, the RT, the BC, the initialisation. olo_axi_lite_slave presents the accesses
-    -- of the host at least 3 cycles apart, and each takes one cycle of the memory, so a request of the RT waits
-    -- at most one cycle (HI-MEM-02, MemWait of o1553_rt), a request of the BC as well while the RT makes none
-    -- (HI-MEM-06). The grant is decided in every cycle: a request that the BC withdraws leaves no grant behind
+    -- Requests: the host access, the RT, the BC, the BM, the initialisation. olo_axi_lite_slave presents the
+    -- accesses of the host at least 3 cycles apart, and each takes one cycle of the memory, so a request of the RT
+    -- waits at most one cycle (HI-MEM-02, MemWait of o1553_rt), a request of the BC as well while the RT makes
+    -- none (HI-MEM-06); the BM is never active beside the BC and waits for the host access and the RT
+    -- (HI-MEM-07). The grant is decided in every cycle: a request that the BC or the BM withdraws leaves no
+    -- grant behind
     Req(ReqHost_c) <= r.WrPend or r.RdPend;
     Req(ReqRt_c)   <= Mem_Req_Valid;
     Req(ReqBc_c)   <= BcMem_Req_Valid;
+    Req(ReqBm_c)   <= BmMem_Req_Valid;
     Req(ReqInit_c) <= not r.InitDone;
 
     i_arb : entity olo.olo_base_arb_prio
         generic map (
-            Width_g   => 4,
+            Width_g   => 5,
             Latency_g => 0
         )
         port map (
@@ -206,6 +222,11 @@ begin
             RamWrEna  <= BcMem_Req_Write;
             RamWrData <= BcMem_Req_WrData;
             RamRdEna  <= not BcMem_Req_Write;
+        elsif Grant(ReqBm_c) = '1' then
+            RamAddr   <= BmMem_Req_Addr;
+            RamWrEna  <= BmMem_Req_Write;
+            RamWrData <= BmMem_Req_WrData;
+            RamRdEna  <= not BmMem_Req_Write;
         elsif Grant(ReqInit_c) = '1' then
             RamAddr  <= std_logic_vector(r.InitAddr);
             RamWrEna <= '1';
@@ -248,15 +269,17 @@ begin
         -- Owner of each read, delayed by the read latency of the RAM (HI-MEM-05)
         v.OwnRt(1)   := Grant(ReqRt_c) and not Mem_Req_Write;
         v.OwnBc(1)   := Grant(ReqBc_c) and not BcMem_Req_Write;
+        v.OwnBm(1)   := Grant(ReqBm_c) and not BmMem_Req_Write;
         v.OwnHost(1) := '1' when Grant(ReqHost_c) = '1' and not HstWr_v else '0';
 
         for i in 2 to RdLat_c loop
             v.OwnRt(i)   := r.OwnRt(i - 1);
             v.OwnBc(i)   := r.OwnBc(i - 1);
+            v.OwnBm(i)   := r.OwnBm(i - 1);
             v.OwnHost(i) := r.OwnHost(i - 1);
         end loop;
 
-        -- Responses: to the RT or the BC, the owner of the read, with the double error flag; to the host only
+        -- Responses: to the RT, the BC or the BM, the owner of the read, with the double error flag; to the host only
         -- without a double error, so that the read time-out of the host port answers a read with a double error
         -- (HI-HP-05)
         v.RspValid   := RamRdValid and r.OwnRt(RdLat_c);
@@ -264,12 +287,15 @@ begin
         v.RspDed     := RamRdValid and r.OwnRt(RdLat_c) and RamRdEccDed;
         v.BcRspValid := RamRdValid and r.OwnBc(RdLat_c);
         v.BcRspDed   := RamRdValid and r.OwnBc(RdLat_c) and RamRdEccDed;
+        v.BmRspValid := RamRdValid and r.OwnBm(RdLat_c);
+        v.BmRspDed   := RamRdValid and r.OwnBm(RdLat_c) and RamRdEccDed;
         v.HstRdValid := RamRdValid and r.OwnHost(RdLat_c) and not RamRdEccDed;
         v.HstRdData  := RamRdData;
 
-        -- Error flags per source; the reads of the RT and of the BC are the protocol reads (HI-ECC-01, HI-ECC-03)
-        v.EccSec(0) := RamRdValid and (r.OwnRt(RdLat_c) or r.OwnBc(RdLat_c)) and RamRdEccSec;
-        v.EccDed(0) := RamRdValid and (r.OwnRt(RdLat_c) or r.OwnBc(RdLat_c)) and RamRdEccDed;
+        -- Error flags per source; the reads of the RT, the BC and the BM are the protocol reads (HI-ECC-01,
+        -- HI-ECC-03, HI-ECC-04)
+        v.EccSec(0) := RamRdValid and (r.OwnRt(RdLat_c) or r.OwnBc(RdLat_c) or r.OwnBm(RdLat_c)) and RamRdEccSec;
+        v.EccDed(0) := RamRdValid and (r.OwnRt(RdLat_c) or r.OwnBc(RdLat_c) or r.OwnBm(RdLat_c)) and RamRdEccDed;
         v.EccSec(1) := RamRdValid and r.OwnHost(RdLat_c) and RamRdEccSec;
         v.EccDed(1) := RamRdValid and r.OwnHost(RdLat_c) and RamRdEccDed;
         v.EccSec(2) := ScrubEccSec;
@@ -286,6 +312,10 @@ begin
     BcMem_Rsp_Valid <= r.BcRspValid;
     BcMem_Rsp_Data  <= r.RspData;
     BcMem_Rsp_Ded   <= r.BcRspDed;
+    BmMem_Req_Ready <= Grant(ReqBm_c);
+    BmMem_Rsp_Valid <= r.BmRspValid;
+    BmMem_Rsp_Data  <= r.RspData;
+    BmMem_Rsp_Ded   <= r.BmRspDed;
     Mem_InitDone    <= r.InitDone;
     Hst_RdValid     <= r.HstRdValid;
     Hst_RdData      <= r.HstRdData;
@@ -306,12 +336,15 @@ begin
                 r.InitDone   <= '0';
                 r.OwnRt      <= (others => '0');
                 r.OwnBc      <= (others => '0');
+                r.OwnBm      <= (others => '0');
                 r.OwnHost    <= (others => '0');
                 r.RspValid   <= '0';
                 r.RspData    <= (others => '0');
                 r.RspDed     <= '0';
                 r.BcRspValid <= '0';
                 r.BcRspDed   <= '0';
+                r.BmRspValid <= '0';
+                r.BmRspDed   <= '0';
                 r.HstRdValid <= '0';
                 r.HstRdData  <= (others => '0');
                 r.EccSec     <= (others => '0');
