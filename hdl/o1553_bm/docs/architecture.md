@@ -237,6 +237,11 @@ record the next sequence number, checks that it fits (BM-RG-03), copies it word 
 the sequence number and the flags "filter error" and "buffer error" put in on the way, and then advances the write
 index (BM-RG-02).
 
+A record lost for want of ring space, like one lost for want of a slot, is counted and gives the event "overflow" only
+while the BM is active (BM-EN-02, BM-EN-03). The check of the free space takes the sequence number also in the cycle in
+which the BM becomes inactive, so `Stat_BmSeq` may advance by one in that cycle; it starts at 0 at the next activation
+(BM-EN-01).
+
 ### 6.3 Ring addresses
 
 Ring word `i` is at memory word (`Cfg_BmRingBase` + `i`) mod 8192; the writer advances its ring position modulo `S`

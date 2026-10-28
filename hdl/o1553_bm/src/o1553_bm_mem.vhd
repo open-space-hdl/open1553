@@ -367,11 +367,11 @@ begin
 
         end case;
 
-        -- Lost records (BM-RG-03, BM-RG-05): counted, saturating, cleared by the host
+        -- Lost records (BM-RG-03, BM-RG-05): counted only while active (BM-EN-02), saturating, cleared by the host
         if Cmd_LostClr = '1' then
             v.Lost := (others => '0');
         end if;
-        if LostN_v > 0 then
+        if LostN_v > 0 and Active = '1' then
             v.EvOvf := '1';
             if v.Lost > x"FFFF" - LostN_v then
                 v.Lost := x"FFFF";
