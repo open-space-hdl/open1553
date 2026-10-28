@@ -104,5 +104,5 @@ TC-BM-03 and TC-BM-05 and by the timers of the architecture.
 ## 7. Traceability
 
 Every requirement of the specification is covered by a test case of section 3; for BM-FT-01 TC-BM-01 shows the reset
-values, and the recovery from an illegal state rests on the `when others` branches (code coverage exclusion). The compliance matrix (`docs/compliance.md`) is generated from this plan and the
-specification.
+values, and the recovery from an illegal state rests on the `when others` branches (code coverage exclusion). The
+compliance matrix (`docs/compliance.md`) is generated from this plan and the specification.

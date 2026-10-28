@@ -2,10 +2,10 @@
 
 ## 1. Test results
 
-Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit b59ce8f: `python run.py -p 1 --xunit-xml
+Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit a7e0044: `python run.py -p 1 --xunit-xml
 results.xml "*o1553_bm_tb*"`, the 48 tests of `o1553_bm_tb` below, 48 passed, 0 skipped. `python run.py --compile`
 and `python lint/synth_check.py` (59 configurations, 0 failed) ran on the same commit. The faults of section 7 ran on
-the same commit.
+b59ce8f, the four marked * again on a7e0044 (section 2).
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
@@ -31,6 +31,7 @@ Findings of the verification and their resolution:
 | The record writer took a word of the message buffer in the delta cycle in which its own registers had changed at the clock edge but the output of the buffer had not yet: the count of reads in flight went below 0, a range error of the simulator in every test | A word of the buffer and a response to a filter read are taken only while one is expected |
 | A data word of the BC after a gap longer than the wait for a contiguous word was expected to give "gap" (TC-BM-07, bench) | The wait ends first: "word count low" only, and the word is a word outside the message (verification plan updated) |
 | A status word without its command was planned as a word outside a message (TC-BM-09, plan) | It begins a message as any valid word with command sync (BM-MR-01); the plan states it |
+| Four faults of the RTL passed every test (section 7): the own flag of a status word alone, a status word with busy alone followed at once by a word, a tracker not reset at a deactivation, one free word of the ring too many | Tests added: an own status word alone (TC-BM-13), a busy status word alone and a data word 1 us later (TC-BM-05), a re-activation in the middle of a message (TC-BM-16), records of 16 words in a ring of 64 (TC-BM-12); the four faults fail them |
 | The bound of the lost records counted records that complete while all slots wait (BM-RG-05) | A record is lost when it begins while all four slots of its bus are held, or an activity comes while the one before it waits; the specification states it |
 
 ## 3. Timing checks
@@ -85,8 +86,29 @@ two filter reads outside its filter table, the record checker flags a changed da
 a record that comes where none is expected; each as an expected alert.
 
 Each of the following faults, inserted one at a time into the RTL of the BM (the file restored after the run), fails
-the test cases listed in `c100`; the RTL of the repository passes all of them.
+the test cases listed in `c100`; the RTL of the repository passes all of them. The faults marked * passed every test
+on b59ce8f and fail the test cases added on a7e0044 (section 2).
 
 | Block | Fault | Failing test case |
 | --- | --- | --- |
-FAULT_ROWS
+| Tracker | Status address of status word 1 not checked | TC-BM-04 |
+| Tracker | Response window compared with half the time-out | TC-BM-03 |
+| Tracker | End of the response window without the 36`H` of a status word | TC-BM-03 |
+| Tracker | Wait for a contiguous word 30`H` instead of 40`H` | TC-BM-02, TC-BM-05 |
+| Tracker | Superseded never set | TC-BM-08 |
+| Tracker | Own flag of a status word not taken * | TC-BM-13 |
+| Tracker | RT to RT format not taken from command word 2 | TC-BM-02 |
+| Tracker | A status word with message error or busy alone not complete when a word follows * | TC-BM-05 |
+| Tracker | Error class of an invalid word not recorded | TC-BM-06 |
+| Tracker | The word that ends a message not handled again | TC-BM-04, TC-BM-07 |
+| Tracker | Words outside a message recorded with `Cfg_BmOutside` = '0' | TC-BM-09 |
+| Tracker | Activity recorded with `Cfg_BmActivity` = '0' | TC-BM-10 |
+| Tracker | Deactivation does not reset the tracker * | TC-BM-16 |
+| Tracker | Status word 1 written in place of status word 2 | TC-BM-02 |
+| Writer | Filter table used with `Cfg_BmFilter` = '0' | TC-BM-11 |
+| Writer | Interrupt bit taken from the record word | TC-BM-11 |
+| Writer | Free words of the ring one too many * | TC-BM-12 |
+| Writer | Sequence number not taken by a record lost for want of ring space | TC-BM-12 |
+| Writer | Event "level" for every record | TC-BM-12 |
+| Writer | Buffer error not marked | TC-BM-14 |
+| Writer | Write index advanced at the first write of a record | TC-BM-02, TC-BM-16 |
