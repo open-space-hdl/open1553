@@ -354,6 +354,22 @@ begin
             TbBus_v.txPush(b, W_v);
         end procedure;
 
+        -- The same with a level of 1 us from 1 us after the absolute time t (the bus model logs no word for it)
+        procedure pulseAt (
+            b : natural;
+            t : time) is
+            variable W_v : TbWord_t;
+        begin
+            W_v             := tbWord('0', x"0000", 0 ns);
+            W_v.StartAt     := t;
+            W_v.Fault       := TbFaultNoWord;
+            W_v.FaultTime   := 4 us;
+            W_v.GlitchAt    := 1 us;
+            W_v.GlitchLen   := 1 us;
+            W_v.GlitchLevel := 1;
+            TbBus_v.txPush(b, W_v);
+        end procedure;
+
         -- Data word of the test: depends on the bus and a running count
         impure function nextData (b : natural) return std_logic_vector is
         begin
@@ -686,6 +702,38 @@ begin
             TbTxLast  <= '0';
         end procedure;
 
+        -- Deactivation at the time t: from the clock edge at which Stat_BmActive falls, no overflow event and no
+        -- change of the lost count (BM-EN-02, BM-EN-03). counted: the lost count had risen above lost0 by that edge
+        procedure fallAt (
+            t                : time;
+            lost0            : natural;
+            variable counted : out boolean;
+            msg              : string) is
+            variable Ta_v : time;
+            variable L_v  : natural;
+            variable E_v  : natural;
+        begin
+            if t > now then
+                wait for t - now;
+            end if;
+            TbCfgEn <= '0';
+            wait until TbStatActive = '0' for 10 * Period_c;
+            check_value(TbStatActive, '0', ERROR, msg & ": inactive");
+            Ta_v    := now;
+            wait for Period_c / 4;
+            L_v     := to_integer(unsigned(TbStatLost));
+            E_v     := TbEv_v.count(TbEvOverflow);
+            clk(5);
+            check_value(to_integer(unsigned(TbStatLost)), L_v, ERROR, msg & ": lost count unchanged once inactive");
+
+            -- An event logged with a time after the edge was set while inactive
+            for i in E_v to TbEv_v.count(TbEvOverflow) - 1 loop
+                check_value(TbEv_v.get(TbEvOverflow, i) <= Ta_v, ERROR, msg & ": no overflow event once inactive");
+            end loop;
+
+            counted := L_v > lost0;
+        end procedure;
+
     -- Comment for the style checker: subprograms above, statements below
     begin
         test_runner_setup(runner, runner_cfg);
@@ -882,6 +930,12 @@ begin
                 message(1, 60 us, cmd(6, 1, 2, 1), x"0000", 0, 12 us, stat(6), 1, 0 ns, x"0000", E_v);
                 waitModel(1);
                 checkRecord(E_v, "response time 12 us");
+                -- RT to RT without status word 2 and no word after the data word of the RT: "no response 2" when the
+                -- window of status word 2 ends
+                message(0, 60 us, cmd(7, 0, 3, 1), cmd(8, 1, 3, 1), 0, 6 us, stat(8), 1, 0 ns, x"0000", E_v);
+                E_v.Flags(FlNoResp2_c) := '1';
+                waitModel(0);
+                checkRecord(E_v, "RT to RT, no status word 2 and no further word");
 
             elsif run("test_status_errors") then
                 log(ID_LOG_HDR, "TC-BM-04 status address and sync");
@@ -927,6 +981,16 @@ begin
                 E_v.Flags(FlCntLow_c) := '1';
                 waitModel(0);
                 checkRecord(E_v, "one data word of the RT too few");
+                -- A receive command and no word after it: "word count low" when the wait for a contiguous word ends
+                message(0, 30 us, cmd(5, 0, 1, 3), x"0000", 0, 0 ns, x"0000", 0, 0 ns, x"0000", E_v);
+                E_v.Flags(FlCntLow_c) := '1';
+                waitModel(0);
+                checkRecord(E_v, "receive command without data words");
+                -- A status word without message error or busy and no data word of the RT: "word count low"
+                message(0, 30 us, cmd(6, 1, 2, 3), x"0000", 0, 8 us, stat(6), 0, 0 ns, x"0000", E_v);
+                E_v.Flags(FlCntLow_c) := '1';
+                waitModel(0);
+                checkRecord(E_v, "status word without its data words");
                 -- One and two data words too many after the RT and after a broadcast of the BC
                 message(1, 30 us, cmd(6, 1, 2, 2), x"0000", 0, 8 us, stat(6), 3, 0 ns, x"0000", E_v);
                 E_v.Flags(FlCntHigh_c) := '1';
@@ -1150,6 +1214,83 @@ begin
                 checkRecord(E_v, "command sync in place of a data word");
                 checkRecord(E2_v, "the word as a message of its own");
 
+                -- Where command word 2 or the first data word of the BC is expected: a word with command sync after a
+                -- gap of 1 us, and a contiguous receive command: sync and word count low, the word a message of its own
+                for c in 0 to 1 loop
+                    I0_v                  := nextIdx(0);
+                    word(0, '1', cmd(5, 0, 1, 3), 40 us);
+                    E_v                   := ExpInit_c;
+                    E_v.Cw1               := cmd(5, 0, 1, 3);
+                    E_v.TtIdx             := I0_v;
+                    E_v.Flags(FlSync_c)   := '1';
+                    E_v.Flags(FlCntLow_c) := '1';
+                    E2_v                  := ExpInit_c;
+                    E2_v.TtIdx            := I0_v + 1;
+                    if c = 0 then
+                        word(0, '1', cmd(9, 1, 1, 1), 1 us);
+                        E2_v.Cw1                := cmd(9, 1, 1, 1);
+                        E2_v.Flags(FlNoResp1_c) := '1';
+                    else
+                        -- A receive command: no data word follows, word count low when the wait ends
+                        word(0, '1', cmd(8, 0, 3, 1), 0 ns);
+                        E2_v.Cw1               := cmd(8, 0, 3, 1);
+                        E2_v.Flags(FlCntLow_c) := '1';
+                    end if;
+                    waitModel(0);
+                    checkRecord(E_v, "case " & to_string(c) & ": command sync where command word 2 is expected");
+                    checkRecord(E2_v, "case " & to_string(c) & ": the word as a message of its own");
+                end loop;
+
+                -- The first data word of the BC with a gap of 1 us: gap and word count low, the word outside
+                I0_v                  := nextIdx(0);
+                word(0, '1', cmd(5, 0, 1, 3), 40 us);
+                D_v                   := nextData(0);
+                word(0, '0', D_v, 1 us);
+                E_v                   := ExpInit_c;
+                E_v.Cw1               := cmd(5, 0, 1, 3);
+                E_v.TtIdx             := I0_v;
+                E_v.Flags(FlGap_c)    := '1';
+                E_v.Flags(FlCntLow_c) := '1';
+                E2_v                  := expWord(0, I0_v + 1, I0_v, '0', '0', "000", D_v);
+                waitModel(0);
+                checkRecord(E_v, "first BC data word after a gap of 1 us");
+                checkRecord(E2_v, "the word after the gap outside the message");
+
+                -- Command sync where the first data word of the RT is expected (a status word without message error or
+                -- busy): sync and word count low, the word a message of its own
+                message(1, 40 us, cmd(6, 1, 2, 2), x"0000", 0, 8 us, stat(6), 0, 0 ns, x"0000", E_v);
+                word(1, '1', cmd(9, 1, 1, 1), 0 ns);
+                E_v.Flags(FlSync_c)     := '1';
+                E_v.Flags(FlCntLow_c)   := '1';
+                E2_v                    := ExpInit_c;
+                E2_v.BusIdx             := 1;
+                E2_v.Cw1                := cmd(9, 1, 1, 1);
+                E2_v.TtIdx              := E_v.Rt1Idx + 1;
+                E2_v.Flags(FlNoResp1_c) := '1';
+                waitModel(1);
+                checkRecord(E_v, "command sync where a data word of the RT is expected");
+                checkRecord(E2_v, "the word as a message of its own");
+
+                -- After the last word of a message: a contiguous command word, and a data word after a gap of 1 us, end
+                -- the message without a flag and are handled with no message in progress
+                message(1, 40 us, cmd(6, 1, 2, 1), x"0000", 0, 8 us, stat(6), 1, 0 ns, x"0000", E_v);
+                word(1, '1', cmd(9, 1, 1, 1), 0 ns);
+                E2_v                    := ExpInit_c;
+                E2_v.BusIdx             := 1;
+                E2_v.Cw1                := cmd(9, 1, 1, 1);
+                E2_v.TtIdx              := E_v.Rt1Idx + 2;
+                E2_v.Flags(FlNoResp1_c) := '1';
+                waitModel(1);
+                checkRecord(E_v, "message followed by a contiguous command word");
+                checkRecord(E2_v, "the command word as a message of its own");
+                message(1, 40 us, cmd(6, 1, 2, 1), x"0000", 0, 8 us, stat(6), 1, 0 ns, x"0000", E_v);
+                D_v                     := nextData(1);
+                word(1, '0', D_v, 1 us);
+                E2_v                    := expWord(1, E_v.Rt1Idx + 2, E_v.Rt1Idx + 1, '0', '0', "000", D_v);
+                waitModel(1);
+                checkRecord(E_v, "message followed by a data word after a gap of 1 us");
+                checkRecord(E2_v, "the data word outside the message");
+
             elsif run("test_superseded") then
                 log(ID_LOG_HDR, "TC-BM-08 command on the other bus during a message");
                 doReset;
@@ -1204,6 +1345,37 @@ begin
                         checkPair(E_v, E2_v, "direction " & to_string(dir) & ", point " & to_string(st));
                     end loop;
 
+                end loop;
+
+                -- A command on bus B swept cycle by cycle across the end of a message on bus A (decided when the wait
+                -- for a further data word ends, 40H + rxLatency + 2 cycles after the word event of its last word, and
+                -- followed by the 12 cycles of its header): "superseded" while the message is in progress, never after
+                -- its end; one change over the sweep
+                Late_v := false;
+
+                for d in -12 to 20 loop
+                    message(0, 30 us, cmd(6, 1, 2, 1), x"0000", 0, 8 us, stat(6), 1, 0 ns, x"0000", E_v);
+                    waitSent(0, E_v.Rt1Idx + 1);
+                    -- Word event of the command of bus B at the end of the message plus d cycles; that event comes
+                    -- rxLatency after its reference crossing, 19.5 us after the start of its sync
+                    T_v := TbBus_v.sentGet(0, E_v.Rt1Idx + 1).TRef + (2 * RxLat_c + 40 * H_c + 3 + d) * Period_c;
+                    message(1, 0 ns, cmd(3, 0, 9, 1), x"0000", 1, 8 us, stat(3), 0, 0 ns, x"0000", E2_v,
+                            T_v - 19.5 us - RxLat_c * Period_c);
+                    waitModel(0);
+                    waitModel(1);
+                    readRecord(Rw_v, K_v, "end sweep " & to_string(d));
+                    if K_v > 0 then
+                        Taken_v                   := Rw_v(2)(FlSuperseded_c) = '1';
+                        E_v.Flags(FlSuperseded_c) := Rw_v(2)(FlSuperseded_c);
+                        matchRecord(Rw_v, E_v, "end sweep " & to_string(d) & ": the message of bus A");
+                        consume(K_v);
+                        check_value(Taken_v or d > -12, ERROR, "end sweep: superseded well before the end");
+                        check_value(not Taken_v or d < 20, ERROR, "end sweep: not superseded well after the end");
+                        check_value(not (Taken_v and Late_v), ERROR,
+                                    "end sweep " & to_string(d) & ": superseded after an earlier command was not");
+                        Late_v                    := Late_v or not Taken_v;
+                    end if;
+                    checkRecord(E2_v, "end sweep " & to_string(d) & ": the message of bus B");
                 end loop;
 
             elsif run("test_outside_words") then
@@ -1271,6 +1443,60 @@ begin
                     end loop;
 
                 end loop;
+
+                -- Two activities 0.65 us apart swept cycle by cycle across the end of a message (decided 40H + rxLatency
+                -- + 2 cycles after the word event of its last word), whose header takes 12 cycles: an activity that
+                -- comes while the one before it waits is lost and counted, without a sequence number (BM-RG-05). The
+                -- events come 0.65 us apart, closer than the 12 cycles only at 16 MHz. Every activity is either
+                -- recorded or counted as lost
+                M_v := 0;
+
+                for d in -16 to 16 loop
+                    N_v := to_integer(unsigned(TbStatLost));
+                    message(0, 30 us, cmd(6, 1, 2, 1), x"0000", 0, 8 us, stat(6), 1, 0 ns, x"0000", E_v);
+                    waitSent(0, E_v.Rt1Idx + 1);
+                    -- The event of an activity comes ActFall cycles after the end of its level
+                    T_v := TbBus_v.sentGet(0, E_v.Rt1Idx + 1).TRef + (2 * RxLat_c + 40 * H_c + 3 + d) * Period_c;
+
+                    for p in 0 to 1 loop
+                        W_v             := tbWord('0', x"0000", 0 ns);
+                        W_v.Fault       := TbFaultNoWord;
+                        W_v.FaultTime   := 0.65 us;
+                        W_v.GlitchAt    := 0 ns;
+                        W_v.GlitchLen   := 0.2 us;
+                        W_v.GlitchLevel := 1;
+                        if p = 0 then
+                            W_v.StartAt := T_v - 0.2 us - ActFall_c * Period_c;
+                        end if;
+                        TbBus_v.txPush(0, W_v);
+                    end loop;
+
+                    waitModel(0);
+                    wait for 30 us;
+                    K_v := to_integer(unsigned(TbStatLost)) - N_v;
+                    check_value(K_v <= 1, ERROR, "header sweep " & to_string(d) & ": at most the second activity lost");
+                    M_v := M_v + K_v;
+
+                    -- The message record and the activity records in the order of their completion: an activity
+                    -- before the end of the message is recorded before it
+                    for p in 0 to 2 - K_v loop
+                        readRecord(Rw_v, Q_v, "header sweep " & to_string(d));
+                        exit when Q_v = 0;
+                        if Rw_v(0)(15 downto 14) = "00" then
+                            matchRecord(Rw_v, E_v, "header sweep " & to_string(d) & ": the message");
+                        else
+                            matchRecord(Rw_v, expAct(0, 0.2 us), "header sweep " & to_string(d) & ": an activity");
+                        end if;
+                        consume(Q_v);
+                    end loop;
+
+                end loop;
+
+                if ClkFreqHz_g <= 16_000_000 then
+                    check_value(M_v > 0, ERROR, "an activity lost while the one before it waited for the header");
+                else
+                    check_value(M_v, 0, ERROR, "no activity lost above 16 MHz");
+                end if;
 
                 -- A word with a sync error: a word record, no activity record
                 badWord(0, '1', x"0000", 20 us, 0);
@@ -1439,6 +1665,60 @@ begin
                     checkRecord(Ea_v(i), "record " & to_string(i) & " of 16 words");
                 end loop;
 
+                -- Saturation of the lost count: a ring of 64 words that the host does not read takes ten activity
+                -- records; the next 65590 activities of both buses are lost: the count stays at 0xFFFF, also for further
+                -- losses, until the host clears it (BM-RG-03)
+                disable;
+                TbCmdLostClr <= '1';
+                clk(1);
+                TbCmdLostClr <= '0';
+                enable(16#0300#, 64, 16#0200#);
+                N_v          := 0;
+
+                for blk in 0 to 163 loop
+
+                    for b in 0 to 1 loop
+
+                        for p in 0 to 199 loop
+                            W_v             := tbWord('0', x"0000", 0 ns);
+                            W_v.Fault       := TbFaultNoWord;
+                            W_v.FaultTime   := 0.65 us;
+                            W_v.GlitchAt    := 0 ns;
+                            W_v.GlitchLen   := 0.2 us;
+                            W_v.GlitchLevel := 1;
+                            TbBus_v.txPush(b, W_v);
+                        end loop;
+
+                    end loop;
+
+                    waitModel(0);
+                    waitModel(1);
+                    wait for 5 us;
+                    N_v := N_v + 400;
+                    if blk = 10 then
+                        check_value(to_integer(unsigned(TbStatLost)), N_v - 10, ERROR,
+                                    "every activity after the first ten lost");
+                    end if;
+                    -- The bus model logs at most 2048 words per bus: its logs restart while it is idle
+                    if blk mod 4 = 3 then
+                        TbBus_v.clear;
+                    end if;
+                end loop;
+
+                check_value(TbStatLost, x"FFFF", ERROR, "lost count saturated after " & to_string(N_v - 10) & " losses");
+                pulse(0, 5 us, 1 us);
+                pulse(1, 5 us, 1 us);
+                waitModel(0);
+                waitModel(1);
+                wait for 5 us;
+                check_value(TbStatLost, x"FFFF", ERROR, "lost count stays saturated");
+                clk(1);
+                TbCmdLostClr <= '1';
+                clk(1);
+                TbCmdLostClr <= '0';
+                clk(1);
+                check_value(TbStatLost, x"0000", ERROR, "saturated lost count cleared");
+
             elsif run("test_own") then
                 log(ID_LOG_HDR, "TC-BM-13 own words");
                 doReset;
@@ -1509,6 +1789,38 @@ begin
                         checkRecord(E_v, "bus " & to_string(b) & ", " & to_string(e) & " bit error in data word 0");
                     end loop;
 
+                end loop;
+
+                -- A double error in a word of a word record other than word 0: the writer copies word 0 last, so bit 6 of
+                -- word 0 marks the record although word 0 itself is read without an error (BM-FT-03). The six words of
+                -- the record go into the buffer in the cycles after the word event; the injection is latched after the
+                -- first of them
+                for b in 0 to 1 loop
+                    I0_v                  := nextIdx(b);
+                    D_v                   := nextData(b);
+                    word(b, '0', D_v, 40 us);
+                    waitSent(b, I0_v);
+                    T_v                   := TbBus_v.sentGet(b, I0_v).TRef + (RxLat_c + 4) * Period_c;
+                    wait for T_v - now;
+                    wait until rising_edge(TbClk);
+                    TbErrFlip             <= (others => '0');
+                    TbErrFlip(22 * b + 3) <= '1';
+                    TbErrFlip(22 * b + 5) <= '1';
+                    TbErrValid(b)         <= '1';
+                    clk(1);
+                    TbErrValid(b)         <= '0';
+                    waitModel(b);
+                    readRecord(Rw_v, K_v, "bus " & to_string(b) & ", double error in a word record");
+                    if K_v > 0 then
+                        check_value(Rw_v(0), "01" & std_logic_vector(to_unsigned(b, 1)) & "000000" & "1" & "000000", ERROR,
+                                    "bus " & to_string(b) & ": word 0 of the word record with the buffer error");
+                        check_value(to_integer(unsigned(Rw_v(1))), SeqExp_v mod 65536, ERROR,
+                                    "bus " & to_string(b) & ": sequence number");
+                        SeqExp_v := SeqExp_v + 1;
+                        check_value(Rw_v(2) = D_v or Rw_v(2) = (D_v xor x"0003"), ERROR,
+                                    "bus " & to_string(b) & ": the word as read");
+                        consume(K_v);
+                    end if;
                 end loop;
 
             elsif run("test_throughput") then
@@ -1582,6 +1894,39 @@ begin
                     consume(K_v);
                 end loop;
 
+                -- A partner that holds the memory port for longer than a word time: four activity records of bus A take
+                -- its four slots while the writer waits on its first write; a message and a word outside a message on
+                -- bus A are then lost, counted, without a sequence number (BM-RG-05). When the port serves again, the
+                -- four records are written and the next record has the next number
+                disable;
+                TbMem_v.setWait(TbWaitNone);
+                enable(16#0100#, 8000, 16#0000#);
+                TbMem_v.setWait(TbWaitStop);
+                N_v := to_integer(unsigned(TbStatLost));
+                K_v := TbEv_v.count(TbEvOverflow);
+
+                for i in 0 to 3 loop
+                    pulse(0, 10 us, 1 us);
+                end loop;
+
+                waitModel(0);
+                message(0, 30 us, cmd(6, 1, 2, 1), x"0000", 0, 8 us, stat(6), 1, 0 ns, x"0000", E_v);
+                word(0, '0', nextData(0), 40 us);
+                waitModel(0);
+                wait for 50 us;
+                check_value(to_integer(unsigned(TbStatLost)) - N_v, 2, ERROR, "the message and the word lost");
+                check_value(TbEv_v.count(TbEvOverflow) - K_v, 2, ERROR, "two overflow events");
+                check_value(TbStatWrIdx, "0000000000000", ERROR, "nothing written while the port is held");
+                TbMem_v.setWait(TbWaitNone);
+
+                for i in 0 to 3 loop
+                    checkRecord(expAct(0, 1 us), "activity record " & to_string(i) & " held while the port was held");
+                end loop;
+
+                message(1, 30 us, cmd(4, 1, 2, 1), x"0000", 0, 8 us, stat(4), 1, 0 ns, x"0000", E_v);
+                waitModel(1);
+                checkRecord(E_v, "next record after the losses: the next sequence number");
+
             elsif run("test_disable") then
                 log(ID_LOG_HDR, "TC-BM-16 deactivation during a message and during the record writing");
                 doReset;
@@ -1646,6 +1991,168 @@ begin
                 message(1, 30 us, cmd(6, 1, 2, 1), x"0000", 0, 8 us, stat(6), 1, 0 ns, x"0000", E_v);
                 waitModel(1);
                 checkRecord(E_v, "first record after the activation, at index 0 with number 0");
+
+                -- The deactivation swept cycle by cycle across the completion of a record, in the cycles before its first
+                -- write (memory without waits; the first write measured on a record of the same timing): the record is
+                -- written whole or not at all
+                disable;
+                TbMem_v.setWait(TbWaitNone);
+                enable(16#0300#, 1280, 16#0200#);
+                N_v := TbMem_v.wrCount;
+                message(0, 30 us, cmd(5, 0, 1, 3), x"0000", 3, 8 us, stat(5), 0, 0 ns, x"0000", E_v);
+                waitModel(0);
+                waitWrites(N_v);
+                R_v := TbMem_v.wrTime(N_v) - TbBus_v.sentGet(0, E_v.Rt1Idx).TRef;
+                checkRecord(E_v, "record of the measurement");
+
+                for k in 1 to 24 loop
+                    disable;
+                    enable(16#0300#, 1280, 16#0200#);
+                    message(0, 30 us, cmd(5, 0, 1, 3), x"0000", 3, 8 us, stat(5), 0, 0 ns, x"0000", E_v);
+                    waitSent(0, E_v.Rt1Idx);
+                    wait for TbBus_v.sentGet(0, E_v.Rt1Idx).TRef + R_v - k * Period_c - Period_c / 2 - now;
+                    TbCfgEn <= '0';
+                    clk(30);
+                    M_v     := to_integer(unsigned(TbStatWrIdx));
+                    check_value(M_v = 0 or M_v = 15, ERROR,
+                                "write index " & to_string(M_v) & " after a deactivation " & to_string(k) &
+                                " cycles before the first write: 0 or 15");
+                end loop;
+
+                -- The deactivation swept across the filter reads of a record, the BM active again two cycles later: the
+                -- responses of the reads in flight are dropped, and the next records are filtered by their own reads.
+                -- Filter table: only (5, 0, 1) recorded
+                for k in 0 to 255 loop
+                    TbMem_v.hostWrite(16#0200# + k, x"0000");
+                end loop;
+
+                TbMem_v.hostWrite(16#0200# + 5 * 4, x"0002");
+                disable;
+                TbCfgFilter <= '1';
+                enable(16#0300#, 1280, 16#0200#);
+                N_v         := TbMem_v.rdCount;
+                message(0, 30 us, cmd(5, 0, 1, 3), x"0000", 3, 8 us, stat(5), 0, 0 ns, x"0000", E_v);
+                T0_v        := now;
+
+                while TbMem_v.rdCount = N_v and now - T0_v < 2 ms loop
+                    wait until rising_edge(TbClk);
+                end loop;
+
+                R_v := now - TbBus_v.sentGet(0, E_v.Rt1Idx).TRef;
+                checkRecord(E_v, "selected record of the measurement");
+
+                for k in -2 to 6 loop
+                    disable;
+                    enable(16#0300#, 1280, 16#0200#);
+                    message(0, 30 us, cmd(5, 0, 1, 3), x"0000", 3, 8 us, stat(5), 0, 0 ns, x"0000", E_v);
+                    waitSent(0, E_v.Rt1Idx);
+                    wait for TbBus_v.sentGet(0, E_v.Rt1Idx).TRef + R_v + k * Period_c - Period_c / 2 - now;
+                    TbCfgEn <= '0';
+                    clk(2);
+                    TbCfgEn <= '1';
+                    clk(3);
+                    message(0, 30 us, cmd(6, 0, 1, 1), x"0000", 1, 8 us, stat(6), 0, 0 ns, x"0000", E2_v);
+                    message(0, 30 us, cmd(5, 0, 1, 1), x"0000", 1, 8 us, stat(5), 0, 0 ns, x"0000", E3_v);
+                    waitModel(0);
+                    checkRecord(E3_v, "filter reads " & to_string(k) & " cycles from the first: the next selected " &
+                                      "record, the one before it not selected");
+                end loop;
+
+                disable;
+                TbCfgFilter <= '0';
+
+                -- The deactivation swept across the loss of an activity for want of a slot (the memory port held, four
+                -- activity records in the slots of bus A): the loss counted only when it comes before the deactivation
+                enable(16#0300#, 1280, 16#0200#);
+                TbMem_v.setWait(TbWaitStop);
+                N_v := to_integer(unsigned(TbStatLost));
+
+                for i in 0 to 3 loop
+                    pulse(0, 10 us, 1 us);
+                end loop;
+
+                waitModel(0);
+                wait for 5 us;
+                check_value(to_integer(unsigned(TbStatLost)), N_v, ERROR, "four activity records in the four slots");
+                T0_v := now + 20 us;
+                pulseAt(0, T0_v);
+
+                while to_integer(unsigned(TbStatLost)) = N_v and now - T0_v < 1 ms loop
+                    wait until rising_edge(TbClk);
+                end loop;
+
+                check_value(to_integer(unsigned(TbStatLost)), N_v + 1, ERROR, "the fifth activity lost");
+                R_v    := now - T0_v;
+                TbMem_v.setWait(TbWaitNone);
+                Late_v := false;
+
+                for k in -4 to 4 loop
+                    disable;
+                    enable(16#0300#, 1280, 16#0200#);
+                    TbMem_v.setWait(TbWaitStop);
+
+                    for i in 0 to 3 loop
+                        pulse(0, 10 us, 1 us);
+                    end loop;
+
+                    waitModel(0);
+                    wait for 5 us;
+                    N_v  := to_integer(unsigned(TbStatLost));
+                    T0_v := now + 20 us;
+                    pulseAt(0, T0_v);
+                    -- k = 0: Stat_BmActive falls at the edge after which the loss is decided
+                    fallAt(T0_v + R_v + (k - 1) * Period_c - Period_c / 2, N_v, Taken_v,
+                           "slot loss, deactivation at " & to_string(k));
+                    check_value(not Taken_v or k > -4, ERROR, "slot loss: not counted well before the loss");
+                    check_value(Taken_v or k < 4, ERROR, "slot loss: counted well after the loss");
+                    check_value(Taken_v or not Late_v, ERROR, "slot loss: not counted after a later deactivation was");
+                    Late_v := Late_v or Taken_v;
+                    TbMem_v.setWait(TbWaitNone);
+                end loop;
+
+                -- The same across the cycle in which a record that does not fit into the ring is lost (a ring of 64
+                -- words with four records of 15 words; the fifth does not fit)
+                disable;
+                enable(16#0300#, 64, 16#0200#);
+
+                for i in 0 to 3 loop
+                    message(0, 30 us, cmd(5, 0, 1, 3), x"0000", 3, 8 us, stat(5), 0, 0 ns, x"0000", Ea_v(i));
+                end loop;
+
+                waitModel(0);
+                wait for 30 us;
+                N_v  := to_integer(unsigned(TbStatLost));
+                message(0, 30 us, cmd(5, 0, 1, 3), x"0000", 3, 8 us, stat(5), 0, 0 ns, x"0000", E_v);
+                waitSent(0, E_v.Rt1Idx);
+                T0_v := now;
+
+                while to_integer(unsigned(TbStatLost)) = N_v and now - T0_v < 1 ms loop
+                    wait until rising_edge(TbClk);
+                end loop;
+
+                R_v    := now - TbBus_v.sentGet(0, E_v.Rt1Idx).TRef;
+                Late_v := false;
+
+                for k in -4 to 4 loop
+                    disable;
+                    enable(16#0300#, 64, 16#0200#);
+
+                    for i in 0 to 3 loop
+                        message(0, 30 us, cmd(5, 0, 1, 3), x"0000", 3, 8 us, stat(5), 0, 0 ns, x"0000", Ea_v(i));
+                    end loop;
+
+                    waitModel(0);
+                    wait for 30 us;
+                    N_v    := to_integer(unsigned(TbStatLost));
+                    message(0, 30 us, cmd(5, 0, 1, 3), x"0000", 3, 8 us, stat(5), 0, 0 ns, x"0000", E_v);
+                    waitSent(0, E_v.Rt1Idx);
+                    fallAt(TbBus_v.sentGet(0, E_v.Rt1Idx).TRef + R_v + (k - 1) * Period_c - Period_c / 2, N_v, Taken_v,
+                           "ring full, deactivation at " & to_string(k));
+                    check_value(not Taken_v or k > -4, ERROR, "ring full: not counted well before the loss");
+                    check_value(Taken_v or k < 4, ERROR, "ring full: counted well after the loss");
+                    check_value(Taken_v or not Late_v, ERROR, "ring full: not counted after a later deactivation was");
+                    Late_v := Late_v or Taken_v;
+                end loop;
 
             elsif run("test_bench_checks") then
                 log(ID_LOG_HDR, "TC-BM-17 checks of the testbench: each check fires");
