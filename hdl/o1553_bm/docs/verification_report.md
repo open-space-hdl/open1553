@@ -7,7 +7,10 @@ results.xml "*o1553_bm_tb*"`, the 48 tests of `o1553_bm_tb` below, 48 passed, 0 
 and `python lint/synth_check.py` (59 configurations, 0 failed) ran on the same commit. The faults of section 7 ran on
 b59ce8f, the four marked * again on a7e0044 (section 2). With the port `Cfg_BmFiltBase` renamed `Cfg_BmFilterBase`
 (no change of function) the 48 tests ran again on a94fd09, 48 passed, 0 skipped, and `python lint/synth_check.py`
-(69 configurations with those of `o1553_core` with the BM, 0 failed).
+(69 configurations with those of `o1553_core` with the BM, 0 failed). With the test cases extended after the code
+coverage review and the change of `o1553_bm_mem` (section 2) the 48 tests ran again on a50268b, 48 passed, 0 skipped,
+as did `python run.py --compile` and `python lint/synth_check.py` (69 configurations, 0 failed). The faults marked † in
+section 7 ran on f60a69d and a50268b.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
@@ -52,6 +55,10 @@ The timing requirements are checked at the ports in clock cycles, in every confi
 | Time tag | within 3 cycles of the time base at `rxLatency` after the reference crossing of command word 1 or of the word | every test case with records |
 | Duration of line activity without a word | within 1 cycle of the level at the ports plus the latencies of `Rx_Active`; all ones beyond 2^16 - 1 cycles | TC-BM-10 |
 | Throughput: per bus and word time a message or word record and an activity record on both buses, every request waiting one cycle and none served in 20 cycles of every word time | no record lost (BM-RG-05) | TC-BM-15 |
+| End of a message by the window of status word 2 and by the wait after a receive command or a status word | "no response 2", "word count low" when the wait ends (BM-MR-04, BM-MR-06) | TC-BM-03, TC-BM-05 |
+| Activity during the 12 cycles of a header write: two activities 0.65 us apart swept cycle by cycle across the end of a message | at 16 MHz the second lost and counted, no sequence number; above 16 MHz none lost (BM-RG-05) | TC-BM-10 |
+| A command on the other bus swept cycle by cycle across the end of a message | "superseded" before the end, never after it, one change (BM-MR-09) | TC-BM-08 |
+| Deactivation swept cycle by cycle across the completion of a record, the filter reads, a loss for want of a slot and a loss for want of ring space | the record written whole or not at all; responses of reads in flight dropped; from the edge at which `Stat_BmActive` falls no overflow event and no change of the lost count (BM-EN-02, BM-EN-03) | TC-BM-16 |
 
 ## 4. Functional coverage
 
@@ -65,7 +72,7 @@ Every bin of the coverpoints of the verification plan (section 5) is reached, an
 | `FLAG` | Broadcast and RT to RT (TC-BM-02), no response 1 and 2 (TC-BM-03), status address 1 and 2 (TC-BM-04), word count low and high (TC-BM-05), invalid word (TC-BM-06), sync (TC-BM-04, TC-BM-05, TC-BM-07), gap (TC-BM-07), superseded (TC-BM-08), own (TC-BM-13), filter error (TC-BM-11), buffer error (TC-BM-14) |
 | `ERROR_CLASS` x `POSITION` | Sync, Manchester, bit count and parity errors in command word 2, a data word of the BC, status word 1, a data word of the RT, status word 2 and after the last word (TC-BM-06) |
 | `RECORD_TYPE` | Message (TC-BM-02), word (TC-BM-09), activity (TC-BM-10) |
-| `RING` | Plain, across the ring end and across memory word 8191, full, level reached, rings of 64 and 8192 words (TC-BM-12, TC-BM-01) |
+| `RING` | Plain, across the ring end and across memory word 8191, full, level reached, rings of 64 and 8192 words, lost count saturated (TC-BM-12, TC-BM-01) |
 | `SUPERSEDED_STATE` | A command on the other bus in the response window, among the data words of the BC, before the status word of the transmitting RT of an RT to RT transfer, among the data words of the RT, before status word 2, and with the RT stopping, in both directions (TC-BM-08) |
 
 ## 5. Generic ranges
@@ -90,8 +97,10 @@ two filter reads outside its filter table, the record checker flags a changed da
 a record that comes where none is expected; each as an expected alert.
 
 Each of the following faults, inserted one at a time into the RTL of the BM (the file restored after the run), fails
-the test cases listed in `c100`; the RTL of the repository passes all of them. The faults marked * passed every test
-on b59ce8f and fail the test cases added on a7e0044 (section 2).
+the test cases listed in `c100` (in `c16` where stated); the RTL of the repository passes all of them. The faults
+marked * passed every test on b59ce8f and fail the test cases added on a7e0044 (section 2). The faults marked † are in
+the paths of the code coverage review (section 2) and fail the test cases extended for it; they ran on f60a69d, the
+data words of a message without a slot on a50268b.
 
 | Block | Fault | Failing test case |
 | --- | --- | --- |
@@ -109,6 +118,13 @@ on b59ce8f and fail the test cases added on a7e0044 (section 2).
 | Tracker | Activity recorded with `Cfg_BmActivity` = '0' | TC-BM-10 |
 | Tracker | Deactivation does not reset the tracker * | TC-BM-16 |
 | Tracker | Status word 1 written in place of status word 2 | TC-BM-02 |
+| Tracker | No "word count low" when the wait after a receive command ends † | TC-BM-05, TC-BM-07 |
+| Tracker | No "no response 2" when the window of status word 2 ends † | TC-BM-03 |
+| Tracker | Command word 1 without a free slot taken as having one † | TC-BM-15 |
+| Tracker | Data words of a message without a slot written into the message buffer † | TC-BM-15 |
+| Tracker | Word outside a message without a slot not counted as lost † | TC-BM-15 |
+| Tracker | Message without a slot not counted as lost † | TC-BM-15 |
+| Tracker | Activity that comes while the one before it waits not counted as lost † | TC-BM-10 in `c16` |
 | Writer | Filter table used with `Cfg_BmFilter` = '0' | TC-BM-11 |
 | Writer | Interrupt bit taken from the record word | TC-BM-11 |
 | Writer | Free words of the ring one too many * | TC-BM-12 |
@@ -116,3 +132,14 @@ on b59ce8f and fail the test cases added on a7e0044 (section 2).
 | Writer | Event "level" for every record | TC-BM-12 |
 | Writer | Buffer error not marked | TC-BM-14 |
 | Writer | Write index advanced at the first write of a record | TC-BM-02, TC-BM-16 |
+| Writer | Responses of reads in flight not counted down after a deactivation † | TC-BM-16 |
+| Writer | Lost count not saturating † | TC-BM-12 |
+| Writer | Loss for want of ring space counted and signalled while inactive (the defect of section 2) † | TC-BM-16 |
+| Writer | Buffer error of a word record taken from word 0 only † | TC-BM-14 |
+
+Two faults in paths that the code coverage review found cannot fail any test:
+
+| Block | Fault | Why no test fails |
+| --- | --- | --- |
+| Writer | Loss for want of a slot counted without the active state | Equivalent: the number of records lost in a cycle is used only for the lost count and the event "overflow", and both are taken only while active (the defect of section 2) |
+| Tracker | A command word 1 on the other bus also taken as "superseded" while the header is written | Not observable at the ports within their resolution: the flags word is the third word of the header write, so the boundary of "superseded" moves by at most the 2 cycles before it, against an uncertainty of 1 to 2 cycles of the end of a message at the ports. This rests on design analysis |
