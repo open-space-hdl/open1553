@@ -49,7 +49,7 @@ The tests marked "all" run in every configuration, those marked "latency" in `c1
 
 | Test ID | Description | Requirements |
 | --- | --- | --- |
-| `test_reset_state` (TC-BM-01) | After the reset: inactive, no memory request, no record, no event, state outputs at their reset values; `Cfg_BmEn` with the BC active and before `Mem_InitDone`: inactive until both allow it; the configuration marked "activation" changed while active has no effect until the next activation, `Cfg_BmRdIdx` and `Cfg_BmIrqLevel` act at once; `Cfg_BmTimeout` below 28`H` and ring sizes below 64 and above 8192 bounded; the codec transmits nothing in any test unless the harness drives its encoder (all) | BM-EN-01, BM-EN-02, BM-IF-02, BM-IF-03, BM-IF-04, BM-IF-06, BM-CF-03 |
+| `test_reset_state` (TC-BM-01) | After the reset: inactive, no memory request, no record, no event, state outputs at their reset values; `Cfg_BmEn` with the BC active and before `Mem_InitDone`: inactive until both allow it; the configuration marked "activation" changed while active has no effect until the next activation, `Cfg_BmRdIdx` and `Cfg_BmIrqLevel` act at once; `Cfg_BmTimeout` below 28`H` and ring sizes below 64 and above 8192 bounded; the codec transmits nothing in any test unless the harness drives its encoder (all) | BM-EN-01, BM-EN-02, BM-IF-02, BM-IF-03, BM-IF-04, BM-IF-06, BM-CF-03, BM-FT-01 |
 | `test_formats` (TC-BM-02) | Every format on bus A and on bus B: BC to RT and RT to BC with 1, 2, 31 and 32 data words, RT to RT, mode commands without data word, with a received and with a transmitted data word, and the broadcast forms of BC to RT, RT to RT and the mode commands; each record checked word by word: type, bus, data count, flags, command and status words, response times, time tag, data words in bus order (all) | BM-MR-01, BM-MR-02, BM-MR-03, BM-MR-06, BM-RC-01, BM-RC-05, BM-IF-01, BM-IF-05 |
 | `test_response_window` (TC-BM-03) | Status word 1 and status word 2 with their mid-sync crossing from 2 cycles before to 2 cycles after `Cfg_BmTimeout`, in steps of a quarter cycle at 18 us and of a cycle at 14 and 30 us: taken 2 cycles before the window, "no response" 2 cycles after it, one change between; the late status word then begins a message of its own; no word at all: the first write of the record comes after the bound of BM-MR-04 and within 60 cycles of it; response times of 4 and 12 us recorded (all) | BM-MR-04, BM-CF-03 |
 | `test_status_errors` (TC-BM-04) | Status word of another address as status 1 of an RT to BC message, as status 1 (transmitting RT) and status 2 (receiving RT) of an RT to RT transfer: flag "status address" 1 or 2, words recorded; a data word in place of a status word: flag "sync", the word then outside a message | BM-MR-05, BM-MR-08 |
@@ -65,6 +65,8 @@ The tests marked "all" run in every configuration, those marked "latency" in `c1
 | `test_buffer_errors` (TC-BM-14) | Single and double errors injected through `ErrInj_*` into the message buffer of each bus while a record is held: a single error corrected, a double error in a data bit gives the word as read and the flag "buffer error" | BM-FT-03, BM-IF-07 |
 | `test_throughput` (TC-BM-15) | On both buses at once, per bus and word time a message record or a word record and an activity record, every memory request held for one cycle and no request served in 20 cycles of every word time: no record lost, consecutive sequence numbers; a burst of activity every 0.65 us: at 16 MHz records lost for want of a slot, counted, event "overflow", no sequence number taken, at 100 MHz none lost; every activity either recorded or counted (`c100`, `c100_l1`, `c100_l8`, `c16`, `c16_l8`) | BM-RG-05, BM-FT-02, BM-FT-04 |
 | `test_disable` (TC-BM-16) | `Cfg_BmEn` = '0' during a message, during the record writing (each cycle of the copy of a record) and while records wait: no further record, the write index never advances over a part of a record; the BC becoming active has the same effect; activation again: write index and sequence number from 0 | BM-EN-03, BM-EN-01 |
+| `test_bench_checks` (TC-BM-17) | Checks of the testbench (section 4): the memory model with a ring one word shorter than a record and with the filter table elsewhere, the record checker with one data word changed in the expectation, a record that never comes and a record that comes where none is expected; each check fires, as an expected alert | none |
+| `lint/synth_check.py` | Elaboration and synthesis of `o1553_bm` at 16, 100 and 400 MHz, with `SyncStages_g` 2 to 4 and `MemLatency_g` 1, 3 and 8, without latches; a clock frequency the codec does not accept stops with its message | BM-CF-01, BM-CF-02 |
 
 The memory model checks BM-RG-04 in every test. BM-FT-01 is shown by the `when others` branch of every state machine
 (code coverage exclusion, `docs/coverage.md`) and by inspection; the bounds of BM-FT-02 by the measured ends of
@@ -74,8 +76,8 @@ TC-BM-03 and TC-BM-05 and by the timers of the architecture.
 
 | Check | Proven by |
 | --- | --- |
-| The memory model flags a write outside the ring and a read outside the filter table | A self-test of the model with an expected alert for each |
-| The record checker of the bench flags a wrong word, a missing and an extra record | A self-test of the checker with a record changed in one word, one record dropped and one record added, each with an expected alert |
+| The memory model flags a write outside the ring and a read outside the filter table | TC-BM-17: one alert for the word outside the ring, one for each filter read |
+| The record checker of the bench flags a wrong word, a missing and an extra record | TC-BM-17: one alert each |
 | The bench detects every RTL fault of the checks of the testbench (verification report section 7) | Faults in the reconstruction decisions, the windows, the ring arithmetic and the filter, each simulated with the tests that must detect it |
 
 ## 5. Functional coverage
@@ -101,6 +103,6 @@ TC-BM-03 and TC-BM-05 and by the timers of the architecture.
 
 ## 7. Traceability
 
-Every requirement of the specification is covered by a test case of section 3, except BM-FT-01 (inspection and the
-code coverage exclusion of section 3). The compliance matrix (`docs/compliance.md`) is generated from this plan and the
+Every requirement of the specification is covered by a test case of section 3; for BM-FT-01 TC-BM-01 shows the reset
+values, and the recovery from an illegal state rests on the `when others` branches (code coverage exclusion). The compliance matrix (`docs/compliance.md`) is generated from this plan and the
 specification.

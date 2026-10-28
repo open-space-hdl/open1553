@@ -6,7 +6,7 @@
 ---------------------------------------------------------------------------------------------------
 -- Description
 ---------------------------------------------------------------------------------------------------
--- Testbench of o1553_bm: the test cases TC-BM-01 to TC-BM-16 of the verification plan. The bus model
+-- Testbench of o1553_bm: the test cases TC-BM-01 to TC-BM-17 of the verification plan. The bus model
 -- of tb/ sends the words; the expected records come from the words sent and the record formats of the
 -- architecture, not from the RTL.
 --
@@ -1590,6 +1590,41 @@ begin
                 message(1, 30 us, cmd(6, 1, 2, 1), x"0000", 0, 8 us, stat(6), 1, 0 ns, x"0000", E_v);
                 waitModel(1);
                 checkRecord(E_v, "first record after the activation, at index 0 with number 0");
+
+            elsif run("test_bench_checks") then
+                log(ID_LOG_HDR, "TC-BM-17 checks of the testbench: each check fires");
+                doReset;
+                -- The memory model flags a write outside the ring: its ring is one word shorter than the record
+                enable(16#0300#, 1280, 16#0200#);
+                TbMem_v.setRegions(16#0300#, 12, 16#0200#);
+                increment_expected_alerts_and_stop_limit(ERROR, 1);
+                message(0, 30 us, cmd(5, 0, 1, 1), x"0000", 1, 8 us, stat(5), 0, 0 ns, x"0000", E_v);
+                waitModel(0);
+                checkRecord(E_v, "record of 13 words, the model's ring of 12 words");
+                -- The memory model flags a read outside the filter table: its table is elsewhere
+                disable;
+                TbCfgFilter <= '1';
+                enable(16#0300#, 1280, 16#0200#);
+                TbMem_v.setRegions(16#0300#, 1280, 16#0400#);
+                increment_expected_alerts_and_stop_limit(ERROR, 2);
+                message(0, 30 us, cmd(5, 0, 1, 1), x"0000", 1, 8 us, stat(5), 0, 0 ns, x"0000", E_v);
+                waitModel(0);
+                wait for 50 us;
+                disable;
+                TbCfgFilter <= '0';
+                -- The record checker flags a wrong word, a missing record and an extra record
+                enable(16#0300#, 1280, 16#0200#);
+                message(1, 30 us, cmd(6, 1, 2, 2), x"0000", 0, 8 us, stat(6), 2, 0 ns, x"0000", E_v);
+                E_v.Data(1) := not E_v.Data(1);
+                waitModel(1);
+                increment_expected_alerts_and_stop_limit(ERROR, 1);
+                checkRecord(E_v, "record with one data word changed in the expectation");
+                increment_expected_alerts_and_stop_limit(ERROR, 1);
+                checkRecord(E_v, "record that never comes");
+                message(1, 30 us, cmd(6, 1, 2, 1), x"0000", 0, 8 us, stat(6), 1, 0 ns, x"0000", E_v);
+                waitModel(1);
+                increment_expected_alerts_and_stop_limit(ERROR, 1);
+                checkNoRecord(50 us, "a record that comes where none is expected");
 
             end if;
         end loop;
