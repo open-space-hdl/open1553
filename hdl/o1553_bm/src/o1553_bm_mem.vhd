@@ -253,7 +253,7 @@ begin
                     v.ReqAddr  := Cfg_FiltBase(12 downto 8) & toSl(r.FiltIss mod 2 = 1) & filterWord(Cw_v);
                     v.FiltIss  := r.FiltIss + 1;
                 end if;
-                if Mem_Rsp_Valid = '1' and r.RdPend > 0 and r.Drop = 0 then
+                if Mem_Rsp_Valid = '1' and r.RdPend > 0 and r.Drop = 0 and r.FiltRsp < r.FiltN then
                     Cw_v  := r.Cur.Cw1 when r.FiltRsp < 2 else r.Cur.Cw2;
                     Bit_v := Mem_Rsp_Data(filterBit(Cw_v));
                     if Mem_Rsp_Ded = '1' then
@@ -325,8 +325,8 @@ begin
 
                     v.FCnt := r.FCnt - 1;
                 end if;
-                -- Words returned by the message buffer
-                if Buf_RdValid(r.Cur.Trk) = '1' then
+                -- Words returned by the message buffer (only while reads are in flight)
+                if Buf_RdValid(r.Cur.Trk) = '1' and r.InFlight > 0 and v.FCnt < FDepth_c then
                     v.FData(v.FCnt) := Buf_RdData(r.Cur.Trk);
                     v.FIdx(v.FCnt)  := copyIndex(r.RetK, r.Cur.Msg = '1', r.Cur.Len);
                     v.FDed(v.FCnt)  := Buf_RdDed(r.Cur.Trk);
