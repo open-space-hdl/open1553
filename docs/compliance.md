@@ -94,7 +94,7 @@ that phase. The interpretations of the standards are listed in section 6 of the 
 | 4.4.3.4 | Illegal command | RT-1 (I8) | RT-IL-01, RT-IL-03 | TC-RT-05, TC-RT-07, TC-RT-12 | Verified |
 | 4.4.3.5 | Valid data reception | RT-1 | RT-BF-01, RT-MF-01 | TC-RT-03, TC-RT-19 | Verified |
 | 4.4.3.6 | Invalid data reception | RT-1 | CORE-BO-01, RT-BF-01, RT-DV-01, RT-DV-02, RT-DV-03, RT-DV-06 | TC-CORE-08, TC-RT-03, TC-RT-10, TC-RT-19, TC-RT-21 | Verified |
-| 4.4.4 | Bus monitor operation | BM-1 | BM-EN-01, BM-FI-01, BM-FI-02, BM-FT-04, BM-IF-01, BM-IF-02, BM-IF-06, BM-MR-01, BM-MR-10, BM-MR-11, BM-RC-01, BM-RC-02, BM-RC-03, CORE-BM-01, CORE-BM-02, CORE-BM-03, CORE-BM-04, CORE-BM-05 | TC-BM-01, TC-BM-02, TC-BM-06, TC-BM-09, TC-BM-10, TC-BM-11, TC-BM-13, TC-BM-15, TC-BM-16, TC-CORE-22, TC-CORE-23, TC-CORE-24, TC-CORE-25, TC-CORE-29 | Partly verified; planned (phase c) |
+| 4.4.4 | Bus monitor operation | BM-1 | BM-EN-01, BM-FI-01, BM-FI-02, BM-FT-04, BM-IF-01, BM-IF-02, BM-IF-06, BM-MR-01, BM-MR-10, BM-MR-11, BM-RC-01, BM-RC-02, BM-RC-03, CORE-BM-01, CORE-BM-02, CORE-BM-03, CORE-BM-04, CORE-BM-05 | TC-BM-01, TC-BM-02, TC-BM-06, TC-BM-09, TC-BM-10, TC-BM-11, TC-BM-13, TC-BM-15, TC-BM-16, TC-CORE-22, TC-CORE-23, TC-CORE-24, TC-CORE-25, TC-CORE-29 | Verified |
 | 4.5.1 | Data bus characteristics | Out of scope (harness) | - | - | Out of scope |
 | 4.5.2 | Terminal characteristics | Out of scope (transceiver), except the clauses below | CD-DE-02, CD-DE-03, CD-EN-09, CORE-IF-01 | TC-CD-02, TC-CD-08, TC-CD-09, TC-CORE-01 | Out of scope |
 | 4.5.2.1.1.2, 4.5.2.2.1.2 | Output waveform | CD-2 (timing of the transitions) | CD-EN-09 | TC-CD-02 | Verified |
@@ -143,7 +143,7 @@ that phase. The interpretations of the standards are listed in section 6 of the 
 | 6.2.1.2.4b | Reaction to non-recommended mode codes | RT-3 (I5, I6) | RT-MC-02, RT-MC-05, RT-MC-12, RT-MC-13 | TC-RT-06, TC-RT-13 | Verified |
 | 6.2.1.2.5 | Terminal status word | RT-2 | BC-EV-03, BC-RV-03, BC-RV-04, BC-RV-05, RT-ST-01, RT-ST-03 | TC-BC-03, TC-BC-04, TC-BC-12, TC-BC-20, TC-RT-10, TC-RT-13 | Verified |
 | 6.2.2a | Messages, BC response time-out, no RT to RT | RT-1 (I1) | BC-PC-02, BC-TM-02, HI-RF-06, RT-MF-01, RT-MF-02 | TC-BC-11, TC-BC-18, TC-HI-15, TC-RT-03, TC-RT-04 | Verified |
-| 6.3a | Terminal operation | RT-1 | BC-RV-01, BC-RV-02, CORE-BM-01, RT-CV-01, RT-SU-01 | TC-BC-12, TC-CORE-22, TC-CORE-23, TC-CORE-24, TC-RT-01, TC-RT-11, TC-RT-18, TC-RT-21 | Partly verified; planned (phase c) |
+| 6.3a | Terminal operation | RT-1 | BC-RV-01, BC-RV-02, CORE-BM-01, RT-CV-01, RT-SU-01 | TC-BC-12, TC-CORE-22, TC-CORE-23, TC-CORE-24, TC-RT-01, TC-RT-11, TC-RT-18, TC-RT-21 | Verified |
 | 6.4a to d | Subaddress usage | RT-4 (I8) | BC-PC-02, RT-BF-03, RT-SV-01, RT-SV-05 | TC-BC-18, TC-RT-14, TC-RT-15 | Verified |
 | 6.5a | No automatic retries | BC-2 | BC-MF-09 | TC-BC-13 | Verified |
 | 7.1.1a | TimeData primitive | RT-6 (deliver) | BC-TD-01, HI-EV-03, RT-EV-02, RT-SV-02 | TC-BC-19, TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-11, TC-RT-15, TC-RT-16 | Verified |
@@ -177,8 +177,7 @@ that phase. The interpretations of the standards are listed in section 6 of the 
 | 8.7.4c | Data wrap-around, BC | BC-2 | BC-DX-05 | TC-BC-24 | Verified |
 | 9.1a, 9.2a, 9.3a, b | Test and verification of the data bus system | Out of scope (project); the verification of the core follows section 9 | - | - | Out of scope |
 
-Clauses: interface verified; target hardware 1; out of scope 12; partly verified 2; planned 5; user guide 2; verified
-132.
+Clauses: interface verified; target hardware 1; out of scope 12; planned 5; user guide 2; verified 134.
 
 ## 3. Requirements
 
@@ -189,9 +188,9 @@ Requirements of the module specifications and the test cases that verify them.
 | `o1553_bc` | 91 | 91 | - | - |
 | `o1553_bm` | 44 | 44 | - | - |
 | `o1553_codec` | 41 | 41 | - | - |
-| `o1553_core` | 41 | 31 | CORE-IF-04, CORE-ST-05, CORE-BM-01, CORE-BM-02, CORE-BM-03, CORE-BM-04, CORE-BM-05, CORE-BM-06, CORE-BM-07, CORE-CF-04 | - |
-| `o1553_host` | 54 | 45 | HI-IF-11, HI-IF-12, HI-MEM-07, HI-RF-09, HI-RF-10, HI-RF-11, HI-EV-07, HI-ECC-04, HI-CF-05 | - |
+| `o1553_core` | 41 | 41 | - | - |
+| `o1553_host` | 54 | 54 | - | - |
 | `o1553_rt` | 88 | 88 | - | - |
 
-Requirements: 359; of tested modules without a test case: 0, with planned test cases only: 19; test cases of the plans
+Requirements: 359; of tested modules without a test case: 0, with planned test cases only: 0; test cases of the plans
 not run by a testbench: 0.

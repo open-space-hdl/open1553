@@ -7,7 +7,7 @@
 -- Description
 ---------------------------------------------------------------------------------------------------
 -- Register file of the Open1553 host interface (HI-2, HI-4) with the EDAC monitor (HI-5): configuration
--- of the RT, the BC and the codec, commands, status, the indices of the event log, the interrupt flags and
+-- of the RT, the BC, the BM and the codec, commands, status, the indices of the event log, the interrupt flags and
 -- the error counters of the buffer memory. The addresses and fields come from the generated o1553_regs_pkg.
 --
 -- Documentation: hdl/o1553_host/docs/architecture.md (sections 3, 6 and 7), docs/register_map.md
@@ -32,7 +32,8 @@ entity o1553_host_regs is
     generic (
         ClkFreq_g          : real;
         IncludeBc_g        : boolean := false;
-        AllowOpenProfile_g : boolean := false
+        AllowOpenProfile_g : boolean := false;
+        IncludeBm_g        : boolean := false
     );
     port (
         Clk               : in    std_logic;
@@ -138,7 +139,27 @@ entity o1553_host_regs is
         Ev_BcListEnd      : in    std_logic;
         Ev_BcStopped      : in    std_logic;
         Ev_BcStartRefused : in    std_logic;
-        Ev_BcRoleErr      : in    std_logic
+        Ev_BcRoleErr      : in    std_logic;
+        -- Configuration and command of the BM (o1553_bm architecture section 3.1)
+        Cfg_BmEn          : out   std_logic;
+        Cfg_BmFilter      : out   std_logic;
+        Cfg_BmOutside     : out   std_logic;
+        Cfg_BmActivity    : out   std_logic;
+        Cfg_BmTimeout     : out   std_logic_vector(15 downto 0);
+        Cfg_BmRingBase    : out   std_logic_vector(12 downto 0);
+        Cfg_BmRingSize    : out   std_logic_vector(13 downto 0);
+        Cfg_BmFilterBase  : out   std_logic_vector(12 downto 0);
+        Cfg_BmRdIdx       : out   std_logic_vector(12 downto 0);
+        Cfg_BmIrqLevel    : out   std_logic_vector(12 downto 0);
+        Cmd_BmLostClr     : out   std_logic;
+        -- State and events of the BM (o1553_bm architecture section 3.2)
+        Stat_BmActive     : in    std_logic;
+        Stat_BmWrIdx      : in    std_logic_vector(12 downto 0);
+        Stat_BmLost       : in    std_logic_vector(15 downto 0);
+        Stat_BmSeq        : in    std_logic_vector(15 downto 0);
+        Ev_BmRecord       : in    std_logic;
+        Ev_BmOverflow     : in    std_logic;
+        Ev_BmLevel        : in    std_logic
     );
 end entity;
 
@@ -151,7 +172,7 @@ architecture rtl of o1553_host_regs is
     constant ControlMask_c : std_logic_vector(31 downto 0) := x"000F033F";
 
     -- Interrupt flags
-    constant Flags_c : positive := IrqFlagsBcRoleErr_c + 1;
+    constant Flags_c : positive := IrqFlagsBmLevel_c + 1;
 
     type TwoProcess_r is record
         -- Configuration
@@ -182,6 +203,15 @@ architecture rtl of o1553_host_regs is
         BcStop        : std_logic;
         BcTick        : std_logic;
         BcFsClr       : std_logic_vector(1 downto 0);
+        -- Configuration and command pulse of the BM
+        BmControl     : std_logic_vector(3 downto 0);
+        BmTimeout     : std_logic_vector(15 downto 0);
+        BmRingBase    : std_logic_vector(12 downto 0);
+        BmRingSize    : std_logic_vector(13 downto 0);
+        BmFilterBase  : std_logic_vector(12 downto 8);
+        BmRdIdx       : std_logic_vector(12 downto 0);
+        BmIrqLevel    : std_logic_vector(12 downto 0);
+        BmLostClr     : std_logic;
         -- Event log and interrupts
         WrIdx         : unsigned(7 downto 0);
         RdIdx         : std_logic_vector(7 downto 0);
@@ -248,6 +278,7 @@ begin
         v.BcStop    := '0';
         v.BcTick    := '0';
         v.BcFsClr   := (others => '0');
+        v.BmLostClr := '0';
         v.RdValid   := '0';
 
         Addr_v  := to_integer(unsigned(Reg_Addr(14 downto 2) & "00"));
@@ -365,6 +396,45 @@ begin
                     v.BcTick  := Ones_v(BcCommandTick_c);
                     v.BcFsClr := Ones_v(BcCommandFsClrHi_c downto BcCommandFsClrLo_c);
 
+                -- BM (HI-RF-09, HI-RF-10)
+                when RegBmControl_c =>
+                    Img_v       := x"0000000" & r.BmControl;
+                    Img_v       := (Img_v and not Mask_v) or Ones_v;
+                    v.BmControl := Img_v(BmControlActivity_c downto BmControlEn_c);
+
+                when RegBmCommand_c =>
+                    v.BmLostClr := Ones_v(BmCommandLostClr_c);
+
+                when RegBmTimeout_c =>
+                    Img_v       := x"0000" & r.BmTimeout;
+                    Img_v       := (Img_v and not Mask_v) or Ones_v;
+                    v.BmTimeout := Img_v(BmTimeoutTimeoutHi_c downto BmTimeoutTimeoutLo_c);
+
+                when RegBmRingBase_c =>
+                    Img_v        := (31 downto 13 => '0') & r.BmRingBase;
+                    Img_v        := (Img_v and not Mask_v) or Ones_v;
+                    v.BmRingBase := Img_v(BmRingBaseBaseHi_c downto BmRingBaseBaseLo_c);
+
+                when RegBmRingSize_c =>
+                    Img_v        := (31 downto 14 => '0') & r.BmRingSize;
+                    Img_v        := (Img_v and not Mask_v) or Ones_v;
+                    v.BmRingSize := Img_v(BmRingSizeSizeHi_c downto BmRingSizeSizeLo_c);
+
+                when RegBmFilterBase_c =>
+                    Img_v          := (31 downto 13 => '0') & r.BmFilterBase & x"00";
+                    Img_v          := (Img_v and not Mask_v) or Ones_v;
+                    v.BmFilterBase := Img_v(BmFilterBaseBaseHi_c downto BmFilterBaseBaseLo_c);
+
+                when RegBmReadIndex_c =>
+                    Img_v     := (31 downto 13 => '0') & r.BmRdIdx;
+                    Img_v     := (Img_v and not Mask_v) or Ones_v;
+                    v.BmRdIdx := Img_v(BmReadIndexRdIdxHi_c downto BmReadIndexRdIdxLo_c);
+
+                when RegBmIrqLevel_c =>
+                    Img_v        := (31 downto 13 => '0') & r.BmIrqLevel;
+                    Img_v        := (Img_v and not Mask_v) or Ones_v;
+                    v.BmIrqLevel := Img_v(BmIrqLevelLevelHi_c downto BmIrqLevelLevelLo_c);
+
                 when others =>
                     null;
 
@@ -402,8 +472,12 @@ begin
         Set_v(IrqFlagsBcStopped_c)      := Ev_BcStopped;
         Set_v(IrqFlagsBcStartRefused_c) := Ev_BcStartRefused;
         Set_v(IrqFlagsBcRoleErr_c)      := Ev_BcRoleErr;
-        v.Flags                         := (r.Flags and not Clear_v) or Set_v;
-        v.BitLast                       := Stat_Bit(7 downto 0);
+        -- Events of the BM (HI-EV-07)
+        Set_v(IrqFlagsBmRecord_c)   := Ev_BmRecord;
+        Set_v(IrqFlagsBmOverflow_c) := Ev_BmOverflow;
+        Set_v(IrqFlagsBmLevel_c)    := Ev_BmLevel;
+        v.Flags                     := (r.Flags and not Clear_v) or Set_v;
+        v.BitLast                   := Stat_Bit(7 downto 0);
 
         -- Interrupt output (HI-EV-04)
         v.Irq := toSl((v.Flags and v.Enable) /= (Flags_c - 1 downto 0 => '0'));
@@ -478,6 +552,7 @@ begin
                 Rd_v(CoreStatusInitDone_c)    := Mem_InitDone;
                 Rd_v(CoreStatusBcIncluded_c)  := toSl(IncludeBc_g);
                 Rd_v(CoreStatusOpenProfile_c) := toSl(AllowOpenProfile_g);
+                Rd_v(CoreStatusBmIncluded_c)  := toSl(IncludeBm_g);
 
             when RegTimeTag_c =>
                 Rd_v := Time_Tag;
@@ -554,6 +629,38 @@ begin
             when RegBcFrameCount_c =>
                 Rd_v(BcFrameCountCountHi_c downto BcFrameCountCountLo_c) := Stat_BcFrameCount;
 
+            when RegBmControl_c =>
+                Rd_v(BmControlActivity_c downto BmControlEn_c) := r.BmControl;
+
+            when RegBmTimeout_c =>
+                Rd_v(BmTimeoutTimeoutHi_c downto BmTimeoutTimeoutLo_c) := r.BmTimeout;
+
+            when RegBmRingBase_c =>
+                Rd_v(BmRingBaseBaseHi_c downto BmRingBaseBaseLo_c) := r.BmRingBase;
+
+            when RegBmRingSize_c =>
+                Rd_v(BmRingSizeSizeHi_c downto BmRingSizeSizeLo_c) := r.BmRingSize;
+
+            when RegBmFilterBase_c =>
+                Rd_v(BmFilterBaseBaseHi_c downto BmFilterBaseBaseLo_c) := r.BmFilterBase;
+
+            when RegBmReadIndex_c =>
+                Rd_v(BmReadIndexRdIdxHi_c downto BmReadIndexRdIdxLo_c) := r.BmRdIdx;
+
+            when RegBmIrqLevel_c =>
+                Rd_v(BmIrqLevelLevelHi_c downto BmIrqLevelLevelLo_c) := r.BmIrqLevel;
+
+            -- State of the BM (HI-RF-11)
+            when RegBmStatus_c =>
+                Rd_v(BmStatusActive_c)                       := Stat_BmActive;
+                Rd_v(BmStatusSeqHi_c downto BmStatusSeqLo_c) := Stat_BmSeq;
+
+            when RegBmWriteIndex_c =>
+                Rd_v(BmWriteIndexWrIdxHi_c downto BmWriteIndexWrIdxLo_c) := Stat_BmWrIdx;
+
+            when RegBmLost_c =>
+                Rd_v(BmLostLostHi_c downto BmLostLostLo_c) := Stat_BmLost;
+
             when others =>
                 null;
 
@@ -617,6 +724,18 @@ begin
     Cmd_BcStop        <= r.BcStop;
     Cmd_BcTick        <= r.BcTick;
     Cmd_BcFsClr       <= r.BcFsClr;
+    -- BM; the filter table is a multiple of 256 words
+    Cfg_BmEn         <= r.BmControl(BmControlEn_c);
+    Cfg_BmFilter     <= r.BmControl(BmControlFilter_c);
+    Cfg_BmOutside    <= r.BmControl(BmControlOutside_c);
+    Cfg_BmActivity   <= r.BmControl(BmControlActivity_c);
+    Cfg_BmTimeout    <= r.BmTimeout;
+    Cfg_BmRingBase   <= r.BmRingBase;
+    Cfg_BmRingSize   <= r.BmRingSize;
+    Cfg_BmFilterBase <= r.BmFilterBase & x"00";
+    Cfg_BmRdIdx      <= r.BmRdIdx;
+    Cfg_BmIrqLevel   <= r.BmIrqLevel;
+    Cmd_BmLostClr    <= r.BmLostClr;
 
     p_seq : process (Clk) is
     begin
@@ -648,6 +767,14 @@ begin
                 r.BcStop        <= '0';
                 r.BcTick        <= '0';
                 r.BcFsClr       <= (others => '0');
+                r.BmControl     <= RegBmControlReset_c(BmControlActivity_c downto BmControlEn_c);
+                r.BmTimeout     <= bcTimeoutReset(ClkFreq_g);
+                r.BmRingBase    <= RegBmRingBaseReset_c(BmRingBaseBaseHi_c downto BmRingBaseBaseLo_c);
+                r.BmRingSize    <= RegBmRingSizeReset_c(BmRingSizeSizeHi_c downto BmRingSizeSizeLo_c);
+                r.BmFilterBase  <= RegBmFilterBaseReset_c(BmFilterBaseBaseHi_c downto BmFilterBaseBaseLo_c);
+                r.BmRdIdx       <= RegBmReadIndexReset_c(BmReadIndexRdIdxHi_c downto BmReadIndexRdIdxLo_c);
+                r.BmIrqLevel    <= RegBmIrqLevelReset_c(BmIrqLevelLevelHi_c downto BmIrqLevelLevelLo_c);
+                r.BmLostClr     <= '0';
                 r.WrIdx         <= (others => '0');
                 r.RdIdx         <= (others => '0');
                 r.Flags         <= (others => '0');

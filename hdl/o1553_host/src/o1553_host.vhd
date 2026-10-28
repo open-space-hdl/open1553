@@ -37,7 +37,8 @@ entity o1553_host is
         EccPipeline_g      : natural range 0 to 2  := 1;
         ScrubPeriod_g      : real                  := 0.0;
         IncludeBc_g        : boolean               := false;
-        AllowOpenProfile_g : boolean               := false
+        AllowOpenProfile_g : boolean               := false;
+        IncludeBm_g        : boolean               := false
     );
     port (
         Clk               : in    std_logic;
@@ -84,6 +85,15 @@ entity o1553_host is
         BcMem_Rsp_Valid   : out   std_logic;
         BcMem_Rsp_Data    : out   std_logic_vector(15 downto 0);
         BcMem_Rsp_Ded     : out   std_logic;
+        -- Memory port of the BM
+        BmMem_Req_Valid   : in    std_logic                                           := '0';
+        BmMem_Req_Ready   : out   std_logic;
+        BmMem_Req_Addr    : in    std_logic_vector(12 downto 0)                       := (others => '0');
+        BmMem_Req_Write   : in    std_logic                                           := '0';
+        BmMem_Req_WrData  : in    std_logic_vector(15 downto 0)                       := (others => '0');
+        BmMem_Rsp_Valid   : out   std_logic;
+        BmMem_Rsp_Data    : out   std_logic_vector(15 downto 0);
+        BmMem_Rsp_Ded     : out   std_logic;
         -- Event log, time base and double errors
         Log_WrIdx         : out   std_logic_vector(7 downto 0);
         Log_Push          : in    std_logic;
@@ -169,7 +179,27 @@ entity o1553_host is
         Ev_BcListEnd      : in    std_logic                                           := '0';
         Ev_BcStopped      : in    std_logic                                           := '0';
         Ev_BcStartRefused : in    std_logic                                           := '0';
-        Ev_BcRoleErr      : in    std_logic                                           := '0'
+        Ev_BcRoleErr      : in    std_logic                                           := '0';
+        -- Configuration and command of the BM
+        Cfg_BmEn          : out   std_logic;
+        Cfg_BmFilter      : out   std_logic;
+        Cfg_BmOutside     : out   std_logic;
+        Cfg_BmActivity    : out   std_logic;
+        Cfg_BmTimeout     : out   std_logic_vector(15 downto 0);
+        Cfg_BmRingBase    : out   std_logic_vector(12 downto 0);
+        Cfg_BmRingSize    : out   std_logic_vector(13 downto 0);
+        Cfg_BmFilterBase  : out   std_logic_vector(12 downto 0);
+        Cfg_BmRdIdx       : out   std_logic_vector(12 downto 0);
+        Cfg_BmIrqLevel    : out   std_logic_vector(12 downto 0);
+        Cmd_BmLostClr     : out   std_logic;
+        -- State and events of the BM; '0' without the BM (HI-CF-05)
+        Stat_BmActive     : in    std_logic                                           := '0';
+        Stat_BmWrIdx      : in    std_logic_vector(12 downto 0)                       := (others => '0');
+        Stat_BmLost       : in    std_logic_vector(15 downto 0)                       := (others => '0');
+        Stat_BmSeq        : in    std_logic_vector(15 downto 0)                       := (others => '0');
+        Ev_BmRecord       : in    std_logic                                           := '0';
+        Ev_BmOverflow     : in    std_logic                                           := '0';
+        Ev_BmLevel        : in    std_logic                                           := '0'
     );
 end entity;
 
@@ -301,6 +331,14 @@ begin
             BcMem_Rsp_Valid  => BcMem_Rsp_Valid,
             BcMem_Rsp_Data   => BcMem_Rsp_Data,
             BcMem_Rsp_Ded    => BcMem_Rsp_Ded,
+            BmMem_Req_Valid  => BmMem_Req_Valid,
+            BmMem_Req_Ready  => BmMem_Req_Ready,
+            BmMem_Req_Addr   => BmMem_Req_Addr,
+            BmMem_Req_Write  => BmMem_Req_Write,
+            BmMem_Req_WrData => BmMem_Req_WrData,
+            BmMem_Rsp_Valid  => BmMem_Rsp_Valid,
+            BmMem_Rsp_Data   => BmMem_Rsp_Data,
+            BmMem_Rsp_Ded    => BmMem_Rsp_Ded,
             Hst_Wr           => HstWr,
             Hst_Rd           => HstRd,
             Hst_Addr         => RbAddr(14 downto 2),
@@ -323,7 +361,8 @@ begin
         generic map (
             ClkFreq_g          => ClkFreq_g,
             IncludeBc_g        => IncludeBc_g,
-            AllowOpenProfile_g => AllowOpenProfile_g
+            AllowOpenProfile_g => AllowOpenProfile_g,
+            IncludeBm_g        => IncludeBm_g
         )
         port map (
             Clk               => Clk,
@@ -420,7 +459,25 @@ begin
             Ev_BcListEnd      => Ev_BcListEnd,
             Ev_BcStopped      => Ev_BcStopped,
             Ev_BcStartRefused => Ev_BcStartRefused,
-            Ev_BcRoleErr      => Ev_BcRoleErr
+            Ev_BcRoleErr      => Ev_BcRoleErr,
+            Cfg_BmEn          => Cfg_BmEn,
+            Cfg_BmFilter      => Cfg_BmFilter,
+            Cfg_BmOutside     => Cfg_BmOutside,
+            Cfg_BmActivity    => Cfg_BmActivity,
+            Cfg_BmTimeout     => Cfg_BmTimeout,
+            Cfg_BmRingBase    => Cfg_BmRingBase,
+            Cfg_BmRingSize    => Cfg_BmRingSize,
+            Cfg_BmFilterBase  => Cfg_BmFilterBase,
+            Cfg_BmRdIdx       => Cfg_BmRdIdx,
+            Cfg_BmIrqLevel    => Cfg_BmIrqLevel,
+            Cmd_BmLostClr     => Cmd_BmLostClr,
+            Stat_BmActive     => Stat_BmActive,
+            Stat_BmWrIdx      => Stat_BmWrIdx,
+            Stat_BmLost       => Stat_BmLost,
+            Stat_BmSeq        => Stat_BmSeq,
+            Ev_BmRecord       => Ev_BmRecord,
+            Ev_BmOverflow     => Ev_BmOverflow,
+            Ev_BmLevel        => Ev_BmLevel
         );
 
     -- Time base (HI-TB-02): one tick per microsecond, exact at an integer multiple of 2 MHz

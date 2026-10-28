@@ -6,7 +6,7 @@ The same description generates the VHDL package `o1553_regs_pkg` and the C heade
 Byte addresses of 32-bit registers on the AXI4-Lite port (16-bit address). Addresses 0x0000 to 0x7FFF hold the
 registers; addresses and bits without a register or field read as zero, writes to them are ignored. Addresses 0x8000 to
 0xFFFF are the memory window: word w of the buffer memory at 0x8000 + 4 x w, in bits 15 to 0.
-The ID register reads 0x15530002.
+The ID register reads 0x15530003.
 
 | Access | Meaning |
 | --- | --- |
@@ -60,6 +60,17 @@ The ID register reads 0x15530002.
 | 0x0090 | [BC_COMMAND](#bc_command) | Commands of the BC |
 | 0x0094 | [BC_STATUS](#bc_status) | State of the BC |
 | 0x0098 | [BC_FRAME_COUNT](#bc_frame_count) | Frames since the start of the BC |
+| 0x009C | [BM_CONTROL](#bm_control) | Configuration of the BM; all fields but EN are taken when the BM becomes active |
+| 0x00A0 | [BM_COMMAND](#bm_command) | Commands of the BM |
+| 0x00A4 | [BM_TIMEOUT](#bm_timeout) | Response window of the BM in clock cycles |
+| 0x00A8 | [BM_RING_BASE](#bm_ring_base) | First memory word of the ring of the BM |
+| 0x00AC | [BM_RING_SIZE](#bm_ring_size) | Size of the ring of the BM in words |
+| 0x00B0 | [BM_FILTER_BASE](#bm_filter_base) | Filter table of the BM, a multiple of 256 words |
+| 0x00B4 | [BM_READ_INDEX](#bm_read_index) | Read index of the host, in ring words from the base |
+| 0x00B8 | [BM_IRQ_LEVEL](#bm_irq_level) | Fill level of the event BM_LEVEL, in ring words |
+| 0x00BC | [BM_STATUS](#bm_status) | State of the BM |
+| 0x00C0 | [BM_WRITE_INDEX](#bm_write_index) | Write index of the BM, in ring words from the base |
+| 0x00C4 | [BM_LOST](#bm_lost) | Records lost by the BM |
 
 ## Fields
 
@@ -70,7 +81,7 @@ Address 0x0000: Identification of the core and version of the register map.
 | Bits | Field | Access | Reset | Description |
 | --- | --- | --- | --- | --- |
 | 31:16 | IDENT | RO | 0x1553 | Identification of Open1553 |
-| 15:0 | VERSION | RO | 2 | Version of the register map: 0.2 |
+| 15:0 | VERSION | RO | 3 | Version of the register map: 0.3 |
 
 ### CONTROL
 
@@ -207,6 +218,7 @@ Address 0x0038: State of the core.
 
 | Bits | Field | Access | Reset | Description |
 | --- | --- | --- | --- | --- |
+| 3 | BM_INCLUDED | RO |  | The core includes the BM (IncludeBm_g) |
 | 2 | OPEN_PROFILE | RO |  | The open profile of the BC can be selected (AllowOpenProfile_g) |
 | 1 | BC_INCLUDED | RO |  | The core includes the BC (IncludeBc_g) |
 | 0 | INIT_DONE | RO |  | Buffer memory initialised |
@@ -241,6 +253,9 @@ Address 0x0048: Interrupt flags.
 
 | Bits | Field | Access | Reset | Description |
 | --- | --- | --- | --- | --- |
+| 22 | BM_LEVEL | W1C | 0 | BM: the unread words of the ring reached BM_IRQ_LEVEL (Ev_BmLevel) |
+| 21 | BM_OVERFLOW | W1C | 0 | BM: a record was lost (Ev_BmOverflow) |
+| 20 | BM_RECORD | W1C | 0 | BM: a record with its interrupt bit was written (Ev_BmRecord) |
 | 19 | BC_ROLE_ERR | W1C | 0 | BC: the role copies were not complementary (Ev_BcRoleErr) |
 | 18 | BC_START_REFUSED | W1C | 0 | BC: a start was refused (Ev_BcStartRefused) |
 | 17 | BC_STOPPED | W1C | 0 | BC: stopped, also after control passed (Ev_BcStopped) |
@@ -268,7 +283,7 @@ Address 0x004C: Interrupt enables, one per flag of IRQ_FLAGS.
 
 | Bits | Field | Access | Reset | Description |
 | --- | --- | --- | --- | --- |
-| 19:0 | ENABLE | RW | 0 | Enable of the flag with the same bit |
+| 22:0 | ENABLE | RW | 0 | Enable of the flag with the same bit |
 
 ### SYNC_DATA
 
@@ -432,3 +447,95 @@ Address 0x0098: Frames since the start of the BC.
 | Bits | Field | Access | Reset | Description |
 | --- | --- | --- | --- | --- |
 | 15:0 | COUNT | RO |  | Frame count, modulo 65536 (Stat_BcFrameCount) |
+
+### BM_CONTROL
+
+Address 0x009C: Configuration of the BM; all fields but EN are taken when the BM becomes active.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 3 | ACTIVITY | RW | 1 | Records of line activity without a word (Cfg_BmActivity) |
+| 2 | OUTSIDE | RW | 1 | Records of words outside a message (Cfg_BmOutside) |
+| 1 | FILTER | RW | 0 | Filter table used (Cfg_BmFilter) |
+| 0 | EN | RW | 0 | BM enabled (Cfg_BmEn) |
+
+### BM_COMMAND
+
+Address 0x00A0: Commands of the BM.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 0 | LOST_CLR | W1 | 0 | Clear BM_LOST (Cmd_BmLostClr) |
+
+### BM_TIMEOUT
+
+Address 0x00A4: Response window of the BM in clock cycles.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 15:0 | TIMEOUT | RW | 18.0 us in cycles | Time-out (Cfg_BmTimeout), bounded to at least 14.0 us |
+
+### BM_RING_BASE
+
+Address 0x00A8: First memory word of the ring of the BM.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 12:0 | BASE | RW | 0x300 | Word address (Cfg_BmRingBase) |
+
+### BM_RING_SIZE
+
+Address 0x00AC: Size of the ring of the BM in words.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 13:0 | SIZE | RW | 0x500 | Ring size (Cfg_BmRingSize), bounded to 64 to 8192 |
+
+### BM_FILTER_BASE
+
+Address 0x00B0: Filter table of the BM, a multiple of 256 words.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 12:8 | BASE | RW | 2 | Bits 12 to 8 of the word address (Cfg_BmFilterBase); the register reads as the word address |
+
+### BM_READ_INDEX
+
+Address 0x00B4: Read index of the host, in ring words from the base.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 12:0 | RD_IDX | RW | 0 | Read index (Cfg_BmRdIdx) |
+
+### BM_IRQ_LEVEL
+
+Address 0x00B8: Fill level of the event BM_LEVEL, in ring words.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 12:0 | LEVEL | RW | 0x280 | Level (Cfg_BmIrqLevel) |
+
+### BM_STATUS
+
+Address 0x00BC: State of the BM.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 31:16 | SEQ | RO |  | Sequence number of the next record (Stat_BmSeq) |
+| 0 | ACTIVE | RO |  | The BM is active (Stat_BmActive) |
+
+### BM_WRITE_INDEX
+
+Address 0x00C0: Write index of the BM, in ring words from the base.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 12:0 | WR_IDX | RO |  | Write index (Stat_BmWrIdx) |
+
+### BM_LOST
+
+Address 0x00C4: Records lost by the BM.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 15:0 | LOST | RO |  | Lost count, saturating (Stat_BmLost) |

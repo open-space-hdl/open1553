@@ -33,54 +33,54 @@ entity o1553_bm is
         MemLatency_g : positive range 1 to 8 := 3
     );
     port (
-        Clk            : in    std_logic;
-        Rst            : in    std_logic;
+        Clk              : in    std_logic;
+        Rst              : in    std_logic;
         -- Word events and line activity without a word of both buses (o1553_codec)
-        Rx_Valid       : in    std_logic_vector(1 downto 0);
-        Rx_Sync        : in    std_logic_vector(1 downto 0);
-        Rx_Data        : in    std_logic_vector(31 downto 0);
-        Rx_Error       : in    std_logic_vector(5 downto 0);
-        Rx_Contig      : in    std_logic_vector(1 downto 0);
-        Rx_Gap         : in    std_logic_vector(31 downto 0);
-        Rx_Own         : in    std_logic_vector(1 downto 0);
-        Rx_NoWord      : in    std_logic_vector(1 downto 0);
-        Rx_NoWordLen   : in    std_logic_vector(31 downto 0);
+        Rx_Valid         : in    std_logic_vector(1 downto 0);
+        Rx_Sync          : in    std_logic_vector(1 downto 0);
+        Rx_Data          : in    std_logic_vector(31 downto 0);
+        Rx_Error         : in    std_logic_vector(5 downto 0);
+        Rx_Contig        : in    std_logic_vector(1 downto 0);
+        Rx_Gap           : in    std_logic_vector(31 downto 0);
+        Rx_Own           : in    std_logic_vector(1 downto 0);
+        Rx_NoWord        : in    std_logic_vector(1 downto 0);
+        Rx_NoWordLen     : in    std_logic_vector(31 downto 0);
         -- Memory port (BM-IF-03)
-        Mem_Req_Valid  : out   std_logic;
-        Mem_Req_Ready  : in    std_logic;
-        Mem_Req_Addr   : out   std_logic_vector(12 downto 0);
-        Mem_Req_Write  : out   std_logic;
-        Mem_Req_WrData : out   std_logic_vector(15 downto 0);
-        Mem_Rsp_Valid  : in    std_logic;
-        Mem_Rsp_Data   : in    std_logic_vector(15 downto 0);
-        Mem_Rsp_Ded    : in    std_logic;
-        Mem_InitDone   : in    std_logic;
+        Mem_Req_Valid    : out   std_logic;
+        Mem_Req_Ready    : in    std_logic;
+        Mem_Req_Addr     : out   std_logic_vector(12 downto 0);
+        Mem_Req_Write    : out   std_logic;
+        Mem_Req_WrData   : out   std_logic_vector(15 downto 0);
+        Mem_Rsp_Valid    : in    std_logic;
+        Mem_Rsp_Data     : in    std_logic_vector(15 downto 0);
+        Mem_Rsp_Ded      : in    std_logic;
+        Mem_InitDone     : in    std_logic;
         -- Time base and the BC
-        Time_Tag       : in    std_logic_vector(31 downto 0);
-        Stat_BcActive  : in    std_logic;
+        Time_Tag         : in    std_logic_vector(31 downto 0);
+        Stat_BcActive    : in    std_logic;
         -- Configuration (architecture section 3.1)
-        Cfg_BmEn       : in    std_logic;
-        Cfg_BmFilter   : in    std_logic;
-        Cfg_BmOutside  : in    std_logic;
-        Cfg_BmActivity : in    std_logic;
-        Cfg_BmTimeout  : in    std_logic_vector(15 downto 0);
-        Cfg_BmRingBase : in    std_logic_vector(12 downto 0);
-        Cfg_BmRingSize : in    std_logic_vector(13 downto 0);
-        Cfg_BmFiltBase : in    std_logic_vector(12 downto 0);
-        Cfg_BmRdIdx    : in    std_logic_vector(12 downto 0);
-        Cfg_BmIrqLevel : in    std_logic_vector(12 downto 0);
-        Cmd_BmLostClr  : in    std_logic;
+        Cfg_BmEn         : in    std_logic;
+        Cfg_BmFilter     : in    std_logic;
+        Cfg_BmOutside    : in    std_logic;
+        Cfg_BmActivity   : in    std_logic;
+        Cfg_BmTimeout    : in    std_logic_vector(15 downto 0);
+        Cfg_BmRingBase   : in    std_logic_vector(12 downto 0);
+        Cfg_BmRingSize   : in    std_logic_vector(13 downto 0);
+        Cfg_BmFilterBase : in    std_logic_vector(12 downto 0);
+        Cfg_BmRdIdx      : in    std_logic_vector(12 downto 0);
+        Cfg_BmIrqLevel   : in    std_logic_vector(12 downto 0);
+        Cmd_BmLostClr    : in    std_logic;
         -- State and events (architecture section 3.2)
-        Stat_BmActive  : out   std_logic;
-        Stat_BmWrIdx   : out   std_logic_vector(12 downto 0);
-        Stat_BmLost    : out   std_logic_vector(15 downto 0);
-        Stat_BmSeq     : out   std_logic_vector(15 downto 0);
-        Ev_BmRecord    : out   std_logic;
-        Ev_BmOverflow  : out   std_logic;
-        Ev_BmLevel     : out   std_logic;
+        Stat_BmActive    : out   std_logic;
+        Stat_BmWrIdx     : out   std_logic_vector(12 downto 0);
+        Stat_BmLost      : out   std_logic_vector(15 downto 0);
+        Stat_BmSeq       : out   std_logic_vector(15 downto 0);
+        Ev_BmRecord      : out   std_logic;
+        Ev_BmOverflow    : out   std_logic;
+        Ev_BmLevel       : out   std_logic;
         -- Error injection of the message buffers of bus A and bus B (olo_ft_ram_sdp)
-        ErrInj_BitFlip : in    std_logic_vector(43 downto 0) := (others => '0');
-        ErrInj_Valid   : in    std_logic_vector(1 downto 0)  := "00"
+        ErrInj_BitFlip   : in    std_logic_vector(43 downto 0) := (others => '0');
+        ErrInj_Valid     : in    std_logic_vector(1 downto 0)  := "00"
     );
 end entity;
 
@@ -146,7 +146,7 @@ begin
             Size_v     := minimum(8192, maximum(64, to_integer(unsigned(Cfg_BmRingSize))));
             v.RingSize := std_logic_vector(to_unsigned(Size_v, 14));
             v.RingBase := Cfg_BmRingBase;
-            v.FiltBase := Cfg_BmFiltBase;
+            v.FiltBase := Cfg_BmFilterBase;
             v.Filter   := Cfg_BmFilter;
             v.Outside  := Cfg_BmOutside;
             v.Activity := Cfg_BmActivity;

@@ -6,10 +6,11 @@
 ---------------------------------------------------------------------------------------------------
 -- Description
 ---------------------------------------------------------------------------------------------------
--- Top level of Open1553: a MIL-STD-1553B remote terminal and, with IncludeBc_g, a bus controller on a
--- dual-redundant bus, programmed through one AXI4-Lite port. Connects the bus interface (o1553_codec), the
--- remote terminal (o1553_rt), the bus controller (o1553_bc), the role (o1553_core_role) and the host
--- interface (o1553_host) in one clock domain; no logic of its own.
+-- Top level of Open1553: a MIL-STD-1553B remote terminal and, with IncludeBc_g, a bus controller and, with
+-- IncludeBm_g, a bus monitor on a dual-redundant bus, programmed through one AXI4-Lite port. Connects the bus
+-- interface (o1553_codec), the remote terminal (o1553_rt), the bus controller (o1553_bc), the bus monitor
+-- (o1553_bm), the role (o1553_core_role) and the host interface (o1553_host) in one clock domain; no logic of
+-- its own.
 --
 -- Documentation: hdl/o1553_core/docs/architecture.md
 
@@ -36,7 +37,8 @@ entity o1553_core is
         RamRdLatency_g     : positive range 1 to 4 := 1;
         EccPipeline_g      : natural range 0 to 2  := 1;
         IncludeBc_g        : boolean               := false;
-        AllowOpenProfile_g : boolean               := false
+        AllowOpenProfile_g : boolean               := false;
+        IncludeBm_g        : boolean               := false
     );
     port (
         Clk               : in    std_logic;
@@ -83,7 +85,10 @@ entity o1553_core is
         Bc_TimeTick       : in    std_logic                                           := '0';
         Bc_FrameSync      : out   std_logic;
         Bc_FrameNum       : out   std_logic_vector(7 downto 0);
-        ErrInj_RoleFlip   : in    std_logic                                           := '0'
+        ErrInj_RoleFlip   : in    std_logic                                           := '0';
+        -- Error injection into the message buffers of the BM, bus b in bits 22b + 21 to 22b and bit b (phase c)
+        ErrInj_BmBitFlip  : in    std_logic_vector(43 downto 0)                       := (others => '0');
+        ErrInj_BmValid    : in    std_logic_vector(1 downto 0)                        := (others => '0')
     );
 end entity;
 
@@ -92,7 +97,8 @@ end entity;
 ---------------------------------------------------------------------------------------------------
 architecture struct of o1553_core is
 
-    -- Memory latency of the buffer memory, the MemLatency_g of the RT and the BC (CORE-ST-02, CORE-ST-04)
+    -- Memory latency of the buffer memory, the MemLatency_g of the RT, the BC and the BM (CORE-ST-02, CORE-ST-04,
+    -- CORE-ST-05)
     constant MemLatency_c : positive := memLatency(RamRdLatency_g, EccPipeline_g);
 
     -- Reset of all modules
@@ -107,6 +113,8 @@ architecture struct of o1553_core is
     signal RxGap    : std_logic_vector(31 downto 0);
     signal RxOwn    : std_logic_vector(1 downto 0);
     signal RxActive : std_logic_vector(1 downto 0);
+    signal RxNoWord : std_logic_vector(1 downto 0);
+    signal RxNoLen  : std_logic_vector(31 downto 0);
     signal SdSet    : std_logic_vector(1 downto 0);
     signal SdClr    : std_logic_vector(1 downto 0);
     signal FailSafe : std_logic_vector(1 downto 0);
@@ -260,6 +268,38 @@ architecture struct of o1553_core is
     signal EvBcStartRefused : std_logic;
     signal EvBcRoleErr      : std_logic;
 
+    -- BM and host interface
+    signal BmMemReqValid  : std_logic;
+    signal BmMemReqReady  : std_logic;
+    signal BmMemReqAddr   : std_logic_vector(12 downto 0);
+    signal BmMemReqWrite  : std_logic;
+    signal BmMemReqWrData : std_logic_vector(15 downto 0);
+    signal BmMemRspValid  : std_logic;
+    signal BmMemRspData   : std_logic_vector(15 downto 0);
+    signal BmMemRspDed    : std_logic;
+    signal CfgBmEn        : std_logic;
+    signal CfgBmFilter    : std_logic;
+    signal CfgBmOutside   : std_logic;
+    signal CfgBmActivity  : std_logic;
+    signal CfgBmTimeout   : std_logic_vector(15 downto 0);
+    signal CfgBmRingBase  : std_logic_vector(12 downto 0);
+    signal CfgBmRingSize  : std_logic_vector(13 downto 0);
+    signal CfgBmFiltBase  : std_logic_vector(12 downto 0);
+    signal CfgBmRdIdx     : std_logic_vector(12 downto 0);
+    signal CfgBmIrqLevel  : std_logic_vector(12 downto 0);
+    signal CmdBmLostClr   : std_logic;
+    signal StBmActive     : std_logic;
+    signal StBmWrIdx      : std_logic_vector(12 downto 0);
+    signal StBmLost       : std_logic_vector(15 downto 0);
+    signal StBmSeq        : std_logic_vector(15 downto 0);
+    signal EvBmRecord     : std_logic;
+    signal EvBmOverflow   : std_logic;
+    signal EvBmLevel      : std_logic;
+
+    -- Start condition of the BC (D27): the enable of the BM reaches the role only with the BM
+    signal RoleBmEn     : std_logic;
+    signal BcStartBlock : std_logic;
+
 begin
 
     -- Host interface (HI-1 to HI-6): host port, registers, buffer memory, reset, time base
@@ -270,7 +310,8 @@ begin
             EccPipeline_g      => EccPipeline_g,
             ScrubPeriod_g      => ScrubPeriod_g,
             IncludeBc_g        => IncludeBc_g,
-            AllowOpenProfile_g => AllowOpenProfile_g
+            AllowOpenProfile_g => AllowOpenProfile_g,
+            IncludeBm_g        => IncludeBm_g
         )
         port map (
             Clk               => Clk,
@@ -313,6 +354,14 @@ begin
             BcMem_Rsp_Valid   => BcMemRspValid,
             BcMem_Rsp_Data    => BcMemRspData,
             BcMem_Rsp_Ded     => BcMemRspDed,
+            BmMem_Req_Valid   => BmMemReqValid,
+            BmMem_Req_Ready   => BmMemReqReady,
+            BmMem_Req_Addr    => BmMemReqAddr,
+            BmMem_Req_Write   => BmMemReqWrite,
+            BmMem_Req_WrData  => BmMemReqWrData,
+            BmMem_Rsp_Valid   => BmMemRspValid,
+            BmMem_Rsp_Data    => BmMemRspData,
+            BmMem_Rsp_Ded     => BmMemRspDed,
             Log_WrIdx         => LogWrIdx,
             Log_Push          => LogPush,
             Log_Irq           => LogIrq,
@@ -391,7 +440,25 @@ begin
             Ev_BcListEnd      => EvBcListEnd,
             Ev_BcStopped      => EvBcStopped,
             Ev_BcStartRefused => EvBcStartRefused,
-            Ev_BcRoleErr      => EvBcRoleErr
+            Ev_BcRoleErr      => EvBcRoleErr,
+            Cfg_BmEn          => CfgBmEn,
+            Cfg_BmFilter      => CfgBmFilter,
+            Cfg_BmOutside     => CfgBmOutside,
+            Cfg_BmActivity    => CfgBmActivity,
+            Cfg_BmTimeout     => CfgBmTimeout,
+            Cfg_BmRingBase    => CfgBmRingBase,
+            Cfg_BmRingSize    => CfgBmRingSize,
+            Cfg_BmFilterBase  => CfgBmFiltBase,
+            Cfg_BmRdIdx       => CfgBmRdIdx,
+            Cfg_BmIrqLevel    => CfgBmIrqLevel,
+            Cmd_BmLostClr     => CmdBmLostClr,
+            Stat_BmActive     => StBmActive,
+            Stat_BmWrIdx      => StBmWrIdx,
+            Stat_BmLost       => StBmLost,
+            Stat_BmSeq        => StBmSeq,
+            Ev_BmRecord       => EvBmRecord,
+            Ev_BmOverflow     => EvBmOverflow,
+            Ev_BmLevel        => EvBmLevel
         );
 
     -- Remote terminal (RT-1 to RT-6)
@@ -532,7 +599,7 @@ begin
                 Bc_FrameSync      => Bc_FrameSync,
                 Bc_FrameNum       => Bc_FrameNum,
                 ErrInj_RoleFlip   => ErrInj_RoleFlip,
-                Rt_MsgActive      => StMsgActive,
+                Rt_MsgActive      => BcStartBlock,
                 Cfg_RtEn          => CfgRtEn,
                 Cfg_LogErrors     => CfgLogErrors,
                 Cfg_BcProfile     => CfgBcProfile,
@@ -604,8 +671,84 @@ begin
         EvBcRoleErr      <= '0';
     end generate;
 
+    -- Bus monitor (BM-1), with IncludeBm_g (D27 to D30); it never transmits and takes the BC state itself
+    g_bm : if IncludeBm_g generate
+
+        i_bm : entity work.o1553_bm
+            generic map (
+                ClkFreq_g    => ClkFreq_g,
+                SyncStages_g => SyncStages_g,
+                MemLatency_g => MemLatency_c
+            )
+            port map (
+                Clk              => Clk,
+                Rst              => RstI,
+                Rx_Valid         => RxValid,
+                Rx_Sync          => RxSync,
+                Rx_Data          => RxData,
+                Rx_Error         => RxError,
+                Rx_Contig        => RxContig,
+                Rx_Gap           => RxGap,
+                Rx_Own           => RxOwn,
+                Rx_NoWord        => RxNoWord,
+                Rx_NoWordLen     => RxNoLen,
+                Mem_Req_Valid    => BmMemReqValid,
+                Mem_Req_Ready    => BmMemReqReady,
+                Mem_Req_Addr     => BmMemReqAddr,
+                Mem_Req_Write    => BmMemReqWrite,
+                Mem_Req_WrData   => BmMemReqWrData,
+                Mem_Rsp_Valid    => BmMemRspValid,
+                Mem_Rsp_Data     => BmMemRspData,
+                Mem_Rsp_Ded      => BmMemRspDed,
+                Mem_InitDone     => MemInitDone,
+                Time_Tag         => TimeTag,
+                Stat_BcActive    => StBcActive,
+                Cfg_BmEn         => CfgBmEn,
+                Cfg_BmFilter     => CfgBmFilter,
+                Cfg_BmOutside    => CfgBmOutside,
+                Cfg_BmActivity   => CfgBmActivity,
+                Cfg_BmTimeout    => CfgBmTimeout,
+                Cfg_BmRingBase   => CfgBmRingBase,
+                Cfg_BmRingSize   => CfgBmRingSize,
+                Cfg_BmFilterBase => CfgBmFiltBase,
+                Cfg_BmRdIdx      => CfgBmRdIdx,
+                Cfg_BmIrqLevel   => CfgBmIrqLevel,
+                Cmd_BmLostClr    => CmdBmLostClr,
+                Stat_BmActive    => StBmActive,
+                Stat_BmWrIdx     => StBmWrIdx,
+                Stat_BmLost      => StBmLost,
+                Stat_BmSeq       => StBmSeq,
+                Ev_BmRecord      => EvBmRecord,
+                Ev_BmOverflow    => EvBmOverflow,
+                Ev_BmLevel       => EvBmLevel,
+                ErrInj_BitFlip   => ErrInj_BmBitFlip,
+                ErrInj_Valid     => ErrInj_BmValid
+            );
+
+        RoleBmEn <= CfgBmEn;
+
+    end generate;
+
+    -- Without the BM its outputs into the core are inactive, and BM_CONTROL.EN refuses no start of the BC
+    -- (CORE-BM-07)
+    g_no_bm : if not IncludeBm_g generate
+        BmMemReqValid  <= '0';
+        BmMemReqAddr   <= (others => '0');
+        BmMemReqWrite  <= '0';
+        BmMemReqWrData <= (others => '0');
+        StBmActive     <= '0';
+        StBmWrIdx      <= (others => '0');
+        StBmLost       <= (others => '0');
+        StBmSeq        <= (others => '0');
+        EvBmRecord     <= '0';
+        EvBmOverflow   <= '0';
+        EvBmLevel      <= '0';
+        RoleBmEn       <= '0';
+    end generate;
+
     -- Role (D20): encoder stream and fail-safe release of the active engine, result to the owner of the
-    -- transmission, abort and record events of both engines, the RT held disabled in the BC role
+    -- transmission, abort and record events of both engines, the RT held disabled in the BC role, the start
+    -- condition of the BC with the BM (D27)
     i_role : entity work.o1553_core_role
         port map (
             Clk             => Clk,
@@ -613,6 +756,10 @@ begin
             Bc_Active       => StBcActive,
             Cfg_RtEnIn      => CfgRtEn,
             Rt_CfgRtEn      => RtCfgRtEn,
+            Rt_MsgActive    => StMsgActive,
+            Bm_En           => RoleBmEn,
+            Bm_Active       => StBmActive,
+            Bc_StartBlock   => BcStartBlock,
             Rt_TxValid      => RtTxValid,
             Rt_TxReady      => RtTxReady,
             Rt_TxSync       => RtTxSync,
@@ -691,6 +838,8 @@ begin
             Rx_Gap        => RxGap,
             Rx_Own        => RxOwn,
             Rx_Active     => RxActive,
+            Rx_NoWord     => RxNoWord,
+            Rx_NoWordLen  => RxNoLen,
             Sd_Set        => SdSet,
             Sd_Clr        => SdClr,
             Fs_Clr        => FsClr,
