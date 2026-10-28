@@ -66,8 +66,9 @@ package o1553_bm_tb_pkg is
     type TbMemErr_t is (TbMemOk, TbMemSingle, TbMemDouble);
 
     -- TbWaitWorst: every request waits one cycle (a host access) and the memory serves no request of the BM for
-    -- 20 cycles of every word time (the requests of the RT, o1553_bm architecture section 7)
-    type TbMemWait_t is (TbWaitNone, TbWaitRandom, TbWaitAlways, TbWaitWorst);
+    -- 20 cycles of every word time (the requests of the RT, o1553_bm architecture section 7). TbWaitStop: no request
+    -- is served (a partner that holds the port for longer than a word time, BM-RG-05)
+    type TbMemWait_t is (TbWaitNone, TbWaitRandom, TbWaitAlways, TbWaitWorst, TbWaitStop);
 
     constant TbMemWords_c : positive := 8192;
     constant TbMemLog_c   : positive := 65536;

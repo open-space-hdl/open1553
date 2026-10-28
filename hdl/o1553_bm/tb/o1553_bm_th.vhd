@@ -275,6 +275,9 @@ begin
                 when TbWaitWorst =>
                     MemReady <= '1' when Held_v = '1' and Cyc_v >= 20 else '0';
 
+                when TbWaitStop =>
+                    MemReady <= '0';
+
             end case;
 
         end if;
