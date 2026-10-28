@@ -1894,10 +1894,11 @@ begin
                     consume(K_v);
                 end loop;
 
-                -- A partner that holds the memory port for longer than a word time: four activity records of bus A take
-                -- its four slots while the writer waits on its first write; a message and a word outside a message on
-                -- bus A are then lost, counted, without a sequence number (BM-RG-05). When the port serves again, the
-                -- four records are written and the next record has the next number
+                -- A partner that holds the memory port for longer than a word time: three activity records and then a
+                -- message with a data word take the four slots of bus A while the writer waits on its first write; a
+                -- message with a data word and a word outside a message on bus A are then lost, counted, without a
+                -- sequence number (BM-RG-05), and the lost data word leaves the slot of the waiting message unchanged.
+                -- When the port serves again, the four records are written and the next record has the next number
                 disable;
                 TbMem_v.setWait(TbWaitNone);
                 enable(16#0100#, 8000, 16#0000#);
@@ -1905,11 +1906,12 @@ begin
                 N_v := to_integer(unsigned(TbStatLost));
                 K_v := TbEv_v.count(TbEvOverflow);
 
-                for i in 0 to 3 loop
+                for i in 0 to 2 loop
                     pulse(0, 10 us, 1 us);
                 end loop;
 
                 waitModel(0);
+                message(0, 30 us, cmd(5, 1, 2, 1), x"0000", 0, 8 us, stat(5), 1, 0 ns, x"0000", E2_v);
                 message(0, 30 us, cmd(6, 1, 2, 1), x"0000", 0, 8 us, stat(6), 1, 0 ns, x"0000", E_v);
                 word(0, '0', nextData(0), 40 us);
                 waitModel(0);
@@ -1919,9 +1921,11 @@ begin
                 check_value(TbStatWrIdx, "0000000000000", ERROR, "nothing written while the port is held");
                 TbMem_v.setWait(TbWaitNone);
 
-                for i in 0 to 3 loop
+                for i in 0 to 2 loop
                     checkRecord(expAct(0, 1 us), "activity record " & to_string(i) & " held while the port was held");
                 end loop;
+
+                checkRecord(E2_v, "message record held while the port was held, with its own data word");
 
                 message(1, 30 us, cmd(4, 1, 2, 1), x"0000", 0, 8 us, stat(4), 1, 0 ns, x"0000", E_v);
                 waitModel(1);
