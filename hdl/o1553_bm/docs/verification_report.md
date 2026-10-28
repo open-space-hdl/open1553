@@ -5,7 +5,9 @@
 Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit a7e0044: `python run.py -p 1 --xunit-xml
 results.xml "*o1553_bm_tb*"`, the 48 tests of `o1553_bm_tb` below, 48 passed, 0 skipped. `python run.py --compile`
 and `python lint/synth_check.py` (59 configurations, 0 failed) ran on the same commit. The faults of section 7 ran on
-b59ce8f, the four marked * again on a7e0044 (section 2).
+b59ce8f, the four marked * again on a7e0044 (section 2). With the port `Cfg_BmFiltBase` renamed `Cfg_BmFilterBase`
+(no change of function) the 48 tests ran again on a94fd09, 48 passed, 0 skipped, and `python lint/synth_check.py`
+(69 configurations with those of `o1553_core` with the BM, 0 failed).
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
