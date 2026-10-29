@@ -213,7 +213,7 @@ selector (CD-6) steers the encoder to the bus of the command and holds the other
 | `RamRdLatency_g`, `EccPipeline_g` | 1 to 4, 0 to 2 | 1, 1 | a | Read latency of the RAM and pipeline stages of the ECC decoder of the buffer memory, for the timing of the target technology |
 | `IncludeBc_g`, `IncludeBm_g` | boolean | false | b, c | Include the bus controller, the bus monitor |
 | `AllowOpenProfile_g` | boolean | false | b | The open profile of the bus controller can be selected (D25) |
-| `IncludeDbt_g` | boolean | false | d | Include the data block transfer engines |
+| `IncludeDbt_g` | boolean | false | d, e | Include the data block transfer engine: the RT engine (phase d), the BC engine (phase e) |
 
 ### Architecture decisions
 
@@ -226,7 +226,7 @@ selector (CD-6) steers the encoder to the bus of the command and holds the other
 | D5 | Fail-safe timer per bus: a transmission that lasts longer than 700 us is cut by `Bus_TxInh`; the transmitter stays inhibited until a valid command arrives on that bus. The event sets the terminal flag condition and an interrupt flag | \[MIL\] 4.4.1.3 (limit 800 us); the longest correct transmission of a terminal is 33 words, 660 us |
 | D6 | The RT starts its status word so that the time from the reference crossing of the last received word to the mid-sync crossing of the status word equals the programmed response time, measured at the core ports. The reset value is 6.0 us; the programmable range keeps the time at the bus within 4.0 to 12.0 us after the transceiver delays | \[MIL\] 4.3.3.8 is measured at point A of the bus; the core sees the bus through the receiver delay and drives it through the transmitter delay (interpretation I11) |
 | D7 | Host port: `olo_axi_lite_slave` with 32-bit data. The lower half of the address space holds the registers, the upper half the buffer memory window, one 16-bit memory word per 32-bit location (bits 15 to 0; bits 31 to 16 read 0 and are ignored on writes) | One port for all host data (P7); one 1553 word per address keeps the software simple |
-| D8 | Buffer memory: one `olo_ft_ram_sp_scrub` of 8192 words of 16 bits, shared by the host access, the RT, the BC, the BM and the initialisation (D11) in this priority through a fixed-priority arbiter, each protocol engine on a port of its own; the host access holds one access of the host and takes one cycle for it, so a request of the RT waits at most one cycle, a request of the BC as well while the RT makes none, a request of the BM only for the host access and the RT (the BC is never active beside it), and every host write reaches the memory; the scrubber works in the idle cycles | ECC and scrubbing from Open Logic (P9) for data that stays in the memory for a long time (tables, transmit data); the protocol never waits longer than one host access, so the bus timing does not depend on host activity |
+| D8 | Buffer memory: one `olo_ft_ram_sp_scrub` of 8192 words of 16 bits, shared by the host access, the RT, the BC, the BM, the data block transfer engine and the initialisation (D11) in this priority through a fixed-priority arbiter, each protocol engine on a port of its own; the host access holds one access of the host and takes one cycle for it, so a request of the RT waits at most one cycle, a request of the BC as well while the RT makes none, a request of the BM only for the host access and the RT (the BC is never active beside it), a request of the data block transfer engine of the RT for the host access, the RT and the BM, and every host write reaches the memory; the scrubber works in the idle cycles | ECC and scrubbing from Open Logic (P9) for data that stays in the memory for a long time (tables, transmit data); the protocol never waits longer than one host access, so the bus timing does not depend on host activity |
 | D9 | Buffer ownership and publication. Each T/R bit and subaddress has a control word that only the host writes (selected transmit buffer, enables) and two status words that only the core writes (published buffer, word count and broadcast flag of the last message; 16-bit message count). Receive: the RT writes the data words into the buffer that is not published and, after the message is valid, publishes that buffer and increments the message count; an invalid message leaves the published buffer unchanged. The host reads the message count, the published buffer and its data, then the message count again, and repeats the read when the count has changed (sequence lock: the core writes only into the buffer that is not published, so an unchanged count means that the data was not touched; the count wraps after 65536 messages, at least 2.8 s at the shortest message to one subaddress). Transmit: the RT latches the selected buffer when it validates the command and shows the subaddress and buffer in use in a register, set by the memory access that latches the selection and cleared after the last word of the message has been read. The host writes only a buffer that is neither selected nor in use, then switches the selection in its control word. The [user guide](user_guide.md) gives both host sequences (section 6). The one exception to the single writer: the host repairs a status word or a message count with a double error (D14) while the subaddress is illegal and no message uses it (user guide, section 7) | \[MIL\] 4.4.3.6 (an invalid message is not used); consistent multiword data for the host and for the bus (\[ECSS\] 8.5.2, 8.6.2.2e) without a lock that could stall the bus; every word has one writer, so the host and the core never update the same word |
 | D10 | Event log: a ring in the buffer memory with one record per message (command word, status word, bus, error code, word count, published buffer, 32-bit time tag), enabled per subaddress and mode code; the record is complete before the write index advances. Interrupt flags for records that request an interrupt, for the mode commands of D19 and for errors, with enables and a level output | The host learns what happened in which order without polling every subaddress; \[ECSS\] 7.x deliver primitives map to records and interrupts |
 | D11 | The reset input initialises the buffer memory: the subaddress control words, the illegal command tables (defaults of interpretation I8) and all buffers are written before the RT answers its first command. Mode code 8 and the host commands reset the protocol state, not the memory | The memory content is defined (and its ECC consistent) after power-up; status and data are valid at all times (\[MIL\] 30.5.1) |
@@ -249,6 +249,11 @@ selector (CD-6) steers the encoder to the bus of the command and holds the other
 | D28 | Message reconstruction of the BM, per bus from context and timing: command word 1 on a bus without a message in progress, the words of its format from `bcFormat` (the format function of the BC), an RT to RT transfer from a contiguous transmit command, a status word as the next command sync word within `BM_TIMEOUT` (I25). Deviations are flags of the record (no response, status address, word count, invalid word, sync, gap, superseded by a command on the other bus, own words); words outside a message and line activity without a word (`o1553_codec` CD-DE-14, an additional output of the decoders) are records of their own | Context and timing work for every profile; the format function is verified for every format and profile; the codec keeps every existing output and timing |
 | D29 | Records of the BM in a ring in the buffer memory, by pointers (base, size): message records with a header of 12 words (command and status words, flags, response times in clock cycles, sequence number, 32-bit time tag) and the data words; word and activity records of 6 words. A record is assembled in a message buffer per bus (`olo_ft_ram_sdp`) and copied in the order of completion; the write index advances after the whole record. The host keeps the read index; a record that does not fit is not written but counted, and the sequence numbers show the gap | Variable length keeps the ring efficient (a message of 32 data words takes 44 words); software never reads a record that is being overwritten. An overwrite mode and a raw word mode are roadmap candidates |
 | D30 | Selective monitoring by a filter table in the buffer memory, by pointer: a record bit and an interrupt bit per RT address, T/R bit and subaddress (256 words). The BM has its own memory port (D8) with the lowest priority of the protocol engines. Register map 0.3 adds the BM registers and the interrupt flags `BM_RECORD`, `BM_OVERFLOW` and `BM_LEVEL` | \[MIL\] 4.4.4: extract selected information; 2048 bits as registers would bloat the map, and the memory path exists |
+| D31 | Data block transfer engine: `o1553_dbt` exists with `IncludeDbt_g`; phase d brings the RT engine DB-1, phase e the BC engine DB-2. DB-1 is active while the host enables it (`DBT_CONTROL.EN`) and the BC is not active, beside the RT and the BM; it has its own memory port (D8) with the lowest priority of the protocol engines and no output to the RT, the codec or another engine | \[ECSS\] 8.6 in hardware (section 1); two steps keep each release verifiable; the lowest priority leaves the budgets of the RT, the BC and the BM unchanged |
+| D32 | DB-1 works as a host in hardware: it reads the message counts, receive status words and published buffers of the protocol subaddresses with the sequence lock of D9, writes the transmit buffers and their selection with the buffer switch of D9, and takes the frame synchronization, the reset request and the transmit buffer in use from outputs of `o1553_rt` that exist since phase a; `o1553_rt` is not changed. While DB-1 is active it is the only writer of the control words (bit 0) and transmit buffers of SA 11 to 28 and of the mode 1 subaddress: a host write there is replaced by the next write of DB-1, and the DTC and ATR pairs are consistent only as DB-1 writes them | The publication and the buffer switch give the consistency that \[ECSS\] 8.6.2.2e asks for; a released module keeps its function and its evidence; the single writer rule of D9 holds with DB-1 in the place of the host |
+| D33 | Communication frame at the RT: the time between two frame synchronization messages (mode code 17, `Rt_FrameSync`). DB-1 evaluates a DTD once, at the first frame synchronization after it, and checks the ATC at every frame synchronization while a transfer or a reset is outstanding; a DTD waiting for its frame synchronization shows in `DBT_STATUS`. Without frame synchronization messages in the bus profile no DTD is evaluated (integration constraint of the user guide) | \[ECSS\] 8.6.1.2b, 8.6.2.2m; one deterministic instant; the BC reads the DTC no earlier than the second frame (8.6.1.1n) |
+| D34 | Distributed blocks in a ring in the buffer memory, by pointers (base, size): one record per block with a header of 4 words (SIZE, mode, QoS, flags, SA, block count, sequence number, frame number) and the words of the block, the filler octet as zero. The host keeps the read index; a block that does not fit is refused: the DTC stays, the lost count and the flag `DBT_OVERFLOW` show it, and with QoS 1 the BC sees a protocol error and decides on a retry; unread records are never overwritten. Mode 1 (deep) is supported for one subaddress (`DBT_CONTROL.M1_SA`, 2 to 26) when the host enables it, up to the space of the ring and the acquisition buffer; after the reset DB-1 is a mode 0 RT. Mode 1 words are collected into the ring as they come, mode 0 segments are copied at the evaluation | \[ECSS\] 8.6.1.2b2 lets an RT support the modes it chooses; a block of 4096 bytes takes 2048 words and needs the placement of the host; a ring as D29; the retry belongs to the BC (8.6.1.1r note) |
+| D35 | Acquisition by submit: the host writes a block into the acquisition buffer and submits SIZE, QoS and mode; DB-1 writes the segments into the transmit buffers (mode 1: the next one as the RT takes the one before) and then the ATR, and refuses a submit while a transfer or a reset is outstanding. The deadlines of DB-1 (mode 1 selection and refill, mode 1 receive copy, mode 0 evaluation) are requirements with tests at the limits of the ports of higher priority; a missed deadline shows in `DBT_STATUS` and the flag `DBT_OVERFLOW`. Register map 0.4 (`ID` 0x15530004) adds the DBT registers after `BM_LOST` and the interrupt flags `DBT_BLOCK` (bit 23), `DBT_LENGTH_ERROR` (24), `DBT_ACQ_DONE` (25), `DBT_RESET` (26) and `DBT_OVERFLOW` (27); `IRQ_ENABLE` grows to 28 bits, and bits 0 to 22 keep their positions. The BC engine of phase e is planned as block transfer descriptors in the reserved words 4 to 7 of the BC descriptors, expanded by the message sequencer; that decision becomes final with the specification of phase e, since it changes `o1553_bc` | \[ECSS\] 8.6.2.2b, f; no failure of DB-1 is silent; the descriptor words were reserved for this; a change of a released module stops and is reported if an existing behaviour would change |
 
 ### Interpretations of the standards
 
@@ -282,6 +287,10 @@ specifications repeat the interpretations that concern them.
 | I23 | Set Data and Get Data timing | \[ECSS\] 8.4.1b, 8.5.1b: at the earliest after the start of the next frame; 8.4.1c, 8.5.1c: within one frame | The latch of D23 for the data the host submits; the acquisitions run in the frames the bus profile gives them; the frame guard keeps every transfer within its frame (D24) |
 | I24 | ReadStatus and ReadData primitives | \[ECSS\] 7.3.2a, 7.4.2a: OR of the status words and number of no-responses of all transfers of an identifier | Computed by the host software from the results of the descriptors of the identifier; the hardware keeps the status words and result codes per message (D21) |
 | I25 | Command and status words at a bus monitor | \[MIL\] 4.3.3.5.3.4 and the note to \[ECSS\] 6.4d: the instrumentation bit can separate a status word from a command word; \[MIL\] 4.3.3.8, 4.3.3.9: response within 4 to 12 us, time-out of the BC at least 14 us; \[MIL\] 4.3.3.5.3.3 with 4.4.3.4, and 4.3.3.5.3.8: a status word only, with message error or busy | The BM decides by context and timing, not by the instrumentation bit, whose use is optional: a command sync word where a status word is expected and within `BM_TIMEOUT` is the status word; the host sets `BM_TIMEOUT` to the time-out of the BC of the bus. A status word with message error or busy and no data words is a complete response (`o1553_bm` BM-MR-04, BM-MR-06) |
+| I26 | Correctly received bytes of a distribution | \[ECSS\] 8.6.1.2b1: with QoS 1 the RT compares the number of correctly received bytes with the bytes of the DTD | The data words of the valid messages to the data subaddresses since the previous evaluation: in mode 0 per segment, when its subaddress received a new message with the word count of the segment; in mode 1 every new message to the subaddress, in order; two bytes per word, against SIZE rounded up to even (`o1553_dbt` DB-DI-05) |
+| I27 | Size of a mode 0 block | \[ECSS\] 8.6.1.1g, 8.6.2.2g: mode 0 from SA 11 on, 64 bytes per subaddress; 8.6.2.1g1: the BC acquires at most 1024 bytes in mode 0 | SA 11 to 26 hold 1024 bytes before the protocol subaddresses 27 and 28; a mode 0 DTD with more bytes is a mode the RT does not support (8.6.1.2b2), and a mode 0 submit of more bytes is refused |
+| I28 | RT reset of the data block transfer | \[ECSS\] 8.6.1.2c: the DTC fields after an RT reset; 8.6.2.2d4: the reset flag of the ATR also signals an RT reset; the ATR after a granted reset is not specified | The activation of DB-1 and mode code 8 are RT resets: the DTC with the reset flag and all other fields zero, a reset request in the ATR. After the BC has granted the reset (ATC with the reset flag) the ATR shows the reset flag '0' with block count 0, which the BC takes as no new data (8.6.2.1g2) |
+| I29 | Broadcast and the data block transfer | \[ECSS\] 8.6.1.1e7a: block counts per RT address; the protocol words and segments go to the subaddresses of one RT | Messages with the broadcast flag carry no protocol words or segments for DB-1 |
 
 ### Clock domains and reset
 
@@ -313,13 +322,15 @@ synchronous and high-active (Open Logic convention).
 | Event signals | Protocol engines and HI-4 | Record written (write index advances), interrupt causes | Valid (one-cycle events) |
 | Register bus | HI-1 and HI-2 | Address, write data, read data | `olo_axi_lite_slave` register interface |
 | Transceiver signals | CD-1 and the transceivers | `Bus_*` ports | Logic levels |
-| Role | BC, BM and the core | BC active (D20); selects the protocol engine for the encoder and the fail-safe release, holds the RT disabled and the BM inactive. BM enabled or active (D27): refuses the start of the BC | Levels; BC active from the two role copies |
+| Role | BC, BM, DB-1 and the core | BC active (D20); selects the protocol engine for the encoder and the fail-safe release, holds the RT disabled and the BM and DB-1 inactive. BM enabled or active (D27): refuses the start of the BC | Levels; BC active from the two role copies |
+| RT state for DB-1 | RT-3, RT-4 and DB-1 | Frame synchronization pulse with the data word of mode code 17, reset request (mode code 8), transmit buffer in use; outputs of the RT since phase a (D32) | One-cycle events, levels |
 
 ## 7 Building block specifications
 
 The core has 24 building blocks in six groups. Each block lists its responsibility, the Open Logic entities it is
 built from, the clauses it owns (P1: no clause is owned twice) and its phase. Phase a is the RT (release 0.1.0),
-phase b the BC (release 0.2.0), phase c the BM (release 0.3.0), phase d the data block transfer engines.
+phase b the BC (release 0.2.0), phase c the BM (release 0.3.0), phase d the data block transfer engine of the RT,
+phase e that of the BC.
 
 | Module (`hdl/`) | Blocks | Phase |
 | --- | --- | --- |
@@ -330,7 +341,7 @@ phase b the BC (release 0.2.0), phase c the BM (release 0.3.0), phase d the data
 | `o1553_core` | Top level; from phase b the role of D20 (`o1553_core_role`), from phase c the start condition of the BC with the BM (D27) | a, b, c |
 | `o1553_bc` | BC-1 to BC-3 | b |
 | `o1553_bm` | BM-1 | c |
-| `o1553_dbt` | DB-1, DB-2 | d |
+| `o1553_dbt` | DB-1 (phase d), DB-2 (phase e, D35) | d, e |
 
 ### 7.1 Bus interface
 
@@ -393,15 +404,16 @@ The decoders report line activity in which they recognise no sync half not as a 
 of MIL 4.4.1.1a) but, from phase c, as a separate event with its duration (`o1553_codec` CD-DE-14), which the bus
 monitor records; the word events and all other outputs of the codec are unchanged.
 
-### 7.6 Data block transfer (phase d)
+### 7.6 Data block transfer (phases d and e)
 
 | ID | Block | Responsibility | Open Logic | Clauses | Phase |
 | --- | --- | --- | --- | --- | --- |
-| DB-1 | RT engine | Distribution (DTD and DTC on SA 27, reassembly from flat or deep subaddressing) and acquisition (ATR and ATC on SA 28, segmentation), block counters, quality of service, protocol reset, block queues to the host | none | \[ECSS\] 7.5 (RT side), 8.6.1.2, 8.6.2.2 (except e) | d |
-| DB-2 | BC engine | Distribution and acquisition transfers per RT, polling of ATR, confirmations, block counters, error reporting | none | \[ECSS\] 7.5 (BC side), 8.6.1.1, 8.6.2.1 | d |
+| DB-1 | RT engine | Distribution (DTD and DTC on SA 27, reassembly from flat or deep subaddressing into a ring of blocks) and acquisition (submitted blocks, segmentation, ATR and ATC on SA 28), block counts, quality of service, protocol resets including the reset services command of SA 1R word 1, deadlines; works on the buffer memory as a host in hardware (D31 to D35) | none | \[ECSS\] 7.5 (RT side), 8.6.1.2, 8.6.2.2 (except e) | d |
+| DB-2 | BC engine | Distribution and acquisition transfers per RT, polling of ATR, confirmations, block counters, error reporting; planned as block transfer descriptors expanded by the message sequencer of the BC (D35) | none | \[ECSS\] 7.5 (BC side), 8.6.1.1, 8.6.2.1 | e |
 
-Before phase d, the host software of an RT runs the data block transfer protocol on the buffers of SA 11 to 28; the
-publication of D9 provides the consistent DTD and ATR words that the protocol needs.
+Without `IncludeDbt_g`, or while DB-1 is not enabled, the host software of an RT runs the data block transfer protocol
+on the buffers of SA 11 to 28 as in release 0.3; the publication of D9 provides the consistent DTD and ATR words that
+the protocol needs.
 
 ### 7.7 Buffer memory map
 
@@ -414,7 +426,7 @@ The buffer memory holds 8192 words of 16 bits. Phase a uses these regions; the a
 | Illegal command tables | 256 | Per T/R bit and subaddress, 4 words: masks of the legal word counts for own and for broadcast commands (2 words each); the entries of subaddress 31 hold the mode code legality (I8) |
 | Subaddress buffers | 4096 | Two buffers of 32 words per T/R bit and subaddress |
 | Event log | 2048 | Ring of records (D10) |
-| Reserved | 1536 | BC bus profile of a core that runs as RT (D21), ring and filter table of the BM (D29, D30), as the host divides it |
+| Reserved | 1536 | BC bus profile of a core that runs as RT (D21), ring and filter table of the BM (D29, D30), ring and acquisition buffer of DB-1 (D34, D35), as the host divides it |
 
 In the BC role only the event log keeps its region: the BC uses the rest of the memory as its bus profile points to it
 (D21, `o1553_bc` architecture section 4).
@@ -461,6 +473,10 @@ names its clauses, so the traceability matrix of section 10 is checked by `tools
   programmable bit rate deviation, zero-crossing deviation, rise and fall times and gaps; it injects every word
   validation error of \[MIL\] 4.4.1.1 (sync, Manchester, bit count, parity) and timing errors (gaps, late data words);
   it decodes and time-stamps every word the core sends and measures response times and transmission lengths.
+- The protocol model of the data block transfer (phase d) is behavioural VHDL in `tb/` that runs the BC side of
+  \[ECSS\] 8.6 on the bus model. It is written from the text of \[ECSS\] 7.5, 8.6 and 8.7.3 and the bit numbering of I3
+  only, never from the specification or the architecture of `o1553_dbt`, and its header names these clauses as its
+  sources.
 - Simulators: GHDL for every test; QuestaSim for code coverage and for the release regression.
 
 ### Rules
@@ -631,14 +647,14 @@ lists the requirements and test cases of every clause.
 | 8.4.1a to d | Set Data, BC | BC-2 |  | b | Unit |
 | 8.5.1a to d | Get Data, BC | BC-2 |  | b | Unit |
 | 8.5.2a | Get Data, refresh of RT output buffers | RT-4 (D9, publication) | host application | a | Core |
-| 8.6.1.1a to r | Data distribution, BC | DB-2 |  | d | Unit |
+| 8.6.1.1a to r | Data distribution, BC | DB-2 |  | e | Unit |
 | 8.6.1.2a to f | Data distribution, RT | DB-1 | RT-4 | d | Unit |
-| 8.6.2.1a to k | Data acquisition, BC | DB-2 |  | d | Unit |
+| 8.6.2.1a to k | Data acquisition, BC | DB-2 |  | e | Unit |
 | 8.6.2.2a to d, f to m | Data acquisition, RT | DB-1 | RT-4 | d | Unit |
 | 8.6.2.2e | Consistent acquisition transfer request | RT-4 (D9) |  | a | Unit |
 | 8.7.1a to e | RT monitoring | RT-6 (I14) | HI-2 | a | Unit |
 | 8.7.2a to d | RT health data word | RT-6 (I3) | HI-2 | a | Unit |
-| 8.7.3a to h | Terminal configuration commands | RT-6 (I3, I14) | HI-4 | a | Unit |
+| 8.7.3a to h | Terminal configuration commands | RT-6 (I3, I14) | HI-4, DB-1 | a | Unit |
 | 8.7.4a, b | Data wrap-around, RT | RT-4 |  | a | Unit |
 | 8.7.4c | Data wrap-around, BC | BC-2 |  | b | Core |
 | 9.1a, 9.2a, 9.3a, b | Test and verification of the data bus system | Out of scope (project); the verification of the core follows section 9 |  |  |  |
@@ -650,7 +666,8 @@ lists the requirements and test cases of every clause.
 | a | Foundations (repository, common package, bus model, regression and CI); `o1553_codec`; `o1553_host` with the generated register map; `o1553_rt`; `o1553_core` with core tests, the compliance matrix and the synthesizability check | 0.1.0, TRL 3 |
 | b | `o1553_bc`; its registers and memory port in `o1553_host`; the role in `o1553_core` (`o1553_core_role`, D20) | 0.2.0, TRL 3 |
 | c | `o1553_bm`; the event of line activity without a word in `o1553_codec` (CD-DE-14); its registers and memory port in `o1553_host`; its place in `o1553_core` (D27) | 0.3.0, TRL 3 |
-| d | `o1553_dbt` | 0.4.0 |
+| d | `o1553_dbt` with the RT engine DB-1; its registers (register map 0.4) and memory port in `o1553_host`; its place in `o1553_core`; the protocol model of the data block transfer in `tb/` | 0.4.0 |
+| e | The BC engine DB-2 (block transfer descriptors of `o1553_bc`, D35, final with its specification); the RT side of the protocol in the RT model of `tb/` | 0.5.0 |
 
 The hardware test with transceivers on a dual-redundant bus as part of a reference system of the family (TRL 4)
 follows when a target board is selected; the board adapter (transceiver pins, address straps of \[ECSS\] 5.5.3c with
