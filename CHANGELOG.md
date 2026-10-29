@@ -4,6 +4,29 @@ The notable changes of Open1553. The versions follow semantic versioning: 0.y.z 
 version for an incompatible change of ports, generics or the register map, a minor version for a feature and a patch
 version for a fix.
 
+## [0.3.0] - 2026-10-29
+
+The bus monitor: `o1553_bm` records the traffic of both buses into a ring in the buffer memory: every message,
+reconstructed from the words and their timing with flags for its deviations, each word outside a message and each
+line activity without a word, selected by a filter table per RT address, T/R bit and subaddress (MIL-STD-1553B 4.4.4).
+With `IncludeBm_g` it runs alone or beside the remote terminal, never beside the bus controller: a start of the BC is
+refused while the BM is enabled or active. TRL 3 for the remote terminal, the bus controller and the bus monitor:
+verified by simulation (GHDL and QuestaSim, code coverage). The data block transfer engines follow in phase d.
+
+### Added
+
+- `o1553_bm`; generic `IncludeBm_g`; ports `ErrInj_BmBitFlip`, `ErrInj_BmValid`.
+- `o1553_codec`: the event of line activity without a word (`Rx_NoWord`, `Rx_NoWordLen`); every other output and its
+  timing unchanged.
+- Register map 0.3 (`ID` 0x15530003): the BM registers 0x009C to 0x00C4, the flags `BM_RECORD`, `BM_OVERFLOW` and
+  `BM_LEVEL` of `IRQ_FLAGS` (bits 20 to 22, `IRQ_ENABLE` widened to 23 bits), `CORE_STATUS` bit `BM_INCLUDED`; a
+  third memory port of the buffer memory for the BM, served after the RT and the BC.
+- User guide: the bus monitor (sections 6.15 to 6.18, 8.6), its protection scope and conformance.
+
+### Changed
+
+- The start condition of the BC includes `BM_CONTROL.EN` and the activity of the BM (`o1553_core_role`).
+
 ## [0.2.0] - 2026-10-28
 
 The bus controller: `o1553_bc` with communication frames with and without time synchronization (ECSS-E-ST-50-13C

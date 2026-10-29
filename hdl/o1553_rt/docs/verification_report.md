@@ -8,9 +8,10 @@ are those of release 0.1.0 (0358bc8): `python run.py -p 2 --xunit-xml results.xm
 tests on the same commit. The checks of the testbench in section 7 ran on 0358bc8: 92 of 92 faults of the first
 table and 21 of 21 faults of the code coverage review detected.
 
-The regression of release 0.2.0 (916b2f4) passes in GHDL, 331 of 331 tests, 0 skipped, and in QuestaSim with
-code coverage and in the optimised run without it, 331 of 331 tests each, 0 skipped; section 6 gives the code
-coverage.
+The regression of release 0.3.0 (a2724fb) passes in GHDL, 424 of 424 tests, 0 skipped, and in QuestaSim with code
+coverage and in the optimised run without it, 424 of 424 tests each, 0 skipped. The run with code coverage took
+`o1553_bm_tb` and `o1553_core_tb` on a2724fb and the other testbenches on 42a9d29, which differs from a2724fb only in
+`hdl/o1553_bm` ([coverage](../../../docs/coverage.md), section 2); section 6 gives the code coverage.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
@@ -109,7 +110,7 @@ Every bin of the coverpoints of the verification plan (section 5) is reached, an
 
 ## 6. Code coverage
 
-Statement, branch and state machine coverage of release 0.2.0 is collected with QuestaSim and reported in
+Statement, branch and state machine coverage of release 0.3.0 is collected with QuestaSim and reported in
 [docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss. The recovery branches
 of the state machines are marked as excluded (`coverage off`), since they cannot be reached through the ports.
 
