@@ -29,7 +29,7 @@ terminal, the bus controller and the bus monitor to its requirements and test ca
 hardware and has no flight heritage; see [what the levels mean](https://openspacehdl.org/trl/) and the steps to the
 next level in the [roadmap](docs/roadmap.md#technology-readiness). The [user guide](docs/user_guide.md) describes the
 integration, the programming sequences of the host and the conformance. The data block transfer engines follow in
-phase d.
+phases d (RT) and e (BC).
 
 ## Documentation
 

@@ -4,4 +4,5 @@ hdl/o1553_host
 hdl/o1553_rt
 hdl/o1553_bc
 hdl/o1553_bm
+hdl/o1553_dbt
 hdl/o1553_core

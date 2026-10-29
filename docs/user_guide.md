@@ -1195,9 +1195,9 @@ ECSS-E-ST-50-13C services, and with `IncludeBm_g` contains a bus monitor that ru
 terminal. It implements every RT, BC and BM clause of MIL-STD-1553B (Notice 2) and of the data link layer of
 ECSS-E-ST-50-13C, the digital part of the physical layer, and the ECSS services listed in section 10.4. The
 requirements of ECSS-E-ST-50-13C on a bus controller hold with the ECSS profile of the BC, its reset value (section
-6.13). The data block transfer engines are phase d; the clauses that need them are not implemented in this release.
-The analogue parts of the bus (transceivers, transformers, stubs, cables, connectors) are outside the core. The
-[compliance matrix](compliance.md) lists the requirements and test cases of every clause.
+6.13). The data block transfer engines are phases d (RT) and e (BC); the clauses that need them are not implemented
+in this release. The analogue parts of the bus (transceivers, transformers, stubs, cables, connectors) are outside
+the core. The [compliance matrix](compliance.md) lists the requirements and test cases of every clause.
 
 ### 10.2 MIL-STD-1553B
 
@@ -1253,7 +1253,7 @@ The selection of ECSS Annex A, Table A-1, for an RT and a BC with Open1553 0.3.0
 | Time synchronization | 8.2.2.1a to g, 8.2.2.2a to c, 7.1.2a | RT side implemented: mode code 1 with `Rt_TimeSync` and the flag `TIME_SYNC`; the order of time message and synchronisation (8.2.2.2d) belongs to the host application. BC side implemented: mode code 1 in broadcast `BC_TS_DELAY` after the tick of the time master, from `Bc_TimeTick` or `BC_COMMAND.TICK` (I15, section 6.12) |
 | Communication synchronization | 8.3.1.1a to l, 8.3.1.2a, b, 8.3.2.1a to h, 8.3.2.2a, b, 8.3.3a to c, 7.2.1a | RT side implemented: mode code 17 with `Rt_FrameSync`, `SYNC_DATA`, the frame number in subaddress 1 transmit word 1. BC side implemented: frames with time synchronization (the second method of 8.3.1.1c: the last frame ends at the tick) and without, the frame synchronization message, `Bc_FrameSync` with `Bc_FrameNum` (I16, I17), the accurate message transfer with timed slots (section 6.13) |
 | Set data, get data | 8.4, 8.5, 7.3, 7.4 | RT side: receive and transmit subaddresses with consistent buffers (8.5.2a, sections 6.3 and 6.4). BC side implemented: descriptors with two buffers, the latch at the end of each frame (D23), the frame guard, the results per message; the ReadStatus and ReadData values follow from the results in the host software (I23, I24, section 6.14) |
-| Data block transfer | 8.6 | Consistent acquisition transfer request (8.6.2.2e) implemented; the transfer engines of the RT and the BC are phase d, until then the host software runs the protocol |
+| Data block transfer | 8.6 | Consistent acquisition transfer request (8.6.2.2e) implemented; the transfer engines of the RT and the BC are phases d and e, until then the host software runs the protocol |
 | Terminal management | 8.7.1 to 8.7.4 | RT side implemented: RT health word (I3), terminal configuration commands (I14), data wrap-around. BC side of the data wrap-around (8.7.4c) implemented: a BC to RT and an RT to BC message on subaddress 30 in one list; the host compares the words (section 6.13) |
 
 ### 10.5 Managed parameters
@@ -1280,7 +1280,7 @@ Values of the managed parameters of ECSS Annex A, Table A-2, that concern the co
 | Time to copy the frame number to subaddress 1 transmit | None: current from the presentation cycle of mode code 17 on |
 | Use of the accurate message transfer; message delays | Timed slots with a start time of 0 to 2^20 - 1 us after the frame start, exact to the clock cycle at the core ports (section 6.13) |
 | Output data buffer refresh time | The host's sequence of section 6.4; a new buffer is sent from the next transmit command after the control word write |
-| Deep or flat subaddressing for data distribution | Host software until the engines of phase d |
+| Deep or flat subaddressing for data distribution | Host software until the engines of phases d and e |
 
 ### 10.6 Interpretations
 
