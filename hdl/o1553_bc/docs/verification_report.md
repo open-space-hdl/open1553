@@ -8,9 +8,10 @@ tests of `o1553_bc_tb` below. TC-BC-06 ran again with the check of the memory po
 1 of 1 passed, 0 skipped. The checks of the testbench in section 7 ran on adfd986 and 51a46de, the faults of the
 later rows on f498f9e, 60643e7, 53e9da7 and 4964636.
 
-The regression of release 0.2.0 (916b2f4) passes in GHDL, 331 of 331 tests, 0 skipped, and in QuestaSim with
-code coverage and in the optimised run without it, 331 of 331 tests each, 0 skipped; section 6 gives the code
-coverage.
+The regression of release 0.3.0 (a2724fb) passes in GHDL, 424 of 424 tests, 0 skipped, and in QuestaSim with code
+coverage and in the optimised run without it, 424 of 424 tests each, 0 skipped. The run with code coverage took
+`o1553_bm_tb` and `o1553_core_tb` on a2724fb and the other testbenches on 42a9d29, which differs from a2724fb only in
+`hdl/o1553_bm` ([coverage](../../../docs/coverage.md), section 2); section 6 gives the code coverage.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
@@ -109,7 +110,7 @@ Every bin of the coverpoints of the verification plan (section 5) is reached, an
 
 ## 6. Code coverage
 
-Statement, branch and state machine coverage of release 0.2.0 is collected with QuestaSim and reported in
+Statement, branch and state machine coverage of release 0.3.0 is collected with QuestaSim and reported in
 [docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss. The recovery branches
 of the state machines are marked as excluded (`coverage off`), since they cannot be reached through the ports.
 
