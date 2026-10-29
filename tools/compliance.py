@@ -16,8 +16,9 @@ when its owner, every module also involved (column "Also involved") and every mo
 to it have a testbench, and partly verified otherwise, planned for the phase of the modules without a testbench (the
 earliest phase of the clauses they own). A test case of a plan may be planned for a later phase, marked in its ID
 cell: "`test_x` (TC-CORE-15, phase b)". It covers its requirements but needs no testbench yet and does not count as
-run: a clause with a requirement that only planned test cases cover is partly verified, planned for that phase. With
---check the file is not written; the exit code is 1 when docs/compliance.md differs from the generated text, when a
+run: a clause with a requirement that only planned test cases cover is partly verified, planned for that phase. A
+clause of a phase later than the phase in development (PHASE) counts its owner modules as without a testbench: it is
+planned for its phase, or partly verified when run test cases trace to it, and never verified. With --check the file is not written; the exit code is 1 when docs/compliance.md differs from the generated text, when a
 clause owned by a tested module has no test case, when a requirement of a tested module has no test case, when a
 test case of a plan is not run by a testbench, or when a test case marked for a later phase is already run by one.
 """
@@ -33,6 +34,9 @@ OUT = ROOT / "docs" / "compliance.md"
 # Building block prefix of the architecture -> module
 MODULES = {"CD": "o1553_codec", "RT": "o1553_rt", "HI": "o1553_host", "BC": "o1553_bc", "BM": "o1553_bm",
            "DB": "o1553_dbt"}
+# Phase in development: a clause of a later phase counts its owner modules as without a testbench (o1553_dbt implements
+# DB-1 in phase d and DB-2 in phase e)
+PHASE = "d"
 STANDARDS = {"MIL": "MIL-STD-1553B", "ECSS": "ECSS-E-ST-50-13C"}
 SECTIONS = {"MIL": "### 10.1 ", "ECSS": "### 10.2 "}
 REQ_ID_RE = re.compile(r"^[A-Z0-9]+(-[A-Z0-9]+)*-\d{2}$")
@@ -237,7 +241,9 @@ def main():
         "with a requirement that traces to it have a testbench, and partly verified while one of them has none; the",
         "phase is then that of the modules without a testbench. A test case that its plan marks for a later phase",
         "counts as planned: a clause with a requirement that only such test cases cover is partly verified, planned for",
-        "that phase. The interpretations of the standards are listed in section 6 of the architecture.",
+        f"that phase. Phase {PHASE} is in development: a clause of a later phase counts its owner modules as without a",
+        "testbench, so it is planned for its phase, or partly verified when test cases of an earlier phase trace to it; it",
+        "is never verified. The interpretations of the standards are listed in section 6 of the architecture.",
     ]
     missing = []
     counts = {}
@@ -255,6 +261,9 @@ def main():
             test_ids = sorted({t for t, ids in tests.items() if ids & set(req_ids)}, key=lambda t: (test_key(t), t))
             run_ids = [t for t in test_ids if owners.get(t) in tested and t not in planned]
             modules = owner_modules(owner)
+            # A clause of a later phase than the one in development: its owner modules count as without a testbench
+            later_row = bool(phase) and phase > PHASE
+            row_tested = tested - set(modules) if later_row else tested
             # Modules that the clause involves: owner, column "Also involved", and the modules of its requirements
             involved = set(owner_modules(f"{owner} {contrib}")) | {reqs[r][0] for r in req_ids}
             # Requirements of the clause whose test cases are all planned for a later phase
@@ -264,19 +273,20 @@ def main():
                 status = "Out of scope"
             elif owner.startswith("User guide"):
                 status = "User guide"
-            elif run_ids and level == "Target":
+            elif run_ids and level == "Target" and not later_row:
                 status = "Interface verified; target hardware"
-            elif run_ids and (involved - tested or later_reqs):
+            elif run_ids and (involved - row_tested or later_reqs):
                 # The requirements of tested modules are verified; a module the clause involves has no testbench yet,
                 # or a requirement has only test cases of a later phase: planned for that phase
-                later = sorted(({module_phase.get(m, phase) for m in involved - tested} | later_tests) - {""})
+                later = sorted(({phase if later_row and m in modules else module_phase.get(m, phase)
+                                 for m in involved - row_tested} | later_tests) - {""})
                 status = (f"Partly verified; planned (phase{'s' if len(later) > 1 else ''} {', '.join(later)})"
                           if later else "Partly verified; planned")
             elif run_ids:
                 status = "Verified"
             elif later_tests:
                 status = f"Planned (phase{'s' if len(later_tests) > 1 else ''} {', '.join(sorted(later_tests))})"
-            elif modules and not set(modules) & tested:
+            elif modules and not set(modules) & row_tested:
                 status = f"Planned (phase {phase})" if phase else "Planned"
             else:
                 status = "Not traced"

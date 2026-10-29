@@ -75,7 +75,7 @@ Terms used below:
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |
-| DB-DI-01 | At the first frame synchronization after a received DTD, DB-1 shall evaluate that DTD once, against the DTC it maintains (D33). Without a frame synchronization no DTD shall be evaluated. | ECSS 8.6.1.2b |
+| DB-DI-01 | At the first frame synchronization after a received DTD, DB-1 shall evaluate that DTD once, against the DTC it maintains (D33). Without a frame synchronization no DTD shall be evaluated. A DTD whose frame synchronization comes while the evaluation of the frame before still runs shall not be evaluated; `Stat_DbtLate` and the event "overflow" shall show it. | ECSS 8.6.1.2b |
 | DB-DI-02 | A DTD with the reset flag '1' shall set the DTC to the reset flag '1', the error flag '0' and SIZE, mode, SA and block count copied from the DTD; a block collected since the previous evaluation shall be discarded; the event "reset" shall be given. | ECSS 8.6.1.2b3, c |
 | DB-DI-03 | A DTD with the reset flag '0' and a mode that DB-1 does not support shall be ignored and the DTC kept: mode 1 while `Cfg_DbtM1En` = '0' or with an SA other than `Cfg_DbtM1Sa`, and mode 0 with `B` above 1024 (I27). | ECSS 8.6.1.2b2 |
 | DB-DI-04 | A DTD with the reset flag '0', a supported mode and the block count of the DTC shall be ignored and the DTC kept (no new data). | ECSS 8.6.1.2b1d |
@@ -111,7 +111,7 @@ Terms used below:
 | --- | --- | --- |
 | DB-RG-01 | The ring shall be the `S` words from `Cfg_DbtRingBase` (`S` = `Cfg_DbtRingSize`, 64 to 8192 words); ring word `i` is memory word `Cfg_DbtRingBase` + `i` modulo 8192. A block record (4 header words and `W` data words, architecture section 4.2) shall be written at ring words `w` to `w` + `L` - 1 modulo `S` (`w` the write index). The filler octet of an odd `B` shall be written as zero. | ECSS 8.6.1.2d |
 | DB-RG-02 | A record shall be written only when it fits: `L` <= `S` - 1 - ((`w` - `Cfg_DbtRdIdx`) modulo `S`), with the read index of the host in `Cfg_DbtRdIdx`, which acts at once. The write index (`Stat_DbtWrIdx`) shall advance by `L` modulo `S` only after every word of the record has been written. | none |
-| DB-RG-03 | DB-1 shall write only ring words, the transmit buffers and control words of DB-EN-04, and read only the descriptors and buffers of the subaddresses of section 2.3, the control words it changes and the acquisition buffer (`W` words at `Cfg_DbtAcqBase`). | none |
+| DB-RG-03 | DB-1 shall write only ring words, the transmit buffers and control words of DB-EN-04, and read only the descriptors and buffers of the subaddresses of section 2.3, the control words it changes, the acquisition buffer (`W` words at `Cfg_DbtAcqBase`) and ring words. | none |
 | DB-RG-04 | Each delivered record shall carry a sequence number, counting the delivered records modulo 2^16 from 0 at the activation. The lost count (`Stat_DbtLost`, 16 bits) shall saturate and be cleared by `Cmd_DbtClr`. | none |
 
 ### 2.8 Timing
@@ -120,8 +120,8 @@ Terms used below:
 | --- | --- | --- |
 | DB-TM-01 | In mode 1 acquisition, with transmit commands to the mode 1 subaddress at the shortest intermessage gap (4 us) and every memory port of higher priority loaded to its limit (architecture section 7), every segment shall be transmitted in its order, each once. | ECSS 8.6.2.2j to l |
 | DB-TM-02 | In mode 1 distribution, with receive messages to the mode 1 subaddress at the shortest intermessage gap and the RT and the host loading their memory ports to their limits, the words of every message shall be taken (DB-WA-02) before the next message to the subaddress is published; with the BM active and loading its port to its limit as well, from a clock frequency of 20 MHz (architecture section 7). | ECSS 8.6.1.2b1, f |
-| DB-TM-03 | Under the same load, the counts of DB-WA-05 shall be read, and in the evaluation of a DTD each segment of a mode 0 block of up to 1024 bytes taken, before a new message to its subaddress can be published after the frame synchronization. | ECSS 8.6.1.2b |
-| DB-TM-04 | When a deadline of DB-TM-01 to DB-TM-03 is missed (the RT takes a transmit buffer whose next segment is not yet written; a receive count changes during the sequence lock of DB-WA-02, or advances by two or more between two watch rounds), DB-1 shall set `Stat_DbtLate` and give the event "overflow"; the missed message contributes no correctly received bytes (DB-DI-05). | none |
+| DB-TM-03 | Under the load of DB-TM-02 (with the BM active, from a clock frequency of 20 MHz), the counts of DB-WA-05 shall be read, and in the evaluation of a DTD each segment of a mode 0 block of up to 1024 bytes taken, before a new message to its subaddress can be published after the frame synchronization. | ECSS 8.6.1.2b |
+| DB-TM-04 | When a deadline of DB-TM-01 to DB-TM-03 is missed (the RT takes a transmit buffer whose next segment is not yet written; a receive count changes during the sequence lock of DB-WA-02, or advances by two or more between two watch rounds), DB-1 shall set `Stat_DbtLate` and give the event "overflow"; the missed message contributes no correctly received bytes (DB-DI-05). A missed deadline may also cost the mode 1 block of the next frame: when a block of QoS '1' is refused after the evaluation has reserved its record space, the mode 1 collection of the next frame shall be dropped and that block refused and counted as DB-DI-08 states, the DTC unchanged and the ring contiguous (architecture section 5.1). | none |
 
 ### 2.9 Events
 
@@ -171,9 +171,11 @@ of a block and its DTD within one communication frame, one DTD per frame, and re
 frame after the DTD (ECSS 8.6.1.1a, m, n). It polls the ATR, acquires a block in one frame and sends the ATC in that
 frame or by the second frame after it, and resets the acquisition protocol at its start with the reset services
 command (ECSS 8.6.2.1c to j, 8.7.3h). It sends a frame synchronization message at the start of every frame (ECSS 8.3.1,
-8.3.2); DB-1 needs it, and evaluates nothing without it (user guide, integration constraints). Messages follow each
-other with a gap of at least 4 us (MIL 4.3.3.7); a transmit command is followed by the status word and the data words
-of the RT, a receive command by the data words of the BC.
+8.3.2); DB-1 needs it, and evaluates nothing without it (user guide, integration constraints). It sends the segments
+of a mode 0 block in the order of their subaddresses, from SA 11 on (ECSS 8.6.1.1g); the deadlines of DB-TM-03 rest
+on this order, and another order may miss them, which `Stat_DbtLate` shows. A frame is longer than the evaluation of
+its block (architecture section 7). Messages follow each other with a gap of at least 4 us (MIL 4.3.3.7); a transmit
+command is followed by the status word and the data words of the RT, a receive command by the data words of the BC.
 
 ### 4.2 Remote terminal
 

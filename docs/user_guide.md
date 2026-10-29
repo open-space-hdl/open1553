@@ -1184,6 +1184,10 @@ active: the BM takes the memory only when neither a host access nor the RT does.
 | The filter table, `BM_TIMEOUT`, `BM_RING_BASE`, `BM_RING_SIZE`, `BM_FILTER_BASE` and the bits of `BM_CONTROL` other than `EN` written while the BM is inactive, and `BM_READ_INDEX` = 0 before `EN` is set | The BM takes them at its start and starts the ring at write index 0 (section 6.15) |
 | Every bus that the BM monitors enabled in `CONTROL.BUS_EN`; `BM_TIMEOUT` set to the time-out of the bus controller of the bus | The decoder of a disabled bus reports no words; the response window of the BM (section 4.3, I25) |
 | The ring of the BM served before it fills | A record that does not fit is lost and counted (section 6.18) |
+| With the data block transfer engine of the RT (`IncludeDbt_g`), the bus profile of the BC sends a frame synchronization message (mode code 17) at the start of every frame | The engine evaluates a DTD and checks the ATC only at a frame synchronization; without it no block is delivered and no acquisition ends (D33, `o1553_dbt` DB-DI-01) |
+| With the engine beside the BM, `ClkFreq_g` at least 20 MHz | The receive deadlines of the engine with the BM at its load limit (`o1553_dbt` DB-TM-02, DB-TM-03, architecture section 7); a missed deadline shows in `DBT_STATUS.LATE` and the flag `DBT_OVERFLOW`, and may also cost the mode 1 block of the next frame (DB-TM-04) |
+| The BC sends the segments of a mode 0 block in the order of their subaddresses from SA 11 on; a frame lasts longer than the evaluation of its block | The deadlines of the copy of a mode 0 block rest on this order (`o1553_dbt` specification section 4.1) |
+| While the engine is active, the host writes no control word and no transmit buffer of SA 11 to 28 | The engine is their only writer; a host write is replaced by the next write of the engine (D32) |
 
 ## 10. Conformance
 
