@@ -144,7 +144,7 @@ that phase. The interpretations of the standards are listed in section 6 of the 
 | 6.2.1.2.5 | Terminal status word | RT-2 | BC-EV-03, BC-RV-03, BC-RV-04, BC-RV-05, RT-ST-01, RT-ST-03 | TC-BC-03, TC-BC-04, TC-BC-12, TC-BC-20, TC-RT-10, TC-RT-13 | Verified |
 | 6.2.2a | Messages, BC response time-out, no RT to RT | RT-1 (I1) | BC-PC-02, BC-TM-02, HI-RF-06, RT-MF-01, RT-MF-02 | TC-BC-11, TC-BC-18, TC-HI-15, TC-RT-03, TC-RT-04 | Verified |
 | 6.3a | Terminal operation | RT-1 | BC-RV-01, BC-RV-02, CORE-BM-01, RT-CV-01, RT-SU-01 | TC-BC-12, TC-CORE-22, TC-CORE-23, TC-CORE-24, TC-RT-01, TC-RT-11, TC-RT-18, TC-RT-21 | Verified |
-| 6.4a to d | Subaddress usage | RT-4 (I8) | BC-PC-02, RT-BF-03, RT-SV-01, RT-SV-05 | TC-BC-18, TC-RT-14, TC-RT-15 | Verified |
+| 6.4a to d | Subaddress usage | RT-4 (I8) | BC-PC-02, DB-CF-03, RT-BF-03, RT-SV-01, RT-SV-05 | TC-BC-18, TC-DB-01, TC-DB-03, TC-RT-14, TC-RT-15 | Partly verified; planned (phase d) |
 | 6.5a | No automatic retries | BC-2 | BC-MF-09 | TC-BC-13 | Verified |
 | 7.1.1a | TimeData primitive | RT-6 (deliver) | BC-TD-01, HI-EV-03, RT-EV-02, RT-SV-02 | TC-BC-19, TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-11, TC-RT-15, TC-RT-16 | Verified |
 | 7.1.2a | TimeSynchronize primitive | RT-6 (deliver) | HI-EV-03, RT-EV-02, RT-IF-07, RT-SV-03 | TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-06, TC-RT-11, TC-RT-15, TC-RT-16 | Verified |
@@ -165,8 +165,8 @@ that phase. The interpretations of the standards are listed in section 6 of the 
 | 8.4.1a to d | Set Data, BC | BC-2 | BC-DX-01, BC-DX-03, BC-DX-04, BC-EV-01, BC-LA-01, BC-LA-02, BC-LA-03, BC-MF-01, BC-PR-03, BC-RV-04, BC-SL-06, CORE-BC-01 | TC-BC-06, TC-BC-07, TC-BC-12, TC-BC-16, TC-BC-17, TC-BC-20, TC-CORE-15 | Verified |
 | 8.5.1a to d | Get Data, BC | BC-2 | BC-DX-02, BC-DX-03, BC-DX-04, BC-EV-01, BC-LA-01, BC-MF-02, BC-PR-03, BC-RV-04, BC-RV-06, BC-SL-06 | TC-BC-06, TC-BC-07, TC-BC-08, TC-BC-12, TC-BC-15, TC-BC-16, TC-BC-17, TC-BC-20, TC-BC-21, TC-BC-23 | Verified |
 | 8.5.2a | Get Data, refresh of RT output buffers | RT-4 (D9, publication) | CORE-BO-01, RT-BF-01 | TC-CORE-08, TC-RT-03, TC-RT-19 | Verified |
-| 8.6.1.1a to r | Data distribution, BC | DB-2 | - | - | Planned (phase e) |
-| 8.6.1.2a to f | Data distribution, RT | DB-1 | DB-CF-03, DB-DI-01, DB-DI-02, DB-DI-03, DB-DI-05, DB-DI-08, DB-DI-09, DB-EN-01, DB-IF-02, DB-RG-01, DB-RS-01, DB-TM-02, DB-TM-03, DB-WA-01, DB-WA-02, DB-WA-03 | TC-DB-01, TC-DB-02, TC-DB-03, TC-DB-04, TC-DB-05, TC-DB-08, TC-DB-09, TC-DB-11 | Planned (phase d) |
+| 8.6.1.1a to r | Data distribution, BC | DB-2 | DB-DI-05, DB-WA-05 | TC-DB-02, TC-DB-03, TC-DB-04 | Planned (phase e) |
+| 8.6.1.2a to f | Data distribution, RT | DB-1 | DB-CF-03, DB-DI-01, DB-DI-02, DB-DI-03, DB-DI-05, DB-DI-08, DB-DI-09, DB-DI-10, DB-EN-01, DB-IF-02, DB-RG-01, DB-RS-01, DB-TM-02, DB-TM-03, DB-WA-01, DB-WA-02, DB-WA-03, DB-WA-05 | TC-DB-01, TC-DB-02, TC-DB-03, TC-DB-04, TC-DB-05, TC-DB-08, TC-DB-09, TC-DB-11 | Planned (phase d) |
 | 8.6.2.1a to k | Data acquisition, BC | DB-2 | - | - | Planned (phase e) |
 | 8.6.2.2a to d, f to m | Data acquisition, RT | DB-1 | DB-AQ-01, DB-AQ-02, DB-AQ-03, DB-AQ-04, DB-AQ-06, DB-EN-01, DB-IF-02, DB-RS-01, DB-RS-02, DB-RS-03, DB-TM-01, DB-WA-01 | TC-DB-01, TC-DB-02, TC-DB-06, TC-DB-07, TC-DB-08, TC-DB-09, TC-DB-11 | Planned (phase d) |
 | 8.6.2.2e | Consistent acquisition transfer request | RT-4 (D9) | CORE-BO-02, DB-AQ-04, RT-BF-02 | TC-CORE-09, TC-DB-06, TC-DB-07, TC-RT-04, TC-RT-19 | Partly verified; planned (phase d) |
@@ -177,8 +177,8 @@ that phase. The interpretations of the standards are listed in section 6 of the 
 | 8.7.4c | Data wrap-around, BC | BC-2 | BC-DX-05 | TC-BC-24 | Verified |
 | 9.1a, 9.2a, 9.3a, b | Test and verification of the data bus system | Out of scope (project); the verification of the core follows section 9 | - | - | Out of scope |
 
-Clauses: interface verified; target hardware 1; out of scope 12; partly verified 2; planned 5; user guide 2; verified
-132.
+Clauses: interface verified; target hardware 1; out of scope 12; partly verified 3; planned 5; user guide 2; verified
+131.
 
 ## 3. Requirements
 
@@ -190,9 +190,9 @@ Requirements of the module specifications and the test cases that verify them.
 | `o1553_bm` | 44 | 44 | - | - |
 | `o1553_codec` | 41 | 41 | - | - |
 | `o1553_core` | 41 | 41 | - | - |
-| `o1553_dbt` | 48 | 48 | - | in specification |
+| `o1553_dbt` | 50 | 50 | - | in specification |
 | `o1553_host` | 54 | 54 | - | - |
 | `o1553_rt` | 88 | 88 | - | - |
 
-Requirements: 407; of tested modules without a test case: 0, with planned test cases only: 0; test cases of the plans
+Requirements: 409; of tested modules without a test case: 0, with planned test cases only: 0; test cases of the plans
 not run by a testbench: 0.

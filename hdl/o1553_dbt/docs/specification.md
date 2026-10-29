@@ -59,7 +59,7 @@ Terms used below:
 | DB-EN-01 | DB-1 shall be active (`Stat_DbtActive`) while `Cfg_DbtEn` = '1', the BC is not active and the buffer memory is initialised. When it becomes active it shall take `Cfg_DbtRingBase`, `Cfg_DbtRingSize`, `Cfg_DbtAcqBase`, `Cfg_DbtM1En` and `Cfg_DbtM1Sa` and keep them while it is active, start the write index and the sequence number at 0, and perform an RT reset (DB-RS-01). | ECSS 8.6.1.2c, 8.6.2.2a |
 | DB-EN-02 | While DB-1 is not active it shall make no memory request and give no event, and its state machines shall be in their idle state. | none |
 | DB-EN-03 | When DB-1 becomes inactive it shall make no further memory request after the one in progress: a block not yet delivered shall not be delivered (the write index does not advance over it), and the DTC, the ATR and the control words keep the values last written. The write index and the lost count shall keep their values until DB-1 becomes active again. | none |
-| DB-EN-04 | While DB-1 is active it shall be the only writer of the control words and transmit buffers of subaddresses 11 to 28 and of the mode 1 subaddress; it shall change only bit 0 (selected transmit buffer) of a control word and keep the other bits as read. | (D9, D32) |
+| DB-EN-04 | While DB-1 is active it shall be the only writer of the control words and transmit buffers of subaddresses 11 to 28; it shall change only bit 0 (selected transmit buffer) of a control word and keep the other bits as read (DB-FT-05 excepted). | (D9, D32) |
 
 ### 2.3 Watching the subaddresses
 
@@ -69,6 +69,7 @@ Terms used below:
 | DB-WA-02 | DB-1 shall read the words of a published receive buffer with the sequence lock of D9: the message count, the receive status word (published buffer, word count, broadcast flag), the words, and the message count again. The words shall be taken only when both counts are equal; otherwise the message is missed (DB-TM-04). A message with the broadcast flag shall not be taken (I29). | (D9); ECSS 8.6.1.2a |
 | DB-WA-03 | A new valid message to subaddress 27 receive with two data words shall be the received DTD; DB-1 shall show that a DTD waits for its evaluation (`Stat_DbtDtdPending`) until the next frame synchronization. A later DTD before that frame synchronization shall replace it. | ECSS 8.6.1.2a, b |
 | DB-WA-04 | A new valid message to subaddress 1 receive with at least two data words whose word 1 has bit 0 (bit 15 of ECSS Table 8-10, I3) set shall reset the acquisition protocol (DB-RS-02). | ECSS 8.7.3c, h |
+| DB-WA-05 | At each frame synchronization DB-1 shall read the message counts of subaddresses 11 to 26 receive; the counts of one frame synchronization are the reference of the evaluation at the next one. After the evaluation at a frame synchronization (or at once when no DTD waits) the mode 1 collection shall start again empty. | ECSS 8.6.1.1m, 8.6.1.2b |
 
 ### 2.4 Distribution
 
@@ -78,7 +79,8 @@ Terms used below:
 | DB-DI-02 | A DTD with the reset flag '1' shall set the DTC to the reset flag '1', the error flag '0' and SIZE, mode, SA and block count copied from the DTD; a block collected since the previous evaluation shall be discarded; the event "reset" shall be given. | ECSS 8.6.1.2b3, c |
 | DB-DI-03 | A DTD with the reset flag '0' and a mode that DB-1 does not support shall be ignored and the DTC kept: mode 1 while `Cfg_DbtM1En` = '0' or with an SA other than `Cfg_DbtM1Sa`, and mode 0 with `B` above 1024 (I27). | ECSS 8.6.1.2b2 |
 | DB-DI-04 | A DTD with the reset flag '0', a supported mode and the block count of the DTC shall be ignored and the DTC kept (no new data). | ECSS 8.6.1.2b1d |
-| DB-DI-05 | For a DTD with the reset flag '0', a supported mode and another block count, the correctly received bytes shall be (I26): in mode 0, the bytes of each segment `k` whose subaddress 11 + `k` received a new message since the previous evaluation with the word count of that segment; in mode 1, the data words of the new messages to the mode 1 subaddress since the previous evaluation, in their order, two bytes each, at most `W` words. | ECSS 8.6.1.2b1, e, f |
+| DB-DI-05 | For a DTD with the reset flag '0', a supported mode and another block count, the correctly received bytes shall be (I26): in mode 0, the bytes of each segment `k` whose subaddress 11 + `k` received a new message in the frame of the DTD (since the frame synchronization before it, DB-WA-05) with the word count of that segment; in mode 1, the data words of the new messages to the mode 1 subaddress in the frame of the DTD, in their order, two bytes each, at most `W` words. | ECSS 8.6.1.2b1, e, f, 8.6.1.1m |
+| DB-DI-10 | A message to the mode 1 subaddress (one of 11 to 26) shall count for one block only, in the mode of its DTD: in mode 0 as the segment of its subaddress, in mode 1 as a message of the collection. The evaluation of a DTD of mode 0 shall discard the mode 1 collection of its frame. | ECSS 8.6.1.2e, f |
 | DB-DI-06 | With QoS '0' the block shall be accepted; with QoS '1' it shall be accepted when the correctly received bytes equal `B` rounded up to even. A block with QoS '1' and another count shall not be delivered: the DTC shall get SIZE, mode, SA and block count of the DTD with the error flag '1' and the reset flag '0', and the event "length error" shall be given. | ECSS 8.6.1.2b1a to c |
 | DB-DI-07 | An accepted block shall be delivered as a record into the ring (DB-RG-01) and the DTC shall get SIZE, mode, SA and block count of the DTD with the error and reset flags '0'; the event "block" shall be given. A block of QoS '0' with fewer correctly received bytes than `B` shall be delivered with the flag "incomplete" and the words of the missing segments as found in the buffers (mode 0) or zero (mode 1). | ECSS 8.6.1.2b1a, b, d, e, f |
 | DB-DI-08 | An accepted block that does not fit into the ring (DB-RG-02) shall not be delivered and the DTC kept; the lost count shall count it and the event "overflow" shall be given (D34). | ECSS 8.6.1.2b1 |
@@ -118,7 +120,7 @@ Terms used below:
 | --- | --- | --- |
 | DB-TM-01 | In mode 1 acquisition, with transmit commands to the mode 1 subaddress at the shortest intermessage gap (4 us) and every memory port of higher priority loaded to its limit (architecture section 7), every segment shall be transmitted in its order, each once. | ECSS 8.6.2.2j to l |
 | DB-TM-02 | In mode 1 distribution, with receive messages to the mode 1 subaddress at the shortest intermessage gap and the RT and the host loading their memory ports to their limits, the words of every message shall be taken (DB-WA-02) before the next message to the subaddress is published; with the BM active and loading its port to its limit as well, from a clock frequency of 20 MHz (architecture section 7). | ECSS 8.6.1.2b1, f |
-| DB-TM-03 | In the evaluation of a DTD, under the same load, each segment of a mode 0 block of up to 1024 bytes shall be taken before a new message to its subaddress can be published after the frame synchronization. | ECSS 8.6.1.2b |
+| DB-TM-03 | Under the same load, the counts of DB-WA-05 shall be read, and in the evaluation of a DTD each segment of a mode 0 block of up to 1024 bytes taken, before a new message to its subaddress can be published after the frame synchronization. | ECSS 8.6.1.2b |
 | DB-TM-04 | When a deadline of DB-TM-01 to DB-TM-03 is missed (the RT takes a transmit buffer whose next segment is not yet written; a receive count changes during the sequence lock of DB-WA-02, or advances by two or more between two watch rounds), DB-1 shall set `Stat_DbtLate` and give the event "overflow"; the missed message contributes no correctly received bytes (DB-DI-05). | none |
 
 ### 2.9 Events
@@ -135,7 +137,7 @@ Terms used below:
 | DB-FT-02 | Every wait of DB-1 shall have the bound of section 3, and every timer shall end its wait at or beyond its limit (`>=`). | none |
 | DB-FT-03 | A protocol word (DTD, ATC, word 1 of subaddress 1), a message count or a receive status word read with a double error shall not be acted on; `Stat_DbtDed` shall be set. A word of a block read with a double error shall be written as read, and the record shall have the flag "double error". | none |
 | DB-FT-04 | A word of the acquisition buffer read with a double error before the ATR is written shall end the submitted transfer without an ATR, with the result "double error" and the event "acquisition done"; after the ATR (mode 1) the word shall be written as read and the result of the transfer shall carry the flag "double error". | none |
-| DB-FT-05 | A control word read with a double error shall be written with the new selection and the other bits '0'; `Stat_DbtDed` shall be set. | none |
+| DB-FT-05 | A control word read with a double error shall be written with the new selection in bit 0 and '0' in bits 1 to 15: no event record (bit 1) and no interrupt (bit 2) for the messages of the subaddress, bits 15 to 3 '0' as the layout has them (architecture section 6.2); `Stat_DbtDed` shall be set. | none |
 | DB-FT-06 | DB-1 shall not hold back the RT, the codec, the host or another protocol engine: its memory requests have the lowest priority of the protocol engines (D8) and it has no other output to them. | none |
 
 ### 2.11 Configuration
@@ -144,13 +146,14 @@ Terms used below:
 | --- | --- | --- |
 | DB-CF-01 | `ClkFreq_g` shall be that of the codec; DB-1 shall stop the elaboration for a `ClkFreq_g` that the codec does not accept. | none |
 | DB-CF-02 | `MemLatency_g` (1 to 8) shall be the latency of the memory port in clock cycles from the acceptance of a read to its response. | none |
-| DB-CF-03 | `Cfg_DbtRingSize` shall be bounded to 64 to 8192 words; a `Cfg_DbtM1Sa` outside 2 to 26 shall leave mode 1 unsupported; mode 1 shall be off after the reset (`Cfg_DbtM1En` reset value '0'). | ECSS 8.6.1.2b2 |
+| DB-CF-03 | `Cfg_DbtRingSize` shall be bounded to 64 to 8192 words; a `Cfg_DbtM1Sa` outside 11 to 26 (the data block subaddresses of ECSS Table 6-1) shall leave mode 1 unsupported; mode 1 shall be off after the reset (`Cfg_DbtM1En` reset value '0'). | ECSS 6.4a, 8.6.1.2b2 |
 
 ## 3. Waits and counters
 
 | Wait or counter | Start | End | Bound |
 | --- | --- | --- | --- |
 | Watch round | The previous round | The reads of DB-WA-01 | 8`H` cycles plus the waits of the memory port (architecture section 7) |
+| Frame round | Frame synchronization | The reads of DB-WA-05 | 16 reads after at most one chunk of a job of lower priority (architecture section 7) |
 | Buffer switch | A buffer to write | The buffer neither selected nor in use | One transmit message of the subaddress (at most 33 words of 40`H` cycles after its command) |
 | DTD evaluation | Frame synchronization | DTC written, record written or refused | At most 2 x 512 + 16 memory requests, each waiting for the ports of higher priority (architecture section 7) |
 | Acquisition preparation | `Cmd_DbtAcqSubmit` | ATR written | At most 2 x 512 + 16 memory requests and one buffer switch per segment |
@@ -222,7 +225,7 @@ consistent only as DB-1 writes them (D32).
 
 | Clause | Statement | Interpretation |
 | --- | --- | --- |
-| ECSS 8.6.1.2b1 | The QoS check compares the number of correctly received bytes with the number of bytes of the DTD | The data words of the valid messages to the data subaddresses since the previous evaluation, per segment with its word count in mode 0 (I26) |
+| ECSS 8.6.1.2b1 | The QoS check compares the number of correctly received bytes with the number of bytes of the DTD | The data words of the valid messages to the data subaddresses in the frame of the DTD (ECSS 8.6.1.1m), per segment with its word count in mode 0 (I26) |
 | ECSS 8.6.1.1g, 8.6.2.1g1 | Mode 0 uses SA 11 on, 64 bytes per subaddress; the BC acquires at most 1024 bytes in mode 0 | SA 11 to 26 hold 1024 bytes before the protocol subaddresses; a mode 0 DTD with more bytes is a mode DB-1 does not support (I27) |
 | ECSS 8.6.1.2b | Within the communication frame following the frame of the DTD | At the first frame synchronization after the DTD (D33) |
 | ECSS 8.6.1.2c, 8.6.2.2d4 | After an RT reset the DTC fields are zero; the ATR reset flag also signals an RT reset | The activation of DB-1 and mode code 8 are RT resets; after the reset is granted the ATR shows the reset flag '0' with block count 0, which the BC takes as no new data (I28) |
