@@ -4,6 +4,13 @@ The notable changes of Open1553. The versions follow semantic versioning: 0.y.z 
 version for an incompatible change of ports, generics or the register map, a minor version for a feature and a patch
 version for a fix.
 
+## [0.3.1] - 2026-10-29
+
+### Fixed
+
+- The compile order lists the bus monitor sources (`o1553_bm_pkg`, `o1553_bm_trk`, `o1553_bm_mem`, `o1553_bm`), so a
+  tool that analyses `compile_order.txt` builds the core.
+
 ## [0.3.0] - 2026-10-29
 
 The bus monitor: `o1553_bm` records the traffic of both buses into a ring in the buffer memory: every message,
