@@ -31,6 +31,9 @@ package o1553_core_tb_pkg is
     signal TbRtAddrPar   : std_logic                     := '1';
     signal TbErrInjFlip  : std_logic_vector(21 downto 0) := (others => '0');
     signal TbErrInjValid : std_logic                     := '0';
+    -- Error injection into the message buffers of the BM: bus b in bits 22b + 21 to 22b and bit b
+    signal TbBmErrFlip   : std_logic_vector(43 downto 0) := (others => '0');
+    signal TbBmErrValid  : std_logic_vector(1 downto 0)  := (others => '0');
 
     -- Outputs of the core
     signal TbIrq       : std_logic;
@@ -72,8 +75,10 @@ package o1553_core_tb_pkg is
     signal TbFsNum       : TbByteArr256_t := (others => x"00");
     signal TbFsNumOther  : natural        := 0;
 
-    -- Bus controller process of the host sequence tests (TC-CORE-08, TC-CORE-09)
-    type TbBcMode_t is (TbBcOff, TbBcReceive, TbBcTransmit);
+    -- Bus controller process of the host sequence tests (TC-CORE-08, TC-CORE-09) and of the load of the BM
+    -- (TC-CORE-24: receive and transmit messages of 32 data words to the core and RT to RT transfers of 32 data words
+    -- between other terminals, in turn, on both buses in turn)
+    type TbBcMode_t is (TbBcOff, TbBcReceive, TbBcTransmit, TbBcLoad);
 
     signal TbBcMode : TbBcMode_t := TbBcOff;
     signal TbBcSa   : natural    := 0;

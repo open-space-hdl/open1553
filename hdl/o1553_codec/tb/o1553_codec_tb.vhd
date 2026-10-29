@@ -6,7 +6,7 @@
 ---------------------------------------------------------------------------------------------------
 -- Description
 ---------------------------------------------------------------------------------------------------
--- Testbench of o1553_codec: the test cases TC-CD-01 to TC-CD-19 of the verification plan against the
+-- Testbench of o1553_codec: the test cases TC-CD-01 to TC-CD-21 of the verification plan against the
 -- bus model of tb/.
 --
 -- Documentation: hdl/o1553_codec/docs/verification_plan.md
@@ -368,6 +368,28 @@ begin
                             msg & ": Rx_Active rises " & to_string(R_v) & " after the start of the activity");
                 check_value(F_v >= (ActFall_c - 1) * Period_c and F_v <= ActFall_c * Period_c, ERROR,
                             msg & ": Rx_Active falls " & to_string(F_v) & " after the end of the activity");
+            end if;
+        end procedure;
+
+        -- Event n of line activity without a word of bus b (CD-DE-14) for the period of activity with the edges k
+        -- and k + 1 of Rx_Active: in the cycle in which Rx_Active falls, with the cycles of Rx_Active = '1' (all
+        -- ones when more)
+        procedure checkNoWord (
+            b   : natural;
+            k   : natural;
+            n   : natural;
+            msg : string) is
+            variable Ev_v  : NoWordEv_t;
+            variable Len_v : natural;
+        begin
+            check_value(TbEv_v.noWordCount(b), n + 1, ERROR, msg & ": one event of activity without a word");
+            if TbEv_v.noWordCount(b) = n + 1 and TbEv_v.actCount(b) >= k + 2 then
+                Ev_v  := TbEv_v.noWordGet(b, n);
+                Len_v := minimum(2 ** 16 - 1, (TbEv_v.actGet(b, k + 1) - TbEv_v.actGet(b, k)) / Period_c);
+                check_value(Ev_v.T = TbEv_v.actGet(b, k + 1), ERROR,
+                            msg & ": event at " & to_string(Ev_v.T) & ", Rx_Active falls at " &
+                            to_string(TbEv_v.actGet(b, k + 1)));
+                check_value(Ev_v.Len, Len_v, ERROR, msg & ": cycles of the activity");
             end if;
         end procedure;
 
@@ -1610,6 +1632,112 @@ begin
                                 "activity ends when the bus is disabled: " & to_string(Dt_v));
                 end if;
                 TbCfgBusEn <= "11";
+
+            elsif run("test_activity_without_word") then
+                log(ID_LOG_HDR, "TC-CD-21 line activity without a word");
+                doReset;
+                -- Manchester bits without a sync: one event when Rx_Active falls, no word event
+                K_v  := TbEv_v.actCount(0);
+                N_v  := TbEv_v.noWordCount(0);
+                M_v  := TbEv_v.rxCount(0);
+                TbBus_v.txPush(0, faultWord('1', x"0F0F", 10 us, TbFaultNoSync, 0, 0 ns));
+                waitModel(0);
+                wait for 2 us;
+                L1_v := TbBus_v.sentGet(0, TbBus_v.sentCount(0) - 1);
+                checkAct(0, K_v, L1_v.TStart, L1_v.TEnd, "bits without a sync");
+                checkNoWord(0, K_v, N_v, "bits without a sync");
+                check_value(TbEv_v.rxCount(0), M_v, ERROR, "no word event for bits without a sync");
+
+                -- Pulses of 0.5 us, 3 us, 30 us and of more than 2^16 cycles on the idle line of each bus
+                for b in 0 to 1 loop
+
+                    for p in 0 to 3 loop
+
+                        case p is
+                            when 0 => E1_v := 0.5 us;
+                            when 1 => E1_v := 3 us;
+                            when 2 => E1_v := 30 us;
+                            when others => E1_v := (2 ** 16 + 1000) * Period_c;
+                        end case;
+
+                        K_v             := TbEv_v.actCount(b);
+                        N_v             := TbEv_v.noWordCount(b);
+                        TS_v            := now + 5 us;
+                        W_v             := faultWord('0', x"0000", 0 ns, TbFaultNoWord, 0, E1_v + 5 us);
+                        W_v.StartAt     := TS_v;
+                        W_v.GlitchAt    := 1 us;
+                        W_v.GlitchLen   := E1_v;
+                        W_v.GlitchLevel := 1;
+                        TbBus_v.txPush(b, W_v);
+                        waitModel(b);
+                        checkAct(b, K_v, TS_v + 1 us, TS_v + 1 us + E1_v,
+                                 "bus " & to_string(b) & ", pulse of " & to_string(E1_v));
+                        checkNoWord(b, K_v, N_v, "bus " & to_string(b) & ", pulse of " & to_string(E1_v));
+                    end loop;
+
+                end loop;
+
+                N_v := TbEv_v.noWordCount(0);
+                check_value(TbEv_v.noWordGet(0, N_v - 1).Len, 2 ** 16 - 1, ERROR, "count saturated at all ones");
+
+                -- A valid word, a word with a sync error and a word with a parity error: word events, no such event
+                N_v := TbEv_v.noWordCount(0);
+                M_v := TbEv_v.rxCount(0);
+                TbBus_v.txPush(0, tbWord('1', x"1234", 10 us));
+                TbBus_v.txPush(0, faultWord('1', x"3C3C", 10 us, TbFaultSyncHalf, 0, 0.5 us));
+                TbBus_v.txPush(0, faultWord('0', x"A5A5", 10 us, TbFaultParity, 0, 0 ns));
+                waitModel(0);
+                wait for 5 us;
+                check_value(TbEv_v.rxCount(0), M_v + 3, ERROR, "three word events");
+                check_value(TbEv_v.noWordCount(0), N_v, ERROR,
+                            "no event for a valid word, a sync error and a parity error");
+
+                -- A pulse of 49 ns: no activity, no event
+                K_v             := TbEv_v.actCount(0);
+                W_v             := faultWord('0', x"0000", 0 ns, TbFaultNoWord, 0, 5 us);
+                W_v.StartAt     := now + 5 us;
+                W_v.GlitchAt    := 1 us;
+                W_v.GlitchLen   := 49 ns;
+                W_v.GlitchLevel := 1;
+                TbBus_v.txPush(0, W_v);
+                waitModel(0);
+                check_value(TbEv_v.actCount(0), K_v, ERROR, "no activity for a pulse of 49 ns");
+                check_value(TbEv_v.noWordCount(0), N_v, ERROR, "no event for a pulse of 49 ns");
+
+                -- Bus B disabled during a pulse of 30 us and enabled after it: no event
+                X_v             := TbEv_v.noWordCount(1);
+                TS_v            := now + 5 us;
+                W_v             := faultWord('0', x"0000", 0 ns, TbFaultNoWord, 0, 35 us);
+                W_v.StartAt     := TS_v;
+                W_v.GlitchAt    := 1 us;
+                W_v.GlitchLen   := 30 us;
+                W_v.GlitchLevel := 1;
+                TbBus_v.txPush(1, W_v);
+                wait for TS_v + 10 us - now;
+                TbCfgBusEn      <= "01";
+                waitModel(1);
+                wait for 5 us;
+                TbCfgBusEn      <= "11";
+                wait for 5 us;
+                check_value(TbEv_v.noWordCount(1), X_v, ERROR, "no event when the bus is disabled during the activity");
+
+                -- Pulses on both buses at once: one event per bus
+                K_v             := TbEv_v.actCount(0);
+                R_v             := TbEv_v.actCount(1);
+                N_v             := TbEv_v.noWordCount(0);
+                X_v             := TbEv_v.noWordCount(1);
+                TS_v            := now + 5 us;
+                W_v             := faultWord('0', x"0000", 0 ns, TbFaultNoWord, 0, 8 us);
+                W_v.StartAt     := TS_v;
+                W_v.GlitchAt    := 1 us;
+                W_v.GlitchLen   := 3 us;
+                W_v.GlitchLevel := 1;
+                TbBus_v.txPush(0, W_v);
+                TbBus_v.txPush(1, W_v);
+                waitModel(0);
+                waitModel(1);
+                checkNoWord(0, K_v, N_v, "bus 0, pulses on both buses");
+                checkNoWord(1, R_v, X_v, "bus 1, pulses on both buses");
 
             end if;
         end loop;

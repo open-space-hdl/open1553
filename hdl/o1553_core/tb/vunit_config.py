@@ -3,15 +3,17 @@
 # Authors: Julian Schneider
 # ---------------------------------------------------------------------------------------------------
 """VUnit configurations of the core testbenches (verification plan, section 2): o1553_core_tb with the tests of the RT
-role in c100 (also in c100_bc), the ones marked "all" also in c16, c400, s4, l2 and l7; the tests of the BC role in
-c100_bc, the ones marked "all" also in c16_bc, c400_bc and l7_bc, test_bc_frames also in c100_open; test_no_bc in c100.
+role in c100 (also in c100_bc and c100_bm), the ones marked "all" also in c16, c400, s4, l2 and l7; the tests of the BC
+role in c100_bc (also in c100_bcbm), the ones marked "all" also in c16_bc, c400_bc and l7_bc, test_bc_frames also in
+c100_open; test_no_bc in c100; the tests of the BM in c100_bm, the ones marked "all" also in c16_bm, c400_bm and l7_bm,
+test_bm_load also in c16_bm, test_bm_bc_exclusion in c100_bcbm, test_no_bm in c100 and c100_bc.
 o1553_core_role_tb with a post check of the assertion of o1553_core_role, test_role_log_coincidence alone with the
 assertion stop level failure (run.py checks that no other simulation gets it)."""
 
 
-def _cfg(f, sync, lat, ecc, bc=False, allow=False):
+def _cfg(f, sync, lat, ecc, bc=False, allow=False, bm=False):
     return {"ClkFreqHz_g": f, "SyncStages_g": sync, "RamRdLatency_g": lat, "EccPipeline_g": ecc,
-            "IncludeBc_g": bc, "AllowOpenProfile_g": allow}
+            "IncludeBc_g": bc, "AllowOpenProfile_g": allow, "IncludeBm_g": bm}
 
 
 CONFIGS = {
@@ -26,15 +28,26 @@ CONFIGS = {
     "c400_bc": _cfg(400_000_000, 2, 1, 1, True),
     "l7_bc": _cfg(16_000_000, 2, 4, 2, True),
     "c100_open": _cfg(100_000_000, 2, 1, 1, True, True),
+    "c100_bm": _cfg(100_000_000, 2, 1, 1, bm=True),
+    "c16_bm": _cfg(16_000_000, 2, 1, 1, bm=True),
+    "c400_bm": _cfg(400_000_000, 2, 1, 1, bm=True),
+    "l7_bm": _cfg(16_000_000, 2, 4, 2, bm=True),
+    "c100_bcbm": _cfg(100_000_000, 2, 1, 1, True, bm=True),
 }
 
 RT_CONFIGS = ("c100", "c16", "c400", "s4", "l2", "l7")
 BC_CONFIGS = ("c100_bc", "c16_bc", "c400_bc", "l7_bc")
+BM_CONFIGS = ("c100_bm", "c16_bm", "c400_bm", "l7_bm")
 
 ALL_TESTS = ("test_messages", "test_response_time", "test_receive_lock", "test_transmit_switch", "test_memory_errors")
 
 BC_TESTS = ("test_bc_frames", "test_bc_start", "test_bc_role_error", "test_bc_memory_errors")
 BC_ALL_TESTS = ("test_bc_frames", "test_bc_role_error")
+
+# Tests of the BM with their own configurations; the ones marked "all"
+BM_TESTS = {"test_bm_load": ("c100_bm", "c16_bm"), "test_bm_bc_exclusion": ("c100_bcbm",),
+            "test_bm_memory_errors": ("c100_bm",), "test_no_bm": ("c100", "c100_bc")}
+BM_ALL_TESTS = ("test_bm_alone", "test_bm_beside_rt")
 
 # Message of the assertion of o1553_core_role and the end marker of o1553_core_role_tb
 ROLE_ASSERT = "o1553_core_role: record events of both engines in one cycle"
@@ -55,10 +68,15 @@ def config_names(test):
     """Configurations of a test of o1553_core_tb."""
     if test == "test_no_bc":
         return ("c100",)
+    if test in BM_TESTS:
+        return BM_TESTS[test]
+    if test in BM_ALL_TESTS:
+        return BM_CONFIGS
     if test in BC_TESTS:
         names = BC_CONFIGS if test in BC_ALL_TESTS else ("c100_bc",)
+        names = names + ("c100_bcbm",)
         return names + ("c100_open",) if test == "test_bc_frames" else names
-    return (RT_CONFIGS if test in ALL_TESTS else ("c100",)) + ("c100_bc",)
+    return (RT_CONFIGS if test in ALL_TESTS else ("c100",)) + ("c100_bc", "c100_bm")
 
 
 def configure(lib):

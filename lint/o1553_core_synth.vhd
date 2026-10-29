@@ -32,7 +32,8 @@ entity o1553_core_synth is
         RamRdLatency_g     : positive := 1;
         EccPipeline_g      : natural  := 1;
         IncludeBc_g        : boolean  := false;
-        AllowOpenProfile_g : boolean  := false
+        AllowOpenProfile_g : boolean  := false;
+        IncludeBm_g        : boolean  := false
     );
     port (
         Clk               : in    std_logic;
@@ -73,7 +74,9 @@ entity o1553_core_synth is
         Bc_TimeTick       : in    std_logic                                           := '0';
         Bc_FrameSync      : out   std_logic;
         Bc_FrameNum       : out   std_logic_vector(7 downto 0);
-        ErrInj_RoleFlip   : in    std_logic                                           := '0'
+        ErrInj_RoleFlip   : in    std_logic                                           := '0';
+        ErrInj_BmBitFlip  : in    std_logic_vector(43 downto 0)                       := (others => '0');
+        ErrInj_BmValid    : in    std_logic_vector(1 downto 0)                        := (others => '0')
     );
 end entity;
 
@@ -92,7 +95,8 @@ begin
             RamRdLatency_g     => RamRdLatency_g,
             EccPipeline_g      => EccPipeline_g,
             IncludeBc_g        => IncludeBc_g,
-            AllowOpenProfile_g => AllowOpenProfile_g
+            AllowOpenProfile_g => AllowOpenProfile_g,
+            IncludeBm_g        => IncludeBm_g
         )
         port map (
             Clk               => Clk,
@@ -133,7 +137,9 @@ begin
             Bc_TimeTick       => Bc_TimeTick,
             Bc_FrameSync      => Bc_FrameSync,
             Bc_FrameNum       => Bc_FrameNum,
-            ErrInj_RoleFlip   => ErrInj_RoleFlip
+            ErrInj_RoleFlip   => ErrInj_RoleFlip,
+            ErrInj_BmBitFlip  => ErrInj_BmBitFlip,
+            ErrInj_BmValid    => ErrInj_BmValid
         );
 
 end architecture;

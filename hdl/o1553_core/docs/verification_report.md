@@ -2,30 +2,33 @@
 
 ## 1. Test results
 
-Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit f498f9e, the core with the BC:
-`python run.py -p 1 --xunit-xml results.xml`, 331 tests of the repository, 331 passed, 0 skipped; the tests of
-`o1553_core_tb` and `o1553_core_role_tb` below. TC-CORE-15 ran again in its five configurations on 1cea24d,
-with BC to RT, RT to BC and RT to RT messages also on the other bus (functional coverage, section 4).
+Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit a94fd09, the core with the BC and the
+BM: `python run.py -p 1 --xunit-xml results.xml "*.o1553_core_tb.*"` and the same for `o1553_core_role_tb`, the
+tests below, 94 and 8 passed, 0 skipped. `python run.py --compile` and `python lint/synth_check.py` (69
+configurations, 0 failed) ran on the same commit.
 
-The regression of release 0.2.0 (916b2f4) passes in GHDL, 331 of 331 tests, 0 skipped, and in QuestaSim with
-code coverage and in the optimised run without it, 331 of 331 tests each, 0 skipped; section 6 gives the code
-coverage.
+The regression of release 0.3.0 (a2724fb, the core with the BC and the BM) passes in GHDL, 424 of 424 tests,
+0 skipped, and in QuestaSim with code coverage and in the optimised run without it, 424 of 424 tests each, 0 skipped.
+The run with code coverage took `o1553_bm_tb` and `o1553_core_tb` on a2724fb and the other testbenches on 42a9d29,
+which differs from a2724fb only in `hdl/o1553_bm` ([coverage](../../../docs/coverage.md), section 2); section 6 gives
+the code coverage.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
-| `o1553_core_tb` | 63 (the 13 test cases of the RT role in `c100` and `c100_bc`, 5 of them also in `c16`, `c400`, `s4`, `l2` and `l7`; of the BC role TC-CORE-15 in `c100_bc`, `c16_bc`, `c400_bc`, `l7_bc` and `c100_open`, TC-CORE-17 in the four BC configurations, TC-CORE-16 and TC-CORE-18 in `c100_bc`, TC-CORE-19 in `c100`) | 63 |
-| `o1553_core_role_tb` | 7 (TC-CORE-20; `test_role_log_coincidence` with the assertion stop level failure) | 7 |
+| `o1553_core_tb` | 94 (the 13 test cases of the RT role in `c100`, `c100_bc` and `c100_bm`, 5 of them also in `c16`, `c400`, `s4`, `l2` and `l7`; of the BC role TC-CORE-15 in `c100_bc`, `c16_bc`, `c400_bc`, `l7_bc` and `c100_open`, TC-CORE-17 in the four BC configurations, TC-CORE-15 to TC-CORE-18 in `c100_bc` and `c100_bcbm`, TC-CORE-19 in `c100`; of the BM TC-CORE-22 and TC-CORE-23 in `c100_bm`, `c16_bm`, `c400_bm` and `l7_bm`, TC-CORE-24 in `c100_bm` and `c16_bm`, TC-CORE-25 in `c100_bcbm`, TC-CORE-26 in `c100_bm`, TC-CORE-27 in `c100` and `c100_bc`) | 94 |
+| `o1553_core_role_tb` | 8 (TC-CORE-20, TC-CORE-29; `test_role_log_coincidence` with the assertion stop level failure) | 8 |
 
 ## 2. Summary
 
-All test cases pass; every one of the 31 requirements of the specification is covered by a test case
+All test cases pass; every one of the 41 requirements of the specification is covered by a test case
 ([compliance matrix](../../../docs/compliance.md)). The tests cross every seam between `o1553_codec`, `o1553_rt` and
-`o1553_host`, and of `o1553_bc` and `o1553_core_role` in the BC role (verification plan, section 5), at the ports of
-the core: the bus model on both buses with the echo of the transceivers, the RT model of the shared bench on both
-buses in the BC role, the AXI4-Lite VVC on the host port, the straps, the tick, the error injections and the
-indications. `o1553_core_role_tb` checks every output of the role cycle by cycle against a reference model. VSG
-reports no errors and no warnings. The core synthesises with `ghdl --synth` without latches in the configurations of
-section 5.
+`o1553_host`, of `o1553_bc` and `o1553_core_role` in the BC role, and of `o1553_bm` (verification plan, section 5), at
+the ports of the core: the bus model on both buses with the echo of the transceivers, the RT model of the shared bench
+on both buses in the BC role, the bus model as the BC and as the other terminals for the BM, the AXI4-Lite VVC on the
+host port, the straps, the tick, the error injections and the indications. Each record of the BM is read through the
+memory window and checked word by word against the words on the bus. `o1553_core_role_tb` checks every output of the
+role cycle by cycle against a reference model. VSG reports no errors and no warnings. The core synthesises with
+`ghdl --synth` without latches in the configurations of section 5.
 
 Findings of the verification and their resolution:
 
@@ -38,11 +41,15 @@ Findings of the verification and their resolution:
 | After a role error during the latch walk no frame started any more: `o1553_bc_mem` kept a read withdrawn at the role error in its count of the reads in flight (TC-CORE-17, 49 restarts without a frame) | The withdrawn read leaves the count (`o1553_bc` architecture section 8.1); TC-BC-02 repeats the case at the unit level, and both fail without the change (section 7) |
 | Two items of TC-CORE-16 cannot be produced at the ports: a start refused for an RT message in progress, and a start in the first cycle after a message of the RT. The start needs `RT_EN` = '0', with which the RT ends a message at once (RT-FT-04), and two register writes land at least 3 cycles apart | TC-BC-01 verifies the refusal for an RT message in progress; TC-CORE-16 sweeps the start cycle by cycle across the end of an RT message (section 3) |
 | The order of reads and writes at the host port: `olo_axi_lite_slave` serves a waiting read before a waiting write, so a master that issues reads continuously can delay its writes (TC-CORE-04 with the AXI4-Lite VVC, which runs its read and write channels independently) | A property of the host port, stated in the notes for the user guide (`o1553_host` architecture, section 9); a processor that issues its accesses in program order is not affected |
+| After a role error the BM became active in the cycle of the error and wrote a record of what remained of the aborted transmission of the BC, before the next message of the bus model (TC-CORE-25) | The behaviour of the design: the BM is active whenever `BM_CONTROL.EN` is set and the BC is inactive (BM-EN-01). TC-CORE-25 takes up the ring at `BM_WRITE_INDEX` and `BM_STATUS.SEQ` after the role error, and the verification plan describes it |
 
 Defects of the testbench found while bringing it up, all corrected before the runs of this report: data words of a
 receive command not initialised in TC-CORE-01 (the RT treated the invalid words correctly as a message error), the
 subaddress field of `TX_IN_USE` expected 0 when no buffer is in use (it keeps the last subaddress; only `IN_USE`
-matters), the terminal flag after a double error of a host read not expected (the core sets it, CORE-FT-02).
+matters), the terminal flag after a double error of a host read not expected (the core sets it, CORE-FT-02), the
+terminal flag after a double error of a filter read expected in the answer to mode code 2, which returns the status
+word of the message before (TC-CORE-26 sends mode code 1), and the profile of the BC in TC-CORE-27 looked for before
+its first slot was on the bus.
 
 ## 3. Measured at the ports
 
@@ -59,6 +66,9 @@ matters), the terminal flag after a double error of a host read not expected (th
 | Start right after a message of the RT (TC-CORE-16) | the publication and the record of the RT complete (CORE-RL-04) | 61 offsets of the start, one cycle apart: 45 with the RT message complete, 16 with the message ended by `RT_EN` = '0'; at 10 offsets the first frame start of the BC later than the earliest of the sweep (a request of the BC behind the last jobs of the RT), by at most `MemLatency` + 26 cycles |
 | Transmission at a role error (TC-CORE-17, every BC configuration) | ends within 20 us + `txLatency` + 2 cycles (CORE-RL-03) | within the bound; no transmission on either bus for 2 ms after it |
 | Double errors in the bus profile (TC-CORE-18) | counted in `ECC_PROTOCOL` (CORE-BC-03) | one count per read of the word: frame table entry 1, slot word and control word 2 (latch walk and fetch), the other host words and the transmit data words 1 |
+| Records of the BM (TC-CORE-22, every BM configuration) | every message, word and line activity recorded with its words and times (CORE-BM-01) | every record at its ring position, word by word as sent; the response times of the other terminals within 2 cycles of the times at the ports; every time tag between the values of `TIME_TAG` read before and after; in a ring of 128 words, records of 44 words across the end of the memory and across the end of the ring |
+| Response time of the core in the records of the BM (TC-CORE-23, every BM configuration) | the response time of the core (CORE-BM-02) | the response of the core at the ports within one cycle of `RESP_TIME` (`rtRespMin` and 12.0 us); in the record within 3 cycles of the time at the ports plus the echo of the bus model (400 ns), the bound that the verification plan derives at TC-CORE-23 |
+| Load (TC-CORE-24, `c100_bm` and `c16_bm`) | every message recorded, the RT not delayed (CORE-BM-05) | 24 messages back to back, 24 records with consecutive sequence numbers, `BM_LOST` 0, every status word of the core within one cycle of `rtRespMin`; 803 (`c100_bm`) and 375 (`c16_bm`) complete receive sequences of TC-CORE-08 meanwhile, 0 and 6 repeated after a publication. Without reads of the host: 36 messages, 29 records in the ring, `BM_LOST` 7, a gap of 7 in the sequence numbers |
 
 The request pattern of the RT on its memory port is a measured property of the RT verification report (longest run 10
 requests, at most 11 in any 64 cycles); the host interface takes the memory for one cycle per host access, so the RT
@@ -74,6 +84,8 @@ waits at most one cycle whatever the pattern.
 | `RESPONSE_TIME` | Below the minimum, `rtRespMin`, 6.0 us, 12.0 us, above the maximum (TC-CORE-04, all configurations) |
 | `ROLE` | Start refused by `RT_EN`; starts right after a message of the RT, with a request of the BC behind its last jobs (TC-CORE-16); role error while waiting for the first frame (latch walk), while transmitting and with the reads of a fetch in flight (TC-CORE-17); stop; command to the own RT address in the BC role (TC-CORE-16) |
 | `BC_FORMAT` | BC to RT, RT to BC, RT to RT, mode commands without and with data word, broadcast, each on bus A and on bus B (TC-CORE-15) |
+| `BM_FORMAT` | BC to RT, RT to BC, RT to RT, mode commands without data word, with a received and with a transmitted data word, the broadcast forms, a word outside a message, line activity without a word, each on bus A and on bus B (TC-CORE-22); messages with words of the core on both buses (TC-CORE-23) |
+| `BM_EXCLUSION` | Start refused with the BM active; the core as a backup BC; `BM_CONTROL.EN` set while the BC is active; the BM active after a stop and after a role error (TC-CORE-25) |
 
 ## 5. Generic ranges
 
@@ -86,10 +98,11 @@ waits at most one cycle whatever the pattern.
 | `ScrubPeriod_g` | 0.0 or at least 1 ms | 0.0 (1 ms in `o1553_host_tb`) | 0.0, 1 ms; 999 us stops with the message of HI-CF-03 |
 | `IncludeBc_g` | false, true | false, true | false, true, at the ends of the ranges above; 125 MHz with the BC stops with the message of CD-CF-01 |
 | `AllowOpenProfile_g` | false, true | false, true (`c100_open`) | false, true |
+| `IncludeBm_g` | false, true | false, true (`*_bm`, `c100_bcbm`) | false, true, at the ends of the ranges above, also with `IncludeBc_g` = true at 16 and 400 MHz and with `RamRdLatency_g` 4, `EccPipeline_g` 2; 125 MHz with the BM stops with the message of CD-CF-01 |
 
 ## 6. Code coverage
 
-Statement, branch and state machine coverage of release 0.2.0 is collected with QuestaSim and reported in
+Statement, branch and state machine coverage of release 0.3.0 is collected with QuestaSim and reported in
 [docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss.
 
 ## 7. Checks of the testbench
@@ -101,7 +114,8 @@ cases among those run for the fault; test cases without a configuration ran in `
 In the first round 31 of 45 faults failed a test case. After the extensions of the testbench (section 2), the run
 over all 46 faults (with the memory latency two cycles too short added) gives 41 of 46; the 5 others are listed after
 the table with the reason. The 46 faults ran again on f498f9e, the core with the BC role, with the same result, and
-four faults of the connections of the BC were added (4 of 4).
+four faults of the connections of the BC were added (4 of 4). Five faults of the connections of the BM ran on
+a94fd09 (5 of 5).
 
 | Block | Fault | Failing test case |
 | --- | --- | --- |
@@ -150,6 +164,11 @@ four faults of the connections of the BC were added (4 of 4).
 | BC role | `ErrInj_RoleFlip` not connected | TC-CORE-17 |
 | BC role | The RT enabled by `CONTROL.RT_EN` alone, not through the role | TC-CORE-16 |
 | BC role | `IncludeBc_g` and `AllowOpenProfile_g` of the host swapped | TC-CORE-15 |
+| BM | The BC started on the start condition of the RT alone, past the BM | TC-CORE-25 (c100_bcbm) |
+| BM | The state of the BC not connected to the BM | TC-CORE-25 (c100_bcbm) |
+| BM | Line activity without a word not connected to the BM | TC-CORE-22 (c100_bm) |
+| BM | `ErrInj_BmBitFlip` not connected | TC-CORE-26 (c100_bm) |
+| BM | Time tag of the BM 0 | TC-CORE-22 (c100_bm) |
 
 These faults pass every test, since no behaviour at the ports of the core depends on them:
 
@@ -165,10 +184,12 @@ the message count of its subaddress. Two faults of `o1553_rt_seq`, inserted one 
 an illegal command that starts the receive data job (it reads the receive status word with the double error) and an
 illegal command that publishes its message (it reads the message count with the double error).
 
-Each of these faults of `o1553_core_role`, inserted one at a time, fails the tests of `o1553_core_role_tb` (all
-seven, since the bench compares every output in every cycle), except the removed assertion, which only
+Each of these faults of `o1553_core_role`, inserted one at a time, fails the tests of `o1553_core_role_tb` (the
+seven of TC-CORE-20, since the bench compares every output in every cycle), except the removed assertion, which only
 `test_role_log_coincidence` can see: the stream from the RT in the BC role, the stream from the BC in the RT role,
 `Tx_Ready` to both engines, the result to the active engine instead of the owner, the owner following the role
 during a transmission, the abort of the BC only, the abort of the RT only, `Fs_Clr` of both engines ORed, `Fs_Clr`
 of the RT in the BC role, the push of one engine only, `Log_Irq` of the other engine, the RT enable without the role,
-the assertion removed (13 of 13, on f498f9e).
+the assertion removed (13 of 13, on f498f9e). Each of the three terms of the start condition of the BC removed
+(`Stat_MsgActive` of the RT, `BM_CONTROL.EN`, `Stat_BmActive`) fails `test_role_bc_start_block` (3 of 3, on
+a94fd09).

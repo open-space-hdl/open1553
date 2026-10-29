@@ -4,19 +4,23 @@
 
 Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 0380f24, whose sources and
 testbenches are those of release 0.1.0 (0358bc8): `python run.py -p 2 --xunit-xml results.xml`, 201 tests of the
-repository, 201 passed, 0 skipped; the tests of `o1553_codec_tb` below.
+repository, 201 passed, 0 skipped. The event of line activity without a word (CD-DE-14) and TC-CD-21 ran on
+418d8eb: `python run.py -p 1 --xunit-xml results.xml "*o1553_codec_tb*"`, the 65 tests of `o1553_codec_tb`
+below, 65 passed, 0 skipped; the test cases of before are unchanged. The faults N1 to N5 of section 7 ran on the
+same commit.
 
-The regression of release 0.2.0 (916b2f4) passes in GHDL, 331 of 331 tests, 0 skipped, and in QuestaSim with
-code coverage and in the optimised run without it, 331 of 331 tests each, 0 skipped; section 6 gives the code
-coverage.
+The regression of release 0.3.0 (a2724fb) passes in GHDL, 424 of 424 tests, 0 skipped, and in QuestaSim with code
+coverage and in the optimised run without it, 424 of 424 tests each, 0 skipped. The run with code coverage took
+`o1553_bm_tb` and `o1553_core_tb` on a2724fb and the other testbenches on 42a9d29, which differs from a2724fb only in
+`hdl/o1553_bm` ([coverage](../../../docs/coverage.md), section 2); section 6 gives the code coverage.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
-| `o1553_codec_tb` | 60 (20 test cases: 10 in all five configurations `c100`, `c16`, `c400`, `c100_s3` and `c100_s4`, 10 in `c100`) | 60 |
+| `o1553_codec_tb` | 65 (21 test cases: 11 in all five configurations `c100`, `c16`, `c400`, `c100_s3` and `c100_s4`, 10 in `c100`) | 65 |
 
 ## 2. Summary
 
-All test cases pass; every one of the 39 requirements of the specification is covered by a test case
+All test cases pass; every one of the 41 requirements of the specification is covered by a test case
 ([compliance matrix](../../../docs/compliance.md)). VSG reports no errors and no warnings. The codec synthesises with
 `ghdl --synth` without latches in the configurations of section 5.
 
@@ -71,6 +75,10 @@ Line activity (TC-CD-20): `Rx_Active` after the start and after the end of the a
 At 100 MHz and 400 MHz the stimulus lies on the clock grid; at 16 MHz the sampling phase makes the indication up to
 one cycle earlier.
 
+Line activity without a word (TC-CD-21): for bits without a sync and for pulses of 0.5, 3 and 30 us and of
+2^16 + 1000 cycles on each bus, in all configurations, the event comes in the clock cycle in which `Rx_Active`
+falls, and its count equals the cycles of `Rx_Active` = '1' (all ones for the longest pulse) (CD-DE-14).
+
 ## 4. Functional coverage
 
 Every bin of the coverpoints of the verification plan (section 5) is reached, and each bin is checked on its own:
@@ -94,7 +102,7 @@ Every bin of the coverpoints of the verification plan (section 5) is reached, an
 
 ## 6. Code coverage
 
-Statement, branch and state machine coverage of release 0.2.0 is collected with QuestaSim and reported in
+Statement, branch and state machine coverage of release 0.3.0 is collected with QuestaSim and reported in
 [docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss. The recovery branches
 of the state machines are marked as excluded (`coverage off`), since they cannot be reached through the ports.
 
@@ -161,6 +169,11 @@ among those run for the fault.
 | Decoder | Line activity only while a word is decoded | TC-CD-20 (all configurations) |
 | Decoder | Line activity ends at the first zero sample | TC-CD-20 |
 | Decoder | Idle line after a sync not reported | TC-CD-10 |
+| Decoder | Event of activity without a word also after a recognised sync half (N1) | TC-CD-21 |
+| Decoder | Count of the activity one cycle short (N2) | TC-CD-21 |
+| Decoder | Count of the activity wraps instead of saturating (N3) | TC-CD-21 |
+| Decoder | Sync flag not cleared at the start of an activity (N4) | TC-CD-21 |
+| Decoder | Count not cleared at the start of an activity (N5) | TC-CD-21 |
 | Decoder | Parity error ended by an early sync reported valid | TC-CD-10 |
 | Decoder | Every crossing after the boundary crossing behind the parity bit except a sync half a bit count error | TC-CD-10 |
 | Top level | `RxP` and `RxN` of bus B swapped | TC-CD-13 |

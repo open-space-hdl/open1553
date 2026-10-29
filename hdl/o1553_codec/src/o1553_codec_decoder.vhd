@@ -33,23 +33,27 @@ entity o1553_codec_decoder is
         SyncStages_g : positive range 2 to 4 := 2
     );
     port (
-        Clk       : in    std_logic;
-        Rst       : in    std_logic;
-        Enable    : in    std_logic;
+        Clk          : in    std_logic;
+        Rst          : in    std_logic;
+        Enable       : in    std_logic;
         -- Synchronised line state ("10" positive, "01" negative, "00" zero)
-        Line      : in    std_logic_vector(1 downto 0);
+        Line         : in    std_logic_vector(1 downto 0);
         -- The encoder transmits on this bus
-        TxActive  : in    std_logic;
+        TxActive     : in    std_logic;
         -- Word events
-        Rx_Valid  : out   std_logic;
-        Rx_Sync   : out   std_logic;
-        Rx_Data   : out   std_logic_vector(15 downto 0);
-        Rx_Error  : out   std_logic_vector(2 downto 0);
-        Rx_Contig : out   std_logic;
-        Rx_Gap    : out   std_logic_vector(15 downto 0);
-        Rx_Own    : out   std_logic;
+        Rx_Valid     : out   std_logic;
+        Rx_Sync      : out   std_logic;
+        Rx_Data      : out   std_logic_vector(15 downto 0);
+        Rx_Error     : out   std_logic_vector(2 downto 0);
+        Rx_Contig    : out   std_logic;
+        Rx_Gap       : out   std_logic_vector(15 downto 0);
+        Rx_Own       : out   std_logic;
         -- Line activity: from the start of activity until the line has been zero for 0.4 us
-        Rx_Active : out   std_logic
+        Rx_Active    : out   std_logic;
+        -- Line activity without a recognised sync half: event when Rx_Active falls, with the cycles of Rx_Active
+        -- = '1' (CD-DE-14)
+        Rx_NoWord    : out   std_logic;
+        Rx_NoWordLen : out   std_logic_vector(15 downto 0)
     );
 end entity;
 
@@ -67,6 +71,7 @@ architecture rtl of o1553_codec_decoder is
     -- Own-transmission window after the transmission (CD-DE-10)
     constant OwnExt_c : positive := loopCycles(ClkFreq_g) + SyncStages_g + F_c + 2;
     constant GapMax_c : natural  := 2 ** 16 - 1;
+    constant ActMax_c : natural  := 2 ** 16 - 1;
 
     -- Interval classes (architecture section 7.4)
     type Class_t is (Q1, Q2, Q3, Q4, Bad);
@@ -117,6 +122,11 @@ architecture rtl of o1553_codec_decoder is
         OContig    : std_logic;
         OGap       : std_logic_vector(15 downto 0);
         OOwn       : std_logic;
+        -- Activity without a word (CD-DE-14): a sync half recognised in this activity, its cycles, event register
+        SyncSeen   : std_logic;
+        ActCnt     : natural range 0 to ActMax_c;
+        ONoWord    : std_logic;
+        ONoWordLen : std_logic_vector(15 downto 0);
     end record;
 
     signal r, r_next : TwoProcess_r;
@@ -164,23 +174,24 @@ begin
         variable BitEv_v   : boolean;
         variable GapNow_v  : natural range 0 to GapMax_c;
     begin
-        v        := r;
-        v.OValid := '0';
-        v.Now    := r.Now + 1;
-        T_v      := r.Now;
-        S_v      := r.LineR;
-        v.LineR  := Line;
-        Acc_v    := false;
-        AccSt_v  := LineZero_c;
-        AccT_v   := (others => '0');
-        XEv_v    := false;
-        XDir_v   := '0';
-        XTime_v  := (others => '0');
-        IdleEv_v := false;
-        Cls_v    := Bad;
-        Sync_v   := false;
-        Emit_v   := false;
-        Err_v    := RxErrNone_c;
+        v         := r;
+        v.OValid  := '0';
+        v.ONoWord := '0';
+        v.Now     := r.Now + 1;
+        T_v       := r.Now;
+        S_v       := r.LineR;
+        v.LineR   := Line;
+        Acc_v     := false;
+        AccSt_v   := LineZero_c;
+        AccT_v    := (others => '0');
+        XEv_v     := false;
+        XDir_v    := '0';
+        XTime_v   := (others => '0');
+        IdleEv_v  := false;
+        Cls_v     := Bad;
+        Sync_v    := false;
+        Emit_v    := false;
+        Err_v     := RxErrNone_c;
 
         -- Glitch filter (architecture section 7.2): a new state is accepted after F samples, with the time
         -- stamp of its first sample
@@ -452,6 +463,24 @@ begin
             end if;
         end if;
 
+        -- Activity without a word (CD-DE-14): counted from the start of activity, which clears the count and the
+        -- flag; the event comes with the idle event, so that it is in the cycle in which Rx_Active falls
+        if r.LastPol = LineZero_c then
+            if Acc_v and AccSt_v /= LineZero_c then
+                v.ActCnt   := 0;
+                v.SyncSeen := '0';
+            end if;
+        elsif r.ActCnt < ActMax_c then
+            v.ActCnt := r.ActCnt + 1;
+        end if;
+        if Sync_v then
+            v.SyncSeen := '1';
+        end if;
+        if IdleEv_v and r.SyncSeen = '0' then
+            v.ONoWord    := '1';
+            v.ONoWordLen := std_logic_vector(to_unsigned(v.ActCnt, 16));
+        end if;
+
         r_next <= v;
     end process;
 
@@ -463,6 +492,9 @@ begin
     Rx_Gap    <= r.OGap;
     Rx_Own    <= r.OOwn;
     Rx_Active <= '0' when r.LastPol = LineZero_c else '1';
+
+    Rx_NoWord    <= r.ONoWord;
+    Rx_NoWordLen <= r.ONoWordLen;
 
     p_seq : process (Clk) is
     begin
@@ -503,6 +535,10 @@ begin
                 r.OContig    <= '0';
                 r.OGap       <= (others => '1');
                 r.OOwn       <= '0';
+                r.SyncSeen   <= '0';
+                r.ActCnt     <= 0;
+                r.ONoWord    <= '0';
+                r.ONoWordLen <= (others => '0');
             end if;
         end if;
     end process;

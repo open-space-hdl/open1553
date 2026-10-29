@@ -196,6 +196,49 @@ package o1553_host_tb_pkg is
     signal TbCovEngWdr    : boolean := false;
     signal TbCovEngTail   : boolean := false;
 
+    -- Requester model of the memory port of the BM (harness): generated traffic in the word addresses Lo to Hi
+    -- Shapes: the jobs of o1553_bm (2 or 4 reads of the filter table in consecutive cycles, a message record of 12
+    --         to 44 writes or a word or activity record of 6 writes in consecutive cycles to consecutive words,
+    --         the filter reads directly followed by the record), each followed by 0 to 20 free cycles
+    -- Hog: a read or a write in every cycle without end
+    -- With TbBmWithdraw, a request that waits is withdrawn in one of four cases, as the BM does when it becomes
+    -- inactive, and the model then makes no request for MemLatency + 4 cycles while its reads in flight return
+    type TbBmMode_t is (TbBmOff, TbBmShapes, TbBmHog);
+
+    signal TbBmMode       : TbBmMode_t := TbBmOff;
+    signal TbBmLo         : natural    := 0;
+    signal TbBmHi         : natural    := TbMemWords_c - 1;
+    signal TbBmWithdraw   : boolean    := false;
+    -- Requests accepted, responses received, responses outstanding, requests withdrawn; generation idle
+    signal TbBmAcc        : natural := 0;
+    signal TbBmRsp        : natural := 0;
+    signal TbBmOut        : natural := 0;
+    signal TbBmWdr        : natural := 0;
+    signal TbBmIdle       : boolean := true;
+    -- Longest run of reads and of writes accepted while the request stayed valid, most reads in flight
+    signal TbBmRunMax     : natural := 0;
+    signal TbBmWrRunMax   : natural := 0;
+    signal TbBmOutMax     : natural := 0;
+    -- Directed request of the test sequence to the BM port (toggle TbBmDirReq; the model toggles TbBmDirAck)
+    signal TbBmDirReq     : boolean                       := false;
+    signal TbBmDirAddr    : natural                       := 0;
+    signal TbBmDirWrite   : std_logic                     := '0';
+    signal TbBmDirData    : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbBmDirAck     : boolean                       := false;
+    signal TbBmDirRspData : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbBmDirRspDed  : std_logic                     := '0';
+    signal TbBmDed        : natural                       := 0;
+
+    -- Coverpoint ENGINES of the BM: BM waiting behind the host access (no request of the RT or the BC), behind
+    -- the RT, behind the BC, responses of the RT and the BM in consecutive cycles, BM request withdrawn, a
+    -- response of the BM after its withdrawn request
+    signal TbCovEngBmHost : boolean := false;
+    signal TbCovEngBmRt   : boolean := false;
+    signal TbCovEngBmBc   : boolean := false;
+    signal TbCovEngBmRsp  : boolean := false;
+    signal TbCovEngBmWdr  : boolean := false;
+    signal TbCovEngBmTail : boolean := false;
+
     -- Configuration and command outputs of the BC registers
     signal TbCfgBcProfile     : std_logic_vector(1 downto 0);
     signal TbCfgBcTimeSync    : std_logic;
@@ -227,6 +270,29 @@ package o1553_host_tb_pkg is
     signal TbStatBcFrameNum   : std_logic_vector(7 downto 0)  := (others => '0');
     signal TbStatBcFrameCount : std_logic_vector(15 downto 0) := (others => '0');
     signal TbEvBc             : std_logic_vector(9 downto 0)  := (others => '0');
+
+    -- Configuration and command outputs of the BM registers; command pulses counted by the harness (cycles active,
+    -- rising edges)
+    signal TbCfgBmEn         : std_logic;
+    signal TbCfgBmFilter     : std_logic;
+    signal TbCfgBmOutside    : std_logic;
+    signal TbCfgBmActivity   : std_logic;
+    signal TbCfgBmTimeout    : std_logic_vector(15 downto 0);
+    signal TbCfgBmRingBase   : std_logic_vector(12 downto 0);
+    signal TbCfgBmRingSize   : std_logic_vector(13 downto 0);
+    signal TbCfgBmFilterBase : std_logic_vector(12 downto 0);
+    signal TbCfgBmRdIdx      : std_logic_vector(12 downto 0);
+    signal TbCfgBmIrqLevel   : std_logic_vector(12 downto 0);
+    signal TbCmdBmLostClr    : std_logic;
+    signal TbCmdBmCyc        : natural := 0;
+    signal TbCmdBmPls        : natural := 0;
+
+    -- State inputs and events of the BM, driven by the test sequence (events: bit i sets the flag of IRQ bit 20 + i)
+    signal TbStatBmActive : std_logic                     := '0';
+    signal TbStatBmWrIdx  : std_logic_vector(12 downto 0) := (others => '0');
+    signal TbStatBmLost   : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbStatBmSeq    : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbEvBm         : std_logic_vector(2 downto 0)  := (others => '0');
 
     -- Default word of the illegal command tables at word address 0x0100 to 0x01FF (specification section 6)
     function tbTableDefault (addr : natural) return std_logic_vector;

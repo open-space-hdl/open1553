@@ -8,7 +8,8 @@
 ---------------------------------------------------------------------------------------------------
 -- Harness of the o1553_core testbench: clock, the core, the bus model and the remote terminal model of
 -- tb/ on both buses, the UVVM AXI4-Lite VVC as the host, the monitor of the host reads, the log of the
--- indications and the log of the frame start outputs of the BC.
+-- indications and the log of the frame start outputs of the BC; the error injection of the buffer memory and
+-- of the message buffers of the BM.
 --
 -- Documentation: hdl/o1553_core/docs/verification_plan.md
 
@@ -34,7 +35,8 @@ entity o1553_core_th is
         RamRdLatency_g     : positive;
         EccPipeline_g      : natural;
         IncludeBc_g        : boolean;
-        AllowOpenProfile_g : boolean
+        AllowOpenProfile_g : boolean;
+        IncludeBm_g        : boolean
     );
 end entity;
 
@@ -95,7 +97,8 @@ begin
             RamRdLatency_g     => RamRdLatency_g,
             EccPipeline_g      => EccPipeline_g,
             IncludeBc_g        => IncludeBc_g,
-            AllowOpenProfile_g => AllowOpenProfile_g
+            AllowOpenProfile_g => AllowOpenProfile_g,
+            IncludeBm_g        => IncludeBm_g
         )
         port map (
             Clk               => TbClk,
@@ -136,7 +139,9 @@ begin
             Bc_TimeTick       => TbBcTick,
             Bc_FrameSync      => TbBcFrameSync,
             Bc_FrameNum       => TbBcFrameNum,
-            ErrInj_RoleFlip   => TbRoleFlip
+            ErrInj_RoleFlip   => TbRoleFlip,
+            ErrInj_BmBitFlip  => TbBmErrFlip,
+            ErrInj_BmValid    => TbBmErrValid
         );
 
     i_axi : entity work.o1553_tb_axilite_master
