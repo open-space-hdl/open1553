@@ -64,7 +64,7 @@ open1553/
 ## Running the tests
 
 Prerequisites: Python 3, [GHDL](https://github.com/ghdl/ghdl) on the `PATH` and the Python packages of
-`requirements.txt`.
+`requirements.txt`; for QuestaSim, `vsim` on the `PATH` or `VUNIT_MODELSIM_PATH` set to its directory.
 
 ```shell
 git submodule update --init
