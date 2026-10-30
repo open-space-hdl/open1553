@@ -83,6 +83,8 @@ package o1553_dbt_tb_pkg is
     signal TbLoad     : TbLoad_t := TbLoadNone;
     signal TbLoadWin  : positive := 320;
     signal TbLoadBusy : natural  := 0;
+    -- Log of every request of DB-1 the memory takes (the measurement of the timing budget, verification report)
+    signal TbMemLog   : boolean  := false;
     -- Random wait cycles on the RT port (at most one per request, D8)
     signal TbRtWait   : boolean := false;
 

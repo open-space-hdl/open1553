@@ -386,6 +386,11 @@ begin
                 end if;
                 if DbValid = '1' and DbReady = '1' then
                     Addr_v := to_integer(unsigned(DbAddr));
+                    if TbMemLog and DbWrite = '1' then
+                        log(ID_MONITOR, "DB-1 write 0x" & to_hstring(to_unsigned(Addr_v, 16)), "memory");
+                    elsif TbMemLog then
+                        log(ID_MONITOR, "DB-1 read 0x" & to_hstring(to_unsigned(Addr_v, 16)), "memory");
+                    end if;
                     if DbWrite = '1' then
                         TbMem_v.dbtWrite(Addr_v, DbWrData, now, Ok_v);
                         if not Ok_v then

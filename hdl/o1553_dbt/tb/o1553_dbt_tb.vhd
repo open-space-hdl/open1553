@@ -1157,6 +1157,9 @@ begin
                     frame;
                     tbDistribute(B_c, Rt_c, Blk_v, Dtd_v, Gap_c, Ok_v);
                     LastDtd_v := Dtd_v;
+                    -- The requests of DB-1 during the first of these evaluations logged (the measurement of the
+                    -- timing budget, verification report)
+                    TbMemLog  <= c = 0;
                     frame;
                     LastFrm_v := Frame_v;
                     N0_v      := TbNumBlock + TbNumLength;
@@ -1177,6 +1180,7 @@ begin
                     if TbNumBlock + TbNumLength = N0_v then
                         wait until TbNumBlock + TbNumLength /= N0_v for 5 ms;
                     end if;
+                    TbMemLog <= false;
                     evaluate(DiDelivered_c, "overlap case " & to_string(c) & ", second block");
                     frame;
                     expectDtc(tbDtcOf(Dtd2_v, '0', '0'), "overlap case " & to_string(c));
