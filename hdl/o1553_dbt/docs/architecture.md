@@ -301,19 +301,21 @@ them) after the end of the frame synchronization message, is at least the gap of
 first two segments meet their deadline when `T` is at least `T_min`, the later of the two locks less 64 us and at
 least 4 us:
 
-| Clock frequency | `MemLatency_g` 3 | `MemLatency_g` 8 |
-| --- | --- | --- |
-| 16 MHz | 4 us | 4 us |
-| 16 MHz, BM active | Not supported (DB-TM-02) | Not supported (DB-TM-02) |
-| 20 MHz | 4 us | 4 us |
-| 20 MHz, BM active | 32 us | 53 us |
+| Clock frequency | `MemLatency_g` 3 | `MemLatency_g` 7 | `MemLatency_g` 8 |
+| --- | --- | --- | --- |
+| 16 MHz | 4 us | 4 us | 4 us |
+| 16 MHz, BM active | Not supported (DB-TM-02) | Not supported (DB-TM-02) | Not supported (DB-TM-02) |
+| 20 MHz | 4 us | 4 us | 4 us |
+| 20 MHz, BM active | 32 us | 37 us | 53 us |
 
-`T_min` grows with `MemLatency_g` and falls with the clock frequency: beside the BM it is 37 us at 20 MHz with
-`MemLatency_g` 7, the largest latency of `o1553_core`, 11 to 30 us at 22 MHz, and the gap of 4 us from 24 MHz with
-`MemLatency_g` up to 7 and from 26 MHz with 8. Without the BM every deadline holds from 16 MHz with every
-`MemLatency_g`, also for a message right after the frame synchronization. With the BM at its limit DB-TM-01 holds at
-16 MHz (the selection takes at most 20 us of 68 us, the refill 79 us of 700 us), DB-TM-02 from 20 MHz (at 16 MHz the
-receive copy takes up to 103 us of 68 us), and DB-TM-03 from 20 MHz with `T` at least `T_min`.
+The module accepts `MemLatency_g` 1 to 8 (DB-CF-02), as `o1553_rt`, `o1553_bc` and `o1553_bm` do, for a memory port
+outside the core; `o1553_core` passes `RamRdLatency_g` + `EccPipeline_g` + 1, 2 to 7 (CORE-ST-02), so its largest
+value is 7. `T_min` grows with `MemLatency_g` and falls with the clock frequency: beside the BM it is 11 to 30 us at
+22 MHz, and the gap of 4 us from 24 MHz with `MemLatency_g` up to 7 and from 26 MHz with 8. Without the BM every
+deadline holds from 16 MHz with every `MemLatency_g`, also for a message right after the frame synchronization. With
+the BM at its limit DB-TM-01 holds at 16 MHz (the selection takes at most 20 us of 68 us, the refill 79 us of
+700 us), DB-TM-02 from 20 MHz (at 16 MHz the receive copy takes up to 103 us of 68 us), and DB-TM-03 from 20 MHz with
+`T` at least `T_min`.
 
 `T_min` arises only when the BC distributes to one RT in consecutive frames. ECSS gives the RT the whole frame after
 the DTD for its evaluation (8.6.1.2b); with QoS '1' the BC reads the DTC not earlier than the second frame after the

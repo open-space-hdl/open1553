@@ -289,14 +289,14 @@ def main():
     for label, key in rows:
         print(f"| {label} | " + " | ".join(f"{res[c][key]:.0f} us" for c in cols) + " |")
     print()
-    print("| Clock, BM | L = 3 | L = 8 |")
-    print("| --- | --- | --- |")
+    print("| Clock, BM | L = 3 | L = 7 | L = 8 |")
+    print("| --- | --- | --- | --- |")
     for f in (16, 20):
         for b in (20, 260):
             if f == 16 and b == 260:
-                print("| 16 MHz, BM active | not supported (DB-TM-02) | not supported (DB-TM-02) |")
+                print("| 16 MHz, BM active | not supported (DB-TM-02) | not supported | not supported |")
                 continue
-            vals = [budget(args.serial, f, b, lat, args.phases)["tmin"] for lat in (3, 8)]
+            vals = [budget(args.serial, f, b, lat, args.phases)["tmin"] for lat in (3, 7, 8)]
             print(f"| {f} MHz{', BM active' if b > 20 else ''} | " + " | ".join(f"{v:.0f} us" for v in vals) + " |")
 
 

@@ -1194,17 +1194,18 @@ active: the BM takes the memory only when neither a host access nor the RT does.
 synchronization message to the start of the command word of the first message of the frame to a data block
 subaddress, for the memory latency `MemLatency` of section 2:
 
-| Clock frequency | `MemLatency` 3 | `MemLatency` 8 |
+| Clock frequency | `MemLatency` 3 | `MemLatency` 7 |
 | --- | --- | --- |
 | 16 MHz | 4 us, the shortest gap | 4 us, the shortest gap |
 | 16 MHz, BM active | Not supported (`ClkFreq_g` at least 20 MHz beside the BM) | Not supported |
 | 20 MHz | 4 us, the shortest gap | 4 us, the shortest gap |
-| 20 MHz, BM active | 32 us | 53 us |
+| 20 MHz, BM active | 32 us | 37 us |
 
-`T_min` grows with `MemLatency` and falls with the clock frequency; `MemLatency` 8 bounds every configuration of the
-core (2 to 7). Beside the BM it is 37 us at 20 MHz with `MemLatency` 7, and the shortest gap from 24 MHz with
-`MemLatency` up to 7. `python tools/dbt_budget.py --clock <MHz> --latency <MemLatency>` computes it for other
-configurations, with `--bm` beside the BM. A bus profile with fixed message start times (ECSS 8.3.3) places the first
+`T_min` grows with `MemLatency` and falls with the clock frequency; beside the BM it is the shortest gap from 24 MHz.
+The columns span the core, whose `MemLatency` is 2 to 7 (section 2). The modules accept `MemLatency_g` 1 to 8 on their
+own (`o1553_dbt` DB-CF-02), for a memory port outside the core; at 8 `T_min` beside the BM at 20 MHz is 53 us.
+`python tools/dbt_budget.py --clock <MHz> --latency <MemLatency>` computes it for other configurations, with `--bm`
+beside the BM. A bus profile with fixed message start times (ECSS 8.3.3) places the first
 message of a frame to a data block subaddress after `T_min`.
 
 ## 10. Conformance
