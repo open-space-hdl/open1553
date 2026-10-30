@@ -77,7 +77,7 @@ does through the host port (D32). It reads the outputs of `o1553_rt` that exist 
 | `Stat_DbtDtdPending` | 1 | `DBT_STATUS.DTD_PENDING` | A DTD waits for the frame synchronization (DB-WA-03) |
 | `Stat_DbtDistResult` | 3 | `DBT_STATUS.DIST_RESULT` | Result of the last evaluation: none, delivered, delivered incomplete, length error, ring full, no new data, unsupported, reset |
 | `Stat_DbtAcqState` | 2 | `DBT_STATUS.ACQ_STATE` | Acquisition: reset outstanding, idle, preparing, outstanding |
-| `Stat_DbtAcqResult` | 3 | `DBT_STATUS.ACQ_RESULT` | Result of the last transfer: none, completed, successful, unsuccessful, reset, double error; bit 2 of the field set with a result marks a double error after the ATR (DB-FT-04) |
+| `Stat_DbtAcqResult` | 4 | `DBT_STATUS.ACQ_RESULT` | Bits 2 to 0 the result of the last transfer: none, completed, successful, unsuccessful, reset, double error; bit 3 a double error after the ATR (DB-FT-04) |
 | `Stat_DbtLate`, `Stat_DbtDed`, `Stat_DbtRefused` | 1 each | `DBT_STATUS.LATE`, `.DED`, `.REFUSED` | Sticky until `Cmd_DbtClr`: a deadline missed (DB-TM-04), a double error (DB-FT-03 to DB-FT-05), a submit refused (DB-AQ-01) |
 | `Stat_DbtDtcCount`, `Stat_DbtAbc` | 8 each | `DBT_COUNTS` | Block count of the DTC; block count of the ATR |
 | `Stat_DbtFrames` | 8 | `DBT_COUNTS` | Frame synchronizations since the ATR of the outstanding transfer or reset (DB-AQ-06) |
@@ -157,6 +157,23 @@ into the ring after the header position of the next record; the evaluation then 
 the write index, or drops the collection. After the evaluation at a frame synchronization, or at once when no DTD
 waits, the collection starts again empty.
 
+The evaluation decides first and copies after. A mode 1 block decides at once from its collection; a mode 0 block after
+the status words of its segments, with the counts of the frame round. The decision fixes the space of the record:
+`L` = 4 + `W` words from the record start when the block is accepted, none otherwise, and the collection of the next
+frame starts behind it. So the first mode 1 messages of the next frame, which may come while a mode 0 block is still
+being copied, never write where that block goes; they wait only for the decision, not for the copy. Mode 1 messages
+of the frame ended that the frame round has counted are copied into its collection before the decision. When a block
+of QoS '1' is refused after its decision, because a segment misses its sequence lock (DB-TM-04), the space stays
+unused: the collection of the next frame, which already lies behind it, is dropped, and that block is refused and
+counted at its evaluation, so that the next record starts at the write index again and the ring stays contiguous.
+
+The copy takes the segment on the mode 1 subaddress first and then the others in their order: a mode 1 block of the
+next frame may write to its subaddress at once, while the next frame's mode 0 segments come in the order of their
+subaddresses from SA 11 on (specification section 4.1). A frame synchronization that comes while the evaluation of the
+frame before still runs is counted by the frame round, which marks every segment that it shows superseded as late; the
+DTD of that frame is not evaluated, whether it was read before the frame synchronization, is being read or is still to
+be read: the frame round counts it as taken, and a read of it in progress ends without effect (DB-DI-01, DB-TM-04).
+
 The mode 1 subaddress is one of the data block subaddresses 11 to 26 of ECSS Table 6-1 (ECSS 6.4a maps the data
 blocks there); a subaddress of 2 to 10 would put a data block on a subaddress that the table leaves to the Get Data and
 Set Data services. It may therefore also carry a mode 0 segment. A message to it is collected as it comes and is
@@ -182,30 +199,36 @@ segment two ahead. A taken buffer whose segment was already sent means a refill 
 
 ### 5.3 Frame synchronization and watch rounds
 
-At `Rt_FrameSync` the protocol control first orders the frame round (DB-WA-05) and a watch round, then the evaluation
-of a pending DTD, then the ATC check of an outstanding transfer or reset; `Stat_DbtFrames` counts the pulse. Between
-frames a watch round starts every 8`H` cycles when no other job waits (DB-WA-01). A watch round reads the message
-counts of subaddresses 27, 28 and 1 receive and of the mode 1 subaddress receive; a change of the count of subaddress
-27 orders the read of the DTD, of subaddress 1 the read of word 1 (DB-WA-04), of the mode 1 subaddress the copy of
-the message into the collection; a change of the count of subaddress 28 is kept for the next frame synchronization.
+At `Rt_FrameSync` the protocol control orders the frame round (DB-WA-05), then the evaluation of a pending DTD, then
+the ATC check of an outstanding transfer or reset; `Stat_DbtFrames` counts the pulse. The frame round reads the
+message counts of subaddresses 11 to 26, 27, 28 and 1 receive, in jobs of four listed reads (section 6.1). From the
+frame synchronization to the decision of the evaluation (section 5.1) no watch round runs: the frame round has read the
+counts that a watch round reads, and the collection of the next frame opens only at the decision, so no watch round
+lies on the path of the decision (section 7). Without a pending DTD the evaluation decides at once. Otherwise a watch
+round is due 8`H` cycles after the start of the one before (DB-WA-01) and runs as one job: it reads the message counts
+of subaddresses 27, 28 and 1 receive and of the mode 1 subaddress receive; a change of the count of subaddress 27
+orders the read of the DTD, of subaddress 1 the read of word 1 (DB-WA-04), of the mode 1 subaddress the copy of the
+message into the collection; a change of the count of subaddress 28 is kept for the next frame synchronization.
 
 ## 6. Memory jobs (`o1553_dbt_mem`)
 
 ### 6.1 Jobs and their order
 
-The memory job unit runs one job at a time. A job that moves more than 8 words runs in chunks of 8 words (at most 19
-requests with the reads of a sequence lock); between two chunks the unit takes a waiting job of higher priority first,
-so a job waits at most for one chunk of a job of lower priority:
+The memory job unit runs one job at a time. A job that moves more than 8 words runs in chunks of 8 words; between two
+jobs or chunks the protocol control takes a waiting job of higher priority first, so a job waits at most for one job
+or chunk of lower priority. Reads are listed: a read job takes up to four addresses and issues their requests back to
+back, and the responses come in the order of the requests (DB-IF-01), so a sequence lock keeps its order within one
+job. A copy reads at most four words ahead of its writes.
 
-| Priority | Job | Requests |
-| --- | --- | --- |
-| 1 | Mode 1 transmit selection: read the control word, write it with the next buffer | 2 |
-| 2 | Mode 1 receive copy: sequence-locked read of one message into the collection | 2 `w` + 3 |
-| 3 | Mode 1 transmit refill: one segment from the acquisition buffer into the taken buffer | 2 `w` |
-| 4 | Watch round; frame round (the message counts of subaddresses 11 to 26) | 4; 16 |
-| 5 | DTD evaluation, per segment: sequence-locked copy of a mode 0 segment into the ring; the header; the DTC | 2 `w` + 3 per segment, 4 for the header, 4 for the DTC |
-| 6 | Reads of the DTD, the ATC and word 1 of subaddress 1, sequence-locked | 5 each |
-| 7 | Acquisition preparation, per segment: a segment into a free transmit buffer and its selection; the ATR | 2 `w` + 2 per segment, 4 for the ATR |
+| Priority | Job | Requests | Jobs |
+| --- | --- | --- | --- |
+| 1 | Mode 1 transmit selection: read the control word, write it with the next buffer | 2 | 1 |
+| 2 | Mode 1 receive copy: sequence-locked read of one message into the collection | 2 `w` + 2 | status, chunks, count |
+| 3 | Mode 1 transmit refill: one segment from the acquisition buffer into the taken buffer | 2 `w` | chunks |
+| 4 | Watch round; frame round (the message counts of subaddresses 11 to 26, 27, 28 and 1) | 4; 19 | 1; 5 listed reads |
+| 5 | DTD evaluation: the status words of the segments; per segment the sequence-locked copy of a mode 0 segment into the ring; the header; the DTC | 1 per segment; 2 `w` + 1 per segment; 4; 4 | listed reads of four status words; chunks and the count; 1; 1 |
+| 6 | Reads of the DTD, the ATC and word 1 of subaddress 1, sequence-locked (status word, two words, count; the first count is that of the round) | 4 each | 1 listed read each |
+| 7 | Acquisition preparation, per segment: a segment into a free transmit buffer and its selection; the ATR | 2 `w` + 2 per segment, 4 for the ATR | chunks and the selection; 1 |
 
 ### 6.2 Sequence lock, buffer switch and ring writes
 
@@ -234,29 +257,91 @@ so a job waits at most for one chunk of a job of lower priority:
 
 DB-1 has the lowest priority of the protocol engines (D8), so its budget is what the RT, the BM and the host leave.
 At 16 MHz a word time of 40`H` is 320 cycles. In the worst case of the `o1553_bm` architecture (section 7) the RT
-makes 20 requests and the BM 120, each of the BM waiting one cycle for a host access: 260 cycles. Of the remaining 60
-cycles each request of DB-1 takes one and may wait one for the host: DB-1 makes at least 30 requests per word time,
-1.5 per microsecond; at a clock of `f` MHz at least (20 `f` - 260) / 2 per word time. In the BC role the BC port is
-used and DB-1 is inactive.
+makes 20 requests and the BM 120, each of the BM waiting one cycle for a host access: 260 cycles. Without the BM the
+RT takes 20 cycles. In the rest of the word time each request of DB-1 may wait one cycle for the host. In the BC role
+the BC port is used and DB-1 is inactive.
 
-Without the BM the RT leaves 300 of the 320 cycles: at least 150 requests of DB-1 per word time at 16 MHz, 7.5 per
-microsecond. The table gives the worst case with the BM, at 16 MHz (1.5 requests per microsecond) and at 20 MHz (70
-requests per word time, 3.5 per microsecond):
+The budget counts cycles, since every read of DB-1 waits `MemLatency_g` cycles for its response. A job decided at
+cycle `t` has its first request valid at `t` + 3; it ends with its last response or its last write taken, and the
+protocol control decides the next job two cycles later. With a request taken every second cycle (the host taking the
+cycles between) a job takes, from decision to decision:
 
-| Deadline | Time available, at the earliest | Requests of DB-1 on the path | Time needed with the BM at 16 MHz, 20 MHz |
-| --- | --- | --- | --- |
-| Mode 1 transmit selection (DB-TM-01): from the latch of a buffer to the validation of the next command to the subaddress | Response time, status word, at least one data word, the gap of 4 us and the command: 68 us | One chunk of lower priority (19), the selection (2) | 14 us, 6 us |
-| Mode 1 transmit refill (DB-TM-01): from the end of a message to the latch of the same buffer | The next message of the subaddress (a 32-word segment, since only the last one is shorter), the gap and the command: 700 us | 64, and the selections between its chunks | 45 us, 19 us |
-| Mode 1 receive copy (DB-TM-02): from the publication of a message to the publication of the next one | The gap, the command, at least one data word, the response time and the status word: 68 us | The watch period (8`H` = 4 us), one chunk of lower priority (19), the watch round (4), the copy (67), two selections (4) | 67 us, 31 us |
-| Frame round (DB-TM-03): from the frame synchronization to the first publication of a message of the new frame | The status word of the frame synchronization message, the gap, then a message with at least one data word: 92 us | One chunk of lower priority (19), the frame round (16) | 23 us, 10 us |
-| Mode 0 evaluation (DB-TM-03): segment `k` from the frame synchronization to the publication of the next message to subaddress 11 + `k` | As the frame round, then `k` further messages: 92 us for `k` = 0 with a one-word next segment, 712 + 688 `k` us with 32-word ones | One chunk (19), the frame round (16), the watch round (4), then 67 per segment, and the jobs of higher priority between the chunks | 26 + 45 (`k` + 1) us, 11 + 19 (`k` + 1) us |
+| Job | Cycles |
+| --- | --- |
+| `n` listed reads (`n` = 1 to 4) | 4 + 2 `n` + `MemLatency_g` |
+| Copy of a chunk of 8 words | 34 + `MemLatency_g`, at least 36 |
+| Write of `n` words | 4 + 2 `n` |
+| Control word, read and write | 8 + `MemLatency_g`, rounded up to an even number |
 
-Every deadline holds with the RT and the host at their limits at every clock frequency from 16 MHz. With the BM at its
-limit as well, the mode 1 receive copy needs 67 of its 68 us at 16 MHz, too little margin to claim, so DB-TM-02 holds
-with the BM active from 20 MHz; every other deadline holds at 16 MHz. The verification (DB-TM-01 to DB-TM-03) runs
-these cases with the memory model holding every request of DB-1 for the worst load of the table: at 16 MHz without the
-BM load and at 20 MHz with it, and a negative case with more load, in which `Stat_DbtLate` and the event "overflow"
-show the missed deadline (DB-TM-04). The user guide states the clock frequency for mode 1 beside the BM.
+The load of the BM comes as one block at the start of each word time: the worst case for DB-1, since a job that the
+block interrupts waits for its end, and a watch round that becomes due during the block runs first when it ends. The
+times of the table are therefore those of a cycle model of the jobs in their order (section 6.1), with the watch
+rounds of section 5.3 and the job durations above, under this load; each is the worst case over the phase of the
+load against the event that starts the path. `python tools/dbt_budget.py` computes them. A path from the frame
+synchronization starts with the longer of a watch round and a chunk of lower priority in progress, one mode 1 transmit
+selection and the DTD not yet read; a path from a message with the chunk of lower priority decided just before it.
+
+| Path | Deadline, at the earliest | 16 MHz, `MemLatency_g` 3 | 16 MHz, 8 | 20 MHz with the BM, 3 | 20 MHz with the BM, 8 |
+| --- | --- | --- | --- | --- | --- |
+| Mode 1 transmit selection (DB-TM-01): from the latch of a buffer to the validation of the next command to the subaddress | Response time, status word, one data word, the gap of 4 us and the command: 68 us | 4 us | 5 us | 15 us | 16 us |
+| Mode 1 transmit refill (DB-TM-01): from the end of a message to the latch of the same buffer | The next message of the subaddress (a 32-word segment, since only the last one is shorter), the gap and the command: 700 us | 14 us | 16 us | 36 us | 37 us |
+| Mode 1 receive copy (DB-TM-02): from the publication of a message to the end of its copy | The publication of the next message: the gap, the command, one data word, the response time and the status word: 68 us | 21 us | 24 us | 42 us | 45 us |
+| Frame round (DB-WA-05), from the frame synchronization | | 9 us | 11 us | 19 us | 34 us |
+| Decision of the frame ended, the collection of the next frame open | Before the copy of the first mode 1 message of the new frame has to end: `T` + 64 us + 68 us, less the copy | 13 us | 17 us | 35 us | 39 us |
+| Sequence lock of the segment on the mode 1 subaddress, copied first (DB-TM-03) | The publication of a one-word message to the subaddress that starts `T` after the end of the frame synchronization message: `T` + 64 us | 27 us | 34 us | 59 us | 78 us |
+| Sequence lock of segment 0, copied second (DB-TM-03) | As above: `T` + 64 us | 40 us | 50 us | 95 us | 117 us |
+| Each further segment (DB-TM-03) | The segments of the next block to SA 11 on take 688 us each | 12 us | 15 us | 27 us | 32 us |
+| Evaluation of a 1024-byte mode 0 block, to the event "block" | Within the frame (specification section 4.1) | 217 us | 269 us | 494 us | 579 us |
+| Evaluation of a mode 1 block of 4096 bytes with 2016 words written as zeros (DB-DI-07) | Within the frame | 430 us | 472 us | 917 us | 1039 us |
+
+A message is published with its status word (`o1553_rt` architecture section 5.4), at the earliest 64 us after the
+start of its command word: the command, one data word, the response time of 4 us (MIL 4.3.3.8) and the status word.
+`T`, the start of the first message of a frame to a data block subaddress (SA 11 to 26, the mode 1 subaddress among
+them) after the end of the frame synchronization message, is at least the gap of 4 us (MIL 4.3.3.7). The locks of the
+first two segments meet their deadline when `T` is at least `T_min`, the later of the two locks less 64 us and at
+least 4 us:
+
+| Clock frequency | `MemLatency_g` 3 | `MemLatency_g` 8 |
+| --- | --- | --- |
+| 16 MHz | 4 us | 4 us |
+| 16 MHz, BM active | Not supported (DB-TM-02) | Not supported (DB-TM-02) |
+| 20 MHz | 4 us | 4 us |
+| 20 MHz, BM active | 32 us | 53 us |
+
+`T_min` grows with `MemLatency_g` and falls with the clock frequency: beside the BM it is 37 us at 20 MHz with
+`MemLatency_g` 7, the largest latency of `o1553_core`, 11 to 30 us at 22 MHz, and the gap of 4 us from 24 MHz with
+`MemLatency_g` up to 7 and from 26 MHz with 8. Without the BM every deadline holds from 16 MHz with every
+`MemLatency_g`, also for a message right after the frame synchronization. With the BM at its limit DB-TM-01 holds at
+16 MHz (the selection takes at most 20 us of 68 us, the refill 79 us of 700 us), DB-TM-02 from 20 MHz (at 16 MHz the
+receive copy takes up to 103 us of 68 us), and DB-TM-03 from 20 MHz with `T` at least `T_min`.
+
+`T_min` arises only when the BC distributes to one RT in consecutive frames. ECSS gives the RT the whole frame after
+the DTD for its evaluation (8.6.1.2b); with QoS '1' the BC reads the DTC not earlier than the second frame after the
+DTD and compares it with the last DTD it sent (8.6.1.1n, p). The description of the service in clause 4.5.5.4, which
+clause 4.5 marks as an informal description (4.5.1), gives the resulting rates (Figures 4-20 to 4-22): the buffers of
+a block are free for the next block in a following frame, at most one block per RT every second frame with Best
+Effort QoS and every fourth frame with Verified Length QoS. At these rates no message of the next block reaches the
+subaddresses of a block in the frame of its evaluation, and none of its deadlines starts at the frame
+synchronization. The specification allows one DTD per frame (section 4.1), beyond these rates; then the first message
+of a frame to a data block subaddress of the RT starts `T_min` after the frame synchronization message at the
+earliest, an integration constraint on the bus profile (user guide, section 9). ECSS 8.3 does not fix what follows the
+frame synchronization message: it puts that message at the start of every frame (8.3.1.1g, 8.3.2.1c) and lets the BC
+fix the start time of each message relative to the start of the frame (8.3.3a, b, optional), with which a bus profile
+places that first message after `T_min`.
+
+The longest evaluation, a mode 1 block of 4096 bytes with 2016 words written as zeros, takes at most 1039 us, a
+1024-byte mode 0 block at most 579 us. A frame lasts at least 1/256 s, 3.9 ms (ECSS 8.3.2.1a, b; with the time service
+1/256 of the time synchronization period, 8.3.1.1b, whose recommended value is one second, 8.2.2.1d), and a frame
+that carries a 1024-byte block and its DTD (8.6.1.1m) about 11 ms, so a frame lasts longer than the evaluation of its
+block.
+
+The verification (TC-DB-09) runs the paths with the memory model holding every request of DB-1 for these loads, at
+16 MHz without the BM and at 20 MHz with it, each with `MemLatency_g` 3 and 8: the one-word messages right after the
+frame synchronization at `T_min`, which meet every deadline; at 20 MHz with the BM and `MemLatency_g` 8, where the
+shortest gap lies below `T_min` at every phase of the load, at the shortest gap, where `Stat_DbtLate` and the event
+"overflow" show the missed deadline (DB-TM-04); blocks at the rates of the standard, one every second frame with QoS
+'0' and every fourth with QoS '1', with no deadline missed; and the log of the requests of DB-1, which the
+verification report sets beside the model.
 
 ## 8. Reset and fault tolerance
 

@@ -1184,6 +1184,28 @@ active: the BM takes the memory only when neither a host access nor the RT does.
 | The filter table, `BM_TIMEOUT`, `BM_RING_BASE`, `BM_RING_SIZE`, `BM_FILTER_BASE` and the bits of `BM_CONTROL` other than `EN` written while the BM is inactive, and `BM_READ_INDEX` = 0 before `EN` is set | The BM takes them at its start and starts the ring at write index 0 (section 6.15) |
 | Every bus that the BM monitors enabled in `CONTROL.BUS_EN`; `BM_TIMEOUT` set to the time-out of the bus controller of the bus | The decoder of a disabled bus reports no words; the response window of the BM (section 4.3, I25) |
 | The ring of the BM served before it fills | A record that does not fit is lost and counted (section 6.18) |
+| With the data block transfer engine of the RT (`IncludeDbt_g`), the bus profile of the BC sends a frame synchronization message (mode code 17) at the start of every frame | The engine evaluates a DTD and checks the ATC only at a frame synchronization; without it no block is delivered and no acquisition ends (D33, `o1553_dbt` DB-DI-01) |
+| With the engine beside the BM, `ClkFreq_g` at least 20 MHz | The receive deadlines of the engine with the BM at its load limit (`o1553_dbt` DB-TM-02, DB-TM-03, architecture section 7); a missed deadline shows in `DBT_STATUS.LATE` and the flag `DBT_OVERFLOW`, and may also cost the mode 1 block of the next frame (DB-TM-04) |
+| The BC sends the segments of a mode 0 block in the order of their subaddresses from SA 11 on; a frame lasts longer than the evaluation of its block | The deadlines of the copy of a mode 0 block rest on this order (`o1553_dbt` specification section 4.1) |
+| When the BC distributes to one RT in consecutive frames, the first message of a frame to a data block subaddress (SA 11 to 26) of that RT starts at least `T_min` after the end of the frame synchronization message (table below) | At the rates of ECSS, one block per RT every second frame or less often (8.6.1.2b, 8.6.1.1n, p; described in 4.5.5.4), the engine evaluates a block within the frame after its DTD and no message of the next block reaches its subaddresses. In consecutive frames, which the engine allows, an earlier message can arrive before the engine has copied the segment of its subaddress (`o1553_dbt` DB-TM-03, architecture section 7) and cost the block (DB-TM-04) |
+| While the engine is active, the host writes no control word and no transmit buffer of SA 11 to 28 | The engine is their only writer; a host write is replaced by the next write of the engine (D32) |
+
+`T_min` of the data block transfer engine of the RT (`o1553_dbt` architecture section 7), from the end of the frame
+synchronization message to the start of the command word of the first message of the frame to a data block
+subaddress, for the memory latency `MemLatency` of section 2:
+
+| Clock frequency | `MemLatency` 3 | `MemLatency` 8 |
+| --- | --- | --- |
+| 16 MHz | 4 us, the shortest gap | 4 us, the shortest gap |
+| 16 MHz, BM active | Not supported (`ClkFreq_g` at least 20 MHz beside the BM) | Not supported |
+| 20 MHz | 4 us, the shortest gap | 4 us, the shortest gap |
+| 20 MHz, BM active | 32 us | 53 us |
+
+`T_min` grows with `MemLatency` and falls with the clock frequency; `MemLatency` 8 bounds every configuration of the
+core (2 to 7). Beside the BM it is 37 us at 20 MHz with `MemLatency` 7, and the shortest gap from 24 MHz with
+`MemLatency` up to 7. `python tools/dbt_budget.py --clock <MHz> --latency <MemLatency>` computes it for other
+configurations, with `--bm` beside the BM. A bus profile with fixed message start times (ECSS 8.3.3) places the first
+message of a frame to a data block subaddress after `T_min`.
 
 ## 10. Conformance
 
@@ -1253,7 +1275,7 @@ The selection of ECSS Annex A, Table A-1, for an RT and a BC with Open1553 0.3.0
 | Time synchronization | 8.2.2.1a to g, 8.2.2.2a to c, 7.1.2a | RT side implemented: mode code 1 with `Rt_TimeSync` and the flag `TIME_SYNC`; the order of time message and synchronisation (8.2.2.2d) belongs to the host application. BC side implemented: mode code 1 in broadcast `BC_TS_DELAY` after the tick of the time master, from `Bc_TimeTick` or `BC_COMMAND.TICK` (I15, section 6.12) |
 | Communication synchronization | 8.3.1.1a to l, 8.3.1.2a, b, 8.3.2.1a to h, 8.3.2.2a, b, 8.3.3a to c, 7.2.1a | RT side implemented: mode code 17 with `Rt_FrameSync`, `SYNC_DATA`, the frame number in subaddress 1 transmit word 1. BC side implemented: frames with time synchronization (the second method of 8.3.1.1c: the last frame ends at the tick) and without, the frame synchronization message, `Bc_FrameSync` with `Bc_FrameNum` (I16, I17), the accurate message transfer with timed slots (section 6.13) |
 | Set data, get data | 8.4, 8.5, 7.3, 7.4 | RT side: receive and transmit subaddresses with consistent buffers (8.5.2a, sections 6.3 and 6.4). BC side implemented: descriptors with two buffers, the latch at the end of each frame (D23), the frame guard, the results per message; the ReadStatus and ReadData values follow from the results in the host software (I23, I24, section 6.14) |
-| Data block transfer | 8.6 | Consistent acquisition transfer request (8.6.2.2e) implemented; the transfer engines of the RT and the BC are phases d and e, until then the host software runs the protocol |
+| Data block transfer | 8.6 | Consistent acquisition transfer request (8.6.2.2e) implemented; the transfer engines of the RT and the BC are phases d and e, until then the host software runs the protocol. With the engine of the RT, distribution to one RT in consecutive frames, beyond the rates of 8.6.1.2b and 4.5.5.4, needs the first message of a frame to a data block subaddress after `T_min` (section 9) |
 | Terminal management | 8.7.1 to 8.7.4 | RT side implemented: RT health word (I3), terminal configuration commands (I14), data wrap-around. BC side of the data wrap-around (8.7.4c) implemented: a BC to RT and an RT to BC message on subaddress 30 in one list; the host compares the words (section 6.13) |
 
 ### 10.5 Managed parameters
