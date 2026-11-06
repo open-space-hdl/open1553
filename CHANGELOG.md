@@ -10,6 +10,8 @@ version for a fix.
 
 - The compile order lists the bus monitor sources (`o1553_bm_pkg`, `o1553_bm_trk`, `o1553_bm_mem`, `o1553_bm`), so a
   tool that analyses `compile_order.txt` builds the core.
+- Documentation website: builds with Python-Markdown 3.11.3 (heading anchors hook takes the new optional argument;
+  markdown pinned).
 
 ## [0.3.0] - 2026-10-29
 
