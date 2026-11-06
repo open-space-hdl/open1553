@@ -10,6 +10,8 @@ version for a fix.
 
 - `run.py --questa` takes QuestaSim from `VUNIT_MODELSIM_PATH` (the directory of `vsim`) or from `vsim` on the
   `PATH` and stops with a message when neither is given; it has no installation path of a particular host.
+- Documentation website: builds with Python-Markdown 3.11.3 (heading anchors hook takes the new optional argument;
+  markdown pinned).
 
 ## [0.3.0] - 2026-10-29
 
