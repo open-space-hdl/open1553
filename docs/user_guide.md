@@ -3,7 +3,7 @@
 This guide describes how to integrate the Open1553 core `o1553_core` into an FPGA design and how to program it: sources,
 generics, clock and reset, interfaces, the register and memory maps, the programming sequences of the host for the
 remote terminal, the bus controller and the bus monitor, the protection scope, performance and timing, the integration
-constraints and the conformance statement. Release 0.3.0 is a MIL-STD-1553B (Notice 2) terminal that runs as the
+constraints and the conformance statement. Release 0.3.1 is a MIL-STD-1553B (Notice 2) terminal that runs as the
 remote terminal (RT) or, with the generic `IncludeBc_g`, as the bus controller (BC), one role at a time (D20), with the
 RT and the BC functions of the ECSS-E-ST-50-13C services. With the generic `IncludeBm_g` it also contains a bus monitor
 (BM), which records the traffic of both buses alone or beside the RT, never beside the BC (D27). The data block transfer
@@ -436,7 +436,7 @@ The RT functions of the ECSS services that the bus can observe run in hardware, 
 
 Word 1 of a receive message to subaddress 1 (the reset services of ECSS 8.7.3) reaches the host through the published
 buffer and the record of subaddress 1 receive (I14). The data block transfer of ECSS 8.6 has no engine in release
-0.3.0: the host software runs the protocol on the buffers of subaddresses 11 to 28 with the sequences of sections 6.3
+0.3.1: the host software runs the protocol on the buffers of subaddresses 11 to 28 with the sequences of sections 6.3
 and 6.4, which give the consistent transfer descriptors and requests the protocol needs.
 
 ### 6.10 Bus controller: role, start and stop
@@ -1189,7 +1189,7 @@ active: the BM takes the memory only when neither a host access nor the RT does.
 
 ### 10.1 Scope
 
-Release 0.3.0 of Open1553 is a MIL-STD-1553B terminal on a dual standby redundant bus that runs as a remote terminal
+Release 0.3.1 of Open1553 is a MIL-STD-1553B terminal on a dual standby redundant bus that runs as a remote terminal
 or, with `IncludeBc_g`, as a bus controller, one role at a time, with the RT and the BC functions of the
 ECSS-E-ST-50-13C services, and with `IncludeBm_g` contains a bus monitor that runs alone or beside the remote
 terminal. It implements every RT, BC and BM clause of MIL-STD-1553B (Notice 2) and of the data link layer of
@@ -1201,7 +1201,7 @@ The analogue parts of the bus (transceivers, transformers, stubs, cables, connec
 
 ### 10.2 MIL-STD-1553B
 
-| Clauses | Content | Open1553 0.3.0 |
+| Clauses | Content | Open1553 0.3.1 |
 | --- | --- | --- |
 | 4.2, 4.3.1 to 4.3.3.5.3.12, 4.3.3.5.4 | Data bus operation, data form, bit priority, modulation, data code, bit rate, word size and word formats | Implemented |
 | 4.3.3.5.1.7 to 4.3.3.5.1.7.17, 30.4.2.1, 30.4.3, 30.4.4 | Mode codes of Table I | Implemented: the RT decodes and executes all mode codes; dynamic bus control is rejected (I7), the self test runs in the host application (I6), the selected transmitter shutdown serves the two buses of the core (I5). The BC sends them as its profile allows (section 6.13) |
@@ -1225,7 +1225,7 @@ The analogue parts of the bus (transceivers, transformers, stubs, cables, connec
 
 The applicability matrix and statement of non-compliance of ECSS 5.2a and 6.1a for the core:
 
-| Clauses | Content | Open1553 0.3.0 |
+| Clauses | Content | Open1553 0.3.1 |
 | --- | --- | --- |
 | 5.3a to d, 5.4, 5.5.1, 5.5.3 | Data bus characteristics, terminal characteristics, connectors and pin allocation | Not applicable to the core: harness, transceiver and board |
 | 5.3e, f | Redundant or non-redundant data bus | Implemented: two buses, either one disabled by `CONTROL.BUS_EN` |
@@ -1245,9 +1245,9 @@ non-compliance for these clauses.
 
 ### 10.4 ECSS-E-ST-50-13C: functions and services
 
-The selection of ECSS Annex A, Table A-1, for an RT and a BC with Open1553 0.3.0:
+The selection of ECSS Annex A, Table A-1, for an RT and a BC with Open1553 0.3.1:
 
-| Function or service | Clauses | Open1553 0.3.0 |
+| Function or service | Clauses | Open1553 0.3.1 |
 | --- | --- | --- |
 | Time distribution | 8.2.1.1a to e, 8.2.1.2a to e, 7.1.1a | RT side implemented: time message on subaddress 29, copy to subaddress 29 transmit (I13), delivery by record and interrupt. BC side implemented: the time message is a BC to RT message to subaddress 29, to one RT or in broadcast, with the data words of the host (TimeData.Submit); the ECSS profile checks its frame window and its word count (I18, section 6.13) |
 | Time synchronization | 8.2.2.1a to g, 8.2.2.2a to c, 7.1.2a | RT side implemented: mode code 1 with `Rt_TimeSync` and the flag `TIME_SYNC`; the order of time message and synchronisation (8.2.2.2d) belongs to the host application. BC side implemented: mode code 1 in broadcast `BC_TS_DELAY` after the tick of the time master, from `Bc_TimeTick` or `BC_COMMAND.TICK` (I15, section 6.12) |
@@ -1260,7 +1260,7 @@ The selection of ECSS Annex A, Table A-1, for an RT and a BC with Open1553 0.3.0
 
 Values of the managed parameters of ECSS Annex A, Table A-2, that concern the core:
 
-| Parameter | Open1553 0.3.0 |
+| Parameter | Open1553 0.3.1 |
 | --- | --- |
 | Redundant or non-redundant bus | Either: `CONTROL.BUS_EN`; the transmitter shutdown and override mode codes are implemented |
 | Use of the dynamic bus control mode command | RT: rejected with the status bit 0 (I7); legal in the default table, illegal by table if not used. BC: refused in the ECSS profile; in the MIL and open profiles an acceptance ends the BC role (I21) |
