@@ -1698,6 +1698,52 @@ begin
             DbAbc_v  := 0;
         end procedure;
 
+        -- The records of the BM written while DB-1 took a block, read by the host up to the write index: each with
+        -- its sequence number, the record of each receive message to the core on a data block subaddress word by word
+        -- against the segment of the block that it carries (the segments go out in their order)
+        procedure dbtBmDrain (
+            bytes : natural;
+            tag   : string) is
+            variable W_v   : TbDataArr_t(0 to 43);
+            variable L_v   : natural;
+            variable D_v   : std_logic_vector(31 downto 0);
+            variable Seg_v : natural := 0;
+            variable Sa_v  : natural;
+            variable N_v   : natural;
+            variable Bad_v : natural := 0;
+        begin
+
+            loop
+                regRead(RegBmWriteIndex_c, D_v);
+                exit when to_integer(unsigned(D_v(12 downto 0))) = BmRd_v;
+                bmRead(W_v, L_v, tag);
+                exit when L_v = 0;
+                check_value(to_integer(unsigned(W_v(1))), BmSeq_v mod 65536, ERROR, tag & ": sequence number");
+                BmSeq_v := BmSeq_v + 1;
+                if W_v(0)(15 downto 14) = "00" then
+                    N_v  := to_integer(unsigned(W_v(0)(12 downto 7)));
+                    Sa_v := to_integer(unsigned(W_v(4)(9 downto 5)));
+                    if to_integer(unsigned(W_v(4)(15 downto 11))) = Addr_c and W_v(4)(10) = '0' and Sa_v >= 11 and
+                       Sa_v <= 26 then
+
+                        for k in 0 to N_v - 1 loop
+                            if 32 * Seg_v + k > 2047 then
+                                Bad_v := Bad_v + 1;
+                            elsif W_v(12 + k) /= DbBlk_v(32 * Seg_v + k) then
+                                Bad_v := Bad_v + 1;
+                            end if;
+                        end loop;
+
+                        Seg_v := Seg_v + 1;
+                    end if;
+                end if;
+                bmConsume(L_v);
+            end loop;
+
+            check_value(Seg_v, (bytes + 63) / 64, ERROR, tag & ": records of the segments");
+            check_value(Bad_v, 0, ERROR, tag & ": data words of the segment records equal to the block");
+        end procedure;
+
         -- Memory word of ring word i from the read index of the host
         impure function dbtRing (i : natural) return natural is
         begin
@@ -1842,6 +1888,7 @@ begin
             variable D_v   : std_logic_vector(31 downto 0);
             variable Wn_v  : natural;
             variable Bad_v : natural := 0;
+            variable Atc_v : TbPw_t;
         begin
             Wn_v := (bytes + 1) / 2;
 
@@ -1869,7 +1916,10 @@ begin
             end loop;
 
             check_value(Bad_v, 0, ERROR, tag & ": words acquired equal to the block submitted");
-            tbSendAtc(0, Addr_c, DbPw_v, DbGap_c, Ok_v);
+            -- The ATC: the fields of the ATR, whose QoS flag is the error flag of the ATC, with the error flag '0'
+            Atc_v      := DbPw_v;
+            Atc_v.Flag := '0';
+            tbSendAtc(0, Addr_c, Atc_v, DbGap_c, Ok_v);
             check_value(Ok_v, ERROR, tag & ": ATC answered");
             regWrite(RegIrqFlags_c, x"0F800000");
             dbtFrame;
@@ -4486,6 +4536,11 @@ begin
                             dbtDistribute(65, '0', '1', 26, "mode 1, 65 bytes");
 
                         when others =>
+                            -- A record of 1028 words: the ring of the whole reserved region (1536 words at 0x0200),
+                            -- placed with DB-1 inactive
+                            regWrite(RegDbtControl_c, x"00001A00");
+                            wait for 10 us;
+                            dbtEnable(26, DbRing0_c, 1536);
                             dbtDistribute(2048, '1', '1', 26, "mode 1, 2048 bytes");
 
                     end case;
@@ -4614,8 +4669,10 @@ begin
                 Cnt0_v := to_integer(unsigned(Rd_v(31 downto 16)));
                 dbtFill(3200);
                 dbtDistribute(1024, '1', '1', 26, "mode 1 beside the BM");
+                dbtBmDrain(1024, "mode 1 beside the BM: records of the BM");
                 dbtFill(3201);
                 dbtDistribute(1024, '1', '0', TbSaData0_c, "mode 0 beside the BM");
+                dbtBmDrain(1024, "mode 0 beside the BM: records of the BM");
                 regRead(RegDbtStatus_c, Rd_v);
                 check_value(Rd_v(12), '0', ERROR, "beside the BM: no deadline missed");
                 -- Every message recorded by the BM: 6 frame synchronization messages, 16 + 16 segments, 2 DTD, 2 DTC
@@ -4648,6 +4705,8 @@ begin
                 bcStart("start with DBT_CONTROL.EN = '1'");
                 regRead(RegDbtStatus_c, Rd_v);
                 check_value(Rd_v(0), '0', ERROR, "BC active: DBT_STATUS.ACTIVE = '0'");
+                -- The read index for the activation after the BC, written while DB-1 is inactive (user guide 6.19)
+                regWrite(RegDbtReadIndex_c, cyc(0));
                 waitFrames(2, "the BC beside DB-1");
                 check_value(findTx(0, tbCmd(3, '1', 31, 2), 0) >= 0, ERROR, "the BC sends its profile");
                 regRead(RegDbtStatus_c, Rd_v);
@@ -4697,6 +4756,7 @@ begin
                 regRead(RegBit_c, Rd_v);
                 check_value(Rd_v(4), '1', ERROR, "double error of the count of SA 27: BIT word bit 4");
                 -- The terminal flag in the next status word of the core
+                dbtFill(3399);
                 busClear;
                 tbBcReceive(0, Addr_c, 2, DbBlk_v(0 to 31), 1, DbGap_c, Ok_v, DbSt_v);
                 check_value(Ok_v, ERROR, "message after the double error answered");

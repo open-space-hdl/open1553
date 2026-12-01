@@ -274,12 +274,12 @@ control words it changes; the host places the ring and the acquisition buffer (s
 1. Release `Rst`. The core initialises the buffer memory in 8192 cycles without other traffic (82 us at 100 MHz): the
    illegal command tables with their defaults (section 6.2), every other word with 0. Wait for
    `CORE_STATUS.INIT_DONE` = 1; host writes to the memory window before may be overwritten by the initialisation.
-2. Read `ID` (0x15530003).
+2. Read `ID` (0x15530004).
 3. Read `RT_ADDRESS`: `VALID` = 1 with the address in `ADDR`. With `PARITY_ERR` or `ADDR_31` the straps are wrong;
    after they are corrected, `COMMAND.ADDR_CHECK` validates them again.
 4. Read `CORE_STATUS`: `BC_INCLUDED` = 1 in a core with the BC, `OPEN_PROFILE` = 1 when the open profile of the BC can
-   be selected, `BM_INCLUDED` = 1 in a core with the BM. Software that uses the BC or the BM checks `BC_INCLUDED` or
-   `BM_INCLUDED` before it accesses their registers.
+   be selected, `BM_INCLUDED` = 1 in a core with the BM, `DBT_INCLUDED` = 1 in a core with DB-1. Software that uses the
+   BC, the BM or DB-1 checks `BC_INCLUDED`, `BM_INCLUDED` or `DBT_INCLUDED` before it accesses their registers.
 
 From `INIT_DONE` on, the RT answers every legal command with the reset configuration: RT and broadcast enabled, both
 buses enabled, response time 6.0 us at the ports, the default tables, the ECSS services enabled, all transmit buffers
@@ -943,7 +943,9 @@ initialised. The host starts it in this order:
    at 0x0200 and the acquisition buffer at 0x0600) use the reserved region of a core without the BM; beside the BM the
    host divides the reserved region between the BM and DB-1, or uses the buffers of subaddresses that the mission does
    not use. A ring holds a record of 4 + `W` words per block (`W` = ceil(bytes / 2)): 516 words for a mode 0 block of
-   1024 bytes, 2052 for a mode 1 block of 4096 bytes.
+   1024 bytes, 2052 for a mode 1 block of 4096 bytes. A ring of `S` words holds records of at most `S` - 1 words: the
+   reset ring takes blocks up to 2038 bytes, a mission with mode 1 blocks up to 4096 bytes places a ring of at least
+   2053 words. Write `DBT_READ_INDEX` = 0.
 3. Write `DBT_CONTROL`: `M1_EN` and `M1_SA` (one of the data block subaddresses 11 to 26) when the BC distributes or
    acquires in mode 1 on one subaddress, and `EN`. The ring, the acquisition buffer, `M1_EN` and `M1_SA` are taken at
    the activation and kept while DB-1 is active; `DBT_READ_INDEX` and the fields of `DBT_ACQ_SUBMIT` act at once.
@@ -961,7 +963,8 @@ A write of '0' to `DBT_CONTROL.EN` stops DB-1 after the memory access in progres
 delivered (the write index does not advance over it), and the DTC and the ATR keep the values last written. The BC role
 stops it in the same way (`DBT_STATUS.ACTIVE` = '0' while the BC is active; `DBT_CONTROL.EN` refuses no start of the
 BC), and with `DBT_CONTROL.EN` = '1' DB-1 becomes active again when the BC has stopped. Every activation starts again as
-in step 4.
+in step 4, with the write index at 0: the host writes `DBT_READ_INDEX` = 0 while DB-1 is inactive (with `EN` = '0' or
+while the BC is active).
 
 ### 6.20 Distribution: the ring of blocks
 
