@@ -21,6 +21,9 @@ library ieee;
     use ieee.numeric_std.all;
     use ieee.math_real.all;
 
+library std;
+    use std.textio.all;
+
 library uvvm_util;
     context uvvm_util.uvvm_util_context;
 
@@ -359,6 +362,14 @@ begin
         variable S2_v     : positive := 3828;
         variable R_v      : real;
         variable Win_v    : natural  := 0;
+        -- Check of DB-WA-01: the window from the first read of the frame round after a frame synchronization (the
+        -- count of SA 11) to the status word of SA 26; the counts
+        variable WaPend_v : boolean := false;
+        variable WaOpen_v : boolean := false;
+        variable WaDtd_v  : boolean := false;
+        variable WaN27_v  : natural := 0;
+        variable WaN28_v  : natural := 0;
+        variable WaN1_v   : natural := 0;
     begin
         if rising_edge(TbClk) then
 
@@ -386,11 +397,6 @@ begin
                 end if;
                 if DbValid = '1' and DbReady = '1' then
                     Addr_v := to_integer(unsigned(DbAddr));
-                    if TbMemLog and DbWrite = '1' then
-                        log(ID_MONITOR, "DB-1 write 0x" & to_hstring(to_unsigned(Addr_v, 16)), "memory");
-                    elsif TbMemLog then
-                        log(ID_MONITOR, "DB-1 read 0x" & to_hstring(to_unsigned(Addr_v, 16)), "memory");
-                    end if;
                     if DbWrite = '1' then
                         TbMem_v.dbtWrite(Addr_v, DbWrData, now, Ok_v);
                         if not Ok_v then
@@ -403,11 +409,46 @@ begin
                             alert(ERROR, "o1553_dbt_th: read of DB-1 from address 0x" &
                                          to_hstring(to_unsigned(Addr_v, 16)) & " outside its regions (DB-RG-03)");
                         end if;
+                        -- DB-WA-01: the window opens at the first read of the frame round (a job in progress at the
+                        -- frame synchronization ends before it); the count of SA 27 that follows its status word
+                        -- belongs to the read of a DTD
+                        if WaPend_v and Addr_v = tbDescAddr('0', 11, 2) then
+                            WaPend_v := false;
+                            WaOpen_v := true;
+                            WaDtd_v  := false;
+                            WaN27_v  := 0;
+                            WaN28_v  := 0;
+                            WaN1_v   := 0;
+                        elsif WaOpen_v then
+                            if Addr_v = tbDescAddr('0', 27, 1) then
+                                WaDtd_v := true;
+                            elsif Addr_v = tbDescAddr('0', 27, 2) then
+                                if not WaDtd_v then
+                                    WaN27_v := WaN27_v + 1;
+                                end if;
+                                WaDtd_v := false;
+                            elsif Addr_v = tbDescAddr('0', 28, 2) then
+                                WaN28_v := WaN28_v + 1;
+                            elsif Addr_v = tbDescAddr('0', 1, 2) then
+                                WaN1_v := WaN1_v + 1;
+                            elsif Addr_v = tbDescAddr('0', 26, 1) then
+                                WaOpen_v := false;
+                                TbWaN27  <= WaN27_v;
+                                TbWaN28  <= WaN28_v;
+                                TbWaN1   <= WaN1_v;
+                                TbWaDone <= true;
+                            end if;
+                        end if;
                         DbPipe_v(MemLatency_g - 1) := (Valid => '1',
                                                        Data => D_v,
                                                        Ded => Ded_v);
                     end if;
                 end if;
+            end if;
+            -- DB-WA-01: armed at the frame synchronization after the arming of the test sequence
+            if FrameSync = '1' and TbWaArm and not WaOpen_v then
+                WaPend_v := true;
+                TbWaDone <= false;
             end if;
             RtRspVal  <= RtPipe_v(0).Valid;
             RtRspData <= RtPipe_v(0).Data;
@@ -464,60 +505,91 @@ begin
     end process;
 
     -- Counters of the events of DB-1 and of the frame synchronizations of the RT; the log of the events and of the
-    -- changes of the state outputs with their clock cycle
-    p_ev : process (TbClk) is
+    -- changes of the state outputs with their clock cycle. The log waits for the next whole nanosecond: UVVM shows one
+    -- decimal of the time and warns when a time has more (the clock edges of 16 and 400 MHz have two)
+    p_ev : process is
         variable Cycle_v  : natural                      := 0;
         variable Pend_v   : std_logic                    := '0';
         variable Dist_v   : std_logic_vector(2 downto 0) := (others => '0');
         variable AcqSt_v  : std_logic_vector(1 downto 0) := (others => '0');
         variable AcqRes_v : std_logic_vector(3 downto 0) := (others => '0');
         variable Late_v   : std_logic                    := '0';
+        variable Msg_v    : line;
 
-        procedure logEv (
+        procedure addMsg (
             msg : string) is
         begin
-            log(ID_MONITOR, "cycle " & to_string(Cycle_v) & ": " & msg, "DB-1");
+            if Msg_v /= null then
+                write(Msg_v, string'("; "));
+            end if;
+            write(Msg_v, msg);
         end procedure;
 
     -- Comment for the style checker: subprograms above, statements below
     begin
-        if rising_edge(TbClk) then
-            Cycle_v := Cycle_v + 1;
-            if EvBlock = '1' then
-                TbNumBlock <= TbNumBlock + 1;
-                logEv("event block");
+        wait until rising_edge(TbClk);
+        Cycle_v := Cycle_v + 1;
+        if EvBlock = '1' then
+            TbNumBlock <= TbNumBlock + 1;
+            addMsg("event block");
+        end if;
+        if EvLength = '1' then
+            TbNumLength <= TbNumLength + 1;
+            addMsg("event length error");
+        end if;
+        if EvAcqDone = '1' then
+            TbNumAcqDone <= TbNumAcqDone + 1;
+            addMsg("event acquisition done");
+        end if;
+        if EvReset = '1' then
+            TbNumReset <= TbNumReset + 1;
+            addMsg("event reset");
+        end if;
+        if EvOvf = '1' then
+            TbNumOvf <= TbNumOvf + 1;
+            addMsg("event overflow");
+        end if;
+        if FrameSync = '1' then
+            TbNumFrame <= TbNumFrame + 1;
+            addMsg("frame synchronization");
+        end if;
+        if TbRst = '0' and (TbStatDtdPending /= Pend_v or TbStatDistResult /= Dist_v or TbStatAcqState /= AcqSt_v or
+                            TbStatAcqResult /= AcqRes_v or TbStatLate /= Late_v) then
+            addMsg("DTD pending " & to_string(TbStatDtdPending) & ", distribution result " &
+                   to_string(TbStatDistResult) & ", acquisition state " & to_string(TbStatAcqState) & ", result " &
+                   to_string(TbStatAcqResult) & ", late " & to_string(TbStatLate));
+        end if;
+        Pend_v   := TbStatDtdPending;
+        Dist_v   := TbStatDistResult;
+        AcqSt_v  := TbStatAcqState;
+        AcqRes_v := TbStatAcqResult;
+        Late_v   := TbStatLate;
+        if Msg_v /= null then
+            if now mod 1 ns /= 0 ns then
+                wait for 1 ns - now mod 1 ns;
             end if;
-            if EvLength = '1' then
-                TbNumLength <= TbNumLength + 1;
-                logEv("event length error");
+            log(ID_MONITOR, "cycle " & to_string(Cycle_v) & ": " & Msg_v.all, "DB-1");
+            deallocate(Msg_v);
+        end if;
+    end process;
+
+    -- Log of every request of DB-1 the memory takes while TbMemLog is set, at the next whole nanosecond (p_ev)
+    p_memlog : process is
+        variable Addr_v : natural;
+        variable Wr_v   : std_logic;
+    begin
+        wait until rising_edge(TbClk);
+        if TbMemLog and DbValid = '1' and DbReady = '1' then
+            Addr_v := to_integer(unsigned(DbAddr));
+            Wr_v   := DbWrite;
+            if now mod 1 ns /= 0 ns then
+                wait for 1 ns - now mod 1 ns;
             end if;
-            if EvAcqDone = '1' then
-                TbNumAcqDone <= TbNumAcqDone + 1;
-                logEv("event acquisition done");
+            if Wr_v = '1' then
+                log(ID_MONITOR, "DB-1 write 0x" & to_hstring(to_unsigned(Addr_v, 16)), "memory");
+            else
+                log(ID_MONITOR, "DB-1 read 0x" & to_hstring(to_unsigned(Addr_v, 16)), "memory");
             end if;
-            if EvReset = '1' then
-                TbNumReset <= TbNumReset + 1;
-                logEv("event reset");
-            end if;
-            if EvOvf = '1' then
-                TbNumOvf <= TbNumOvf + 1;
-                logEv("event overflow");
-            end if;
-            if FrameSync = '1' then
-                TbNumFrame <= TbNumFrame + 1;
-                logEv("frame synchronization");
-            end if;
-            if TbStatDtdPending /= Pend_v or TbStatDistResult /= Dist_v or TbStatAcqState /= AcqSt_v or
-               TbStatAcqResult /= AcqRes_v or TbStatLate /= Late_v then
-                logEv("DTD pending " & to_string(TbStatDtdPending) & ", distribution result " &
-                      to_string(TbStatDistResult) & ", acquisition state " & to_string(TbStatAcqState) &
-                      ", result " & to_string(TbStatAcqResult) & ", late " & to_string(TbStatLate));
-            end if;
-            Pend_v   := TbStatDtdPending;
-            Dist_v   := TbStatDistResult;
-            AcqSt_v  := TbStatAcqState;
-            AcqRes_v := TbStatAcqResult;
-            Late_v   := TbStatLate;
         end if;
     end process;
 

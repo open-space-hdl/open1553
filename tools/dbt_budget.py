@@ -59,7 +59,9 @@ class Port:
 
 def job(port, lat, t, kind, n=1):
     """A job decided at cycle t; returns the cycle at which the next job is decided. kind: 'read' (n listed reads),
-    'copy' (n words read and written), 'write' (n words), 'ctrl' (a control word read and written)."""
+    'lock' (a sequence-locked read of n listed reads whose reads after the first, the status word, wait for its
+    response: their addresses lie in the buffer it names), 'copy' (n words read and written), 'write' (n words), 'ctrl'
+    (a control word read and written)."""
     r = {"req": False, "wr": False, "rdk": 0, "wrk": 0, "wrdone": 0, "infl": 0, "fcnt": 0, "rsp": 0}
     rsp_at = []
     c = t + 2
@@ -84,8 +86,11 @@ def job(port, lat, t, kind, n=1):
                 v.update(req=True, wr=False, rdk=r["rdk"] + 1, infl=v["infl"] + 1)
             if v["wrdone"] == n:
                 return c + 2
-        elif kind == "read":
-            if not v["req"] and r["rdk"] < n:
+        elif kind in ("read", "lock"):
+            # A request of a sequence-locked read after the first is set in the cycle of the first response at the
+            # earliest
+            dep_ok = kind == "read" or r["rdk"] == 0 or r["rsp"] > 0 or rsp
+            if not v["req"] and r["rdk"] < n and dep_ok:
                 v.update(req=True, wr=False, rdk=r["rdk"] + 1)
             if rsp:
                 v["rsp"] += 1
@@ -166,7 +171,8 @@ def frame_path(serial, f, busy, lat, phase, first, segs=SEGS, fix=0, bench=False
         t = e.reads(t, 19)
     m["frame round"] = t
     if not bench:
-        t = e.reads(t, 4)
+        # The DTD: status word, its two words in the buffer it names, the count
+        t = e.reads(t, 4) if serial else e.run("lock", 4, t)
     t = e.reads(t, segs)
     m["decision"] = t
     if not serial:

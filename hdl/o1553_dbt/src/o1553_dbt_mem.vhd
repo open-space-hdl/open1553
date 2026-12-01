@@ -7,9 +7,9 @@
 -- Description
 ---------------------------------------------------------------------------------------------------
 -- Memory job unit of the data block transfer engine (DB-1): runs one operation of the protocol
--- control at a time on the memory port: the read of one word, the copy of up to eight words from a
--- linear source to a linear destination or into the ring, the write of up to eight words, and the
--- read and write of a control word with a new selected transmit buffer.
+-- control at a time on the memory port: the listed read of up to four words, the copy of up to eight
+-- words from a linear source to a linear destination or into the ring, the write of up to eight
+-- words, and the read and write of a control word with a new selected transmit buffer.
 --
 -- Documentation: hdl/o1553_dbt/docs/architecture.md (section 6)
 
@@ -43,12 +43,13 @@ entity o1553_dbt_mem is
         Op_DstRing    : in    std_logic;
         Op_N          : in    std_logic_vector(3 downto 0);
         Op_Data       : in    Slv16Arr4_t;
+        Op_Dep        : in    std_logic_vector(3 downto 0);
         Op_Zero       : in    std_logic;
         Op_Filler     : in    std_logic;
         Op_Sel        : in    std_logic;
         Op_Done       : out   std_logic;
-        Op_RdData     : out   std_logic_vector(15 downto 0);
-        Op_Ded        : out   std_logic;
+        Op_RdData     : out   Slv16Arr4_t;
+        Op_Ded        : out   std_logic_vector(3 downto 0);
         -- Memory port
         Mem_Req_Valid : out   std_logic;
         Mem_Req_Ready : in    std_logic;
@@ -81,11 +82,13 @@ architecture rtl of o1553_dbt_mem is
         DstRing  : std_logic;
         N        : natural range 0 to Chunk_c;
         Data     : Slv16Arr4_t;
+        Dep      : std_logic_vector(3 downto 0);
         Zero     : std_logic;
         Filler   : std_logic;
         Sel      : std_logic;
-        -- Progress: reads issued, words returned, writes issued and accepted
+        -- Progress: reads issued, responses of a listed read, writes issued and accepted
         RdK      : natural range 0 to Chunk_c;
+        GotK     : natural range 0 to 4;
         WrK      : natural range 0 to Chunk_c;
         WrDone   : natural range 0 to Chunk_c;
         InFlight : natural range 0 to FDepth_c;
@@ -93,9 +96,10 @@ architecture rtl of o1553_dbt_mem is
         FDed     : std_logic_vector(FDepth_c - 1 downto 0);
         FCnt     : natural range 0 to FDepth_c;
         CtrlRead : std_logic;
-        -- Results
-        RdData   : std_logic_vector(15 downto 0);
-        Ded      : std_logic;
+        -- Results: the words of a listed read (the control word in word 0) and their double error flags; a copy
+        -- flags a double error of any of its words in bit 0
+        RdData   : Slv16Arr4_t;
+        Ded      : std_logic_vector(3 downto 0);
         Done     : std_logic;
         -- Memory request register; reads with a response pending; responses to drop after a deactivation
         ReqValid : std_logic;
@@ -116,6 +120,9 @@ begin
         variable Accept_v : boolean;
         variable Word_v   : std_logic_vector(15 downto 0);
         variable Rsp_v    : boolean;
+        variable Pub_v    : std_logic;
+        variable Hold_v   : boolean;
+        variable Addr_v   : unsigned(12 downto 0);
 
         -- Destination address of word i: linear, or ring word (dst + i) mod s; every input is a parameter, so that
         -- the sensitivity of process (all) holds them
@@ -173,16 +180,18 @@ begin
                     v.DstRing  := Op_DstRing;
                     v.N        := minimum(Chunk_c, to_integer(unsigned(Op_N)));
                     v.Data     := Op_Data;
+                    v.Dep      := Op_Dep;
                     v.Zero     := Op_Zero;
                     v.Filler   := Op_Filler;
                     v.Sel      := Op_Sel;
                     v.RdK      := 0;
+                    v.GotK     := 0;
                     v.WrK      := 0;
                     v.WrDone   := 0;
                     v.InFlight := 0;
                     v.FCnt     := 0;
                     v.CtrlRead := '0';
-                    v.Ded      := '0';
+                    v.Ded      := (others => '0');
                     v.State    := Run_s;
                 end if;
 
@@ -191,17 +200,33 @@ begin
                 case r.Code is
 
                     when OpRead_c =>
-                        if v.ReqValid = '0' and r.RdK = 0 then
+                        -- Listed read: the addresses of Data in their order, back to back; the responses come in
+                        -- the same order (architecture section 6.1)
+                        if Rsp_v then
+                            v.RdData(r.GotK mod 4) := Mem_Rsp_Data;
+                            v.Ded(r.GotK mod 4)    := Mem_Rsp_Ded;
+                            v.GotK                 := r.GotK + 1;
+                            if r.GotK + 1 >= r.N then
+                                v.Done  := '1';
+                                v.State := Idle_s;
+                            end if;
+                        end if;
+                        -- An address marked in Dep lies in the receive buffer that the first word read, a receive
+                        -- status word, names (bit 0): its request waits for that response
+                        Pub_v := Mem_Rsp_Data(StBuf_c);
+                        if r.GotK > 0 then
+                            Pub_v := r.RdData(0)(StBuf_c);
+                        end if;
+                        Hold_v := r.RdK > 0 and r.Dep(r.RdK mod 4) = '1' and r.GotK = 0 and not Rsp_v;
+                        if v.ReqValid = '0' and r.RdK < r.N and not Hold_v then
+                            Addr_v := unsigned(r.Data(r.RdK mod 4)(12 downto 0));
+                            if r.RdK > 0 and r.Dep(r.RdK mod 4) = '1' and Pub_v = '1' then
+                                Addr_v := Addr_v + 32;
+                            end if;
                             v.ReqValid := '1';
                             v.ReqWrite := '0';
-                            v.ReqAddr  := std_logic_vector(r.Src);
-                            v.RdK      := 1;
-                        end if;
-                        if Rsp_v then
-                            v.RdData := Mem_Rsp_Data;
-                            v.Ded    := Mem_Rsp_Ded;
-                            v.Done   := '1';
-                            v.State  := Idle_s;
+                            v.ReqAddr  := std_logic_vector(Addr_v);
+                            v.RdK      := r.RdK + 1;
                         end if;
 
                     when OpCtrl_c =>
@@ -214,13 +239,13 @@ begin
                             v.RdK      := 1;
                         end if;
                         if Rsp_v then
-                            v.RdData   := Mem_Rsp_Data;
-                            v.Ded      := Mem_Rsp_Ded;
-                            v.CtrlRead := '1';
+                            v.RdData(0) := Mem_Rsp_Data;
+                            v.Ded(0)    := Mem_Rsp_Ded;
+                            v.CtrlRead  := '1';
                         end if;
                         if v.ReqValid = '0' and r.CtrlRead = '1' and r.WrK = 0 then
-                            Word_v := r.RdData;
-                            if r.Ded = '1' then
+                            Word_v := r.RdData(0);
+                            if r.Ded(0) = '1' then
                                 Word_v := (others => '0');
                             end if;
                             Word_v(0)  := r.Sel;
@@ -262,7 +287,7 @@ begin
                             v.FCnt          := v.FCnt + 1;
                             v.InFlight      := v.InFlight - 1;
                             if Mem_Rsp_Ded = '1' then
-                                v.Ded := '1';
+                                v.Ded(0) := '1';
                             end if;
                         end if;
                         -- Reads, at most four words read and not yet written
@@ -340,7 +365,7 @@ begin
                 r.FCnt     <= 0;
                 r.InFlight <= 0;
                 r.Done     <= '0';
-                r.Ded      <= '0';
+                r.Ded      <= (others => '0');
             end if;
         end if;
     end process;

@@ -6,6 +6,14 @@ version for a fix.
 
 ## [Unreleased]
 
+### Added
+
+- `o1553_dbt`: the data block transfer engine of the RT (DB-1), the RT side of the data block transfer service of
+  ECSS-E-ST-50-13C 8.6 and the reset of the acquisition protocol of 8.7.3h: evaluation of the DTD at the frame
+  synchronization, the blocks of mode 0 and of mode 1 on one subaddress in a ring in the buffer memory, the DTC,
+  acquisition of the blocks that the host submits with the ATR and the ATC, quality of service, block counts, resets;
+  its timing budget in clock cycles (`tools/dbt_budget.py`). The protocol model of the BC side of the service in `tb/`.
+
 ### Changed
 
 - `run.py --questa` takes QuestaSim from `VUNIT_MODELSIM_PATH` (the directory of `vsim`) or from `vsim` on the

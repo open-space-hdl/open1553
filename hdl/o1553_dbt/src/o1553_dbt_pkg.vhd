@@ -25,11 +25,11 @@ library ieee;
 package o1553_dbt_pkg is
 
     -- Subaddresses of the protocol (ECSS Table 6-1)
-    constant SaCfg_c   : natural := 1;
-    constant SaData0_c : natural := 11;
-    constant SaDataN_c : natural := 26;
-    constant SaDist_c  : natural := 27;
-    constant SaAcq_c   : natural := 28;
+    constant SaCfg_c   : natural  := 1;
+    constant SaData0_c : natural  := 11;
+    constant SaDataN_c : natural  := 26;
+    constant SaDist_c  : natural  := 27;
+    constant SaAcq_c   : natural  := 28;
     constant Segs_c    : positive := SaDataN_c - SaData0_c + 1;
 
     -- Word 1 of a protocol word pair (architecture section 4.1, I3)
@@ -38,8 +38,8 @@ package o1553_dbt_pkg is
     constant PwMode_c  : natural := 13;
 
     -- Receive status word of a subaddress descriptor (o1553_rt architecture section 4.2)
-    constant StBuf_c   : natural := 0;
-    constant StBcst_c  : natural := 7;
+    constant StBuf_c  : natural := 0;
+    constant StBcst_c : natural := 7;
 
     -- Block record: header words (architecture section 4.2)
     constant HdrWords_c   : positive := 4;
@@ -86,10 +86,10 @@ package o1553_dbt_pkg is
     -- Operations of the memory job unit
     subtype Op_t is std_logic_vector(1 downto 0);
 
-    constant OpRead_c  : Op_t := "00";      -- one word
-    constant OpCopy_c  : Op_t := "01";      -- up to Chunk_c words from a linear source
-    constant OpWrite_c : Op_t := "10";      -- up to Chunk_c words of Op_Data or zeros
-    constant OpCtrl_c  : Op_t := "11";      -- read a control word, write it with a new bit 0
+    constant OpRead_c  : Op_t := "00"; -- one word
+    constant OpCopy_c  : Op_t := "01"; -- up to Chunk_c words from a linear source
+    constant OpWrite_c : Op_t := "10"; -- up to Chunk_c words of Op_Data or zeros
+    constant OpCtrl_c  : Op_t := "11"; -- read a control word, write it with a new bit 0
 
     type Slv16Arr4_t is array (0 to 3) of std_logic_vector(15 downto 0);
 

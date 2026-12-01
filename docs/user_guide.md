@@ -1203,7 +1203,7 @@ subaddress, for the memory latency `MemLatency` of section 2:
 
 `T_min` grows with `MemLatency` and falls with the clock frequency; beside the BM it is the shortest gap from 24 MHz.
 The columns span the core, whose `MemLatency` is 2 to 7 (section 2). The modules accept `MemLatency_g` 1 to 8 on their
-own (`o1553_dbt` DB-CF-02), for a memory port outside the core; at 8 `T_min` beside the BM at 20 MHz is 53 us.
+own (`o1553_dbt` DB-CF-02), for a memory port outside the core; at 8 `T_min` beside the BM at 20 MHz is 52 us.
 `python tools/dbt_budget.py --clock <MHz> --latency <MemLatency>` computes it for other configurations, with `--bm`
 beside the BM. A bus profile with fixed message start times (ECSS 8.3.3) places the first
 message of a frame to a data block subaddress after `T_min`.

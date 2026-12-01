@@ -65,6 +65,26 @@ architecture sim of o1553_dbt_tb is
     -- A frame that holds a block of 1024 bytes and its DTD (ECSS 8.6.1.1m): 16 receive messages of 32 words at the
     -- shortest gap take at most 16 x 696 us, the DTD and the frame synchronization message 140 us more
     constant StdFrame_c : time := 12 ms;
+    -- The words of a message are taken before the next message to its subaddress can be published: at the shortest
+    -- gap, the gap, the command, one data word, the response time and the status word (DB-TM-02, DB-TM-04)
+    constant Publish_c  : time := 68 us;
+
+    -- T_min of the timing configurations (architecture section 7): the earliest start of the first message of a
+    -- frame to a data block subaddress after the end of the frame synchronization message; the shortest gap without
+    -- the BM, and beside the BM at 20 MHz the values of the table of the architecture for the latencies 3 and 8
+    function tMin (
+        load : natural;
+        lat  : positive) return time is
+    begin
+        if load = 2 and lat = 8 then
+            return 52 us;
+        elsif load = 2 then
+            return 32 us;
+        end if;
+        return 4 us;
+    end function;
+
+    constant TMin_c : time := tMin(Load_g, MemLatency_g);
 
     -- Regions of the bench: ring and acquisition buffer in the region the RT leaves (its event log is not used)
     constant Ring0_c : natural := 16#0200#;
@@ -278,6 +298,43 @@ begin
             tbBcFrameSync(B_c, Frame_v, Gap_c);
         end procedure;
 
+        -- A frame synchronization message and then the segments of a block of Blk_v and its DTD, the first segment
+        -- starting t after the end of the frame synchronization message (architecture section 7), the others and
+        -- the DTD at the shortest gap
+        procedure distributeAt (
+            dtd : TbPw_t;
+            t   : time;
+            tag : string) is
+            variable Bytes_v : natural;
+            variable Sa_v    : natural;
+            variable G_v     : time;
+            variable D_v     : TbDataArr_t(0 to 0);
+        begin
+            -- Room in the logs of the bus model before the words are queued: a later clear would drop them
+            if tbSentCount(B_c) > TbLog_c - 200 or tbRxCount(B_c) > TbLog_c - 200 then
+                TbBus_v.clear;
+            end if;
+            Frame_v := (Frame_v + 1) mod 256;
+            D_v(0)  := tbFrameData(Frame_v);
+            tbSendCmd(B_c, tbCmd(31, '0', 0, 17), Gap_c);
+            tbSendData(B_c, D_v, 1);
+            Bytes_v := tbBytes(dtd.Size);
+            G_v     := t;
+
+            for k in 0 to tbSegments(Bytes_v) - 1 loop
+                Sa_v := TbSaData0_c + k;
+                if dtd.Mode = '1' then
+                    Sa_v := dtd.Sa;
+                end if;
+                tbBcReceive(B_c, Rt_c, Sa_v, Blk_v(32 * k to 32 * k + 31), tbSegWords(Bytes_v, k), G_v, Ok_v, St_v);
+                check_value(Ok_v, ERROR, tag & ": segment " & to_string(k) & " answered");
+                G_v := Gap_c;
+            end loop;
+
+            tbSendDtd(B_c, Rt_c, dtd, Gap_c, Ok_v);
+            check_value(Ok_v, ERROR, tag & ": DTD answered");
+        end procedure;
+
         function pwEq (
             a : TbPw_t;
             b : TbPw_t) return boolean is
@@ -422,9 +479,12 @@ begin
             frame;
             tbDistribute(B_c, Rt_c, Blk_v, Dtd_v, Gap_c, Ok_v);
             check_value(Ok_v, ERROR, tag & ": every message answered");
-            o1553WaitHigh(TbStatDtdPending, 1 ms, tag & ": DTD pending until the frame synchronization");
+            -- The DTD read within the time to the next publication on SA 27, already done or still to come
+            if TbStatDtdPending = '0' then
+                o1553WaitHigh(TbStatDtdPending, Publish_c, tag & ": DTD pending until the frame synchronization");
+            end if;
             frame;
-            F_v   := Frame_v;
+            F_v := Frame_v;
             wait for 2 ms;
             check_value(TbStatDtdPending, '0', ERROR, tag & ": DTD evaluated");
             check_value(TbStatDistResult, expRes, ERROR, tag & ": result of the evaluation");
@@ -1144,12 +1204,16 @@ begin
                     check_value(TbStatLate, '0', ERROR, "standard rate, block " & to_string(b) & ": no deadline missed");
                 end loop;
 
-                -- A 1024-byte mode 0 block still copied while the first mode 1 messages of the next frame come at the
-                -- shortest gap, on SA 26, one of its segments; then a 1024-byte mode 0 block of the next frame from the
-                -- first gap on; the earliest publications on the first two segments copied: a one-word mode 1 block on
-                -- SA 26 and a one-word mode 0 block on SA 11 right after the frame synchronization (DB-TM-03,
-                -- architecture sections 5.1 and 7)
-                for c in 0 to 3 loop
+                -- A 1024-byte mode 0 block still copied while the first messages of the next frame come at the
+                -- shortest gap: a mode 1 block on SA 26, one of its segments (case 0), and a mode 0 block of 1024
+                -- bytes (case 1); the earliest publications on the first two segments copied: a one-word mode 1 block
+                -- on SA 26 (case 2) and a one-word mode 0 block on SA 11 (case 3), starting T_min after the end of
+                -- the frame synchronization message (DB-TM-03, architecture sections 5.1 and 7). Where the shortest
+                -- gap lies below T_min at every phase of the load (c20_bm_l8), the one-word mode 0 block at the
+                -- shortest gap (case 4): the old block misses the sequence lock of segment 0 and is refused for its
+                -- length, the miss shows (DB-TM-04), the block of the next frame is delivered at the write index
+                for c in 0 to 4 loop
+                    next when c = 4 and not (Load_g = 2 and MemLatency_g = 8);
                     doReset(ringSize => 1536, m1En => '1', m1Sa => 26);
                     fillBlock(512, 1010 + c);
                     Dbc_v     := tbNextCount(Dbc_v);
@@ -1157,39 +1221,66 @@ begin
                     frame;
                     tbDistribute(B_c, Rt_c, Blk_v, Dtd_v, Gap_c, Ok_v);
                     LastDtd_v := Dtd_v;
-                    -- The requests of DB-1 during the first of these evaluations logged (the measurement of the
-                    -- timing budget, verification report)
-                    TbMemLog  <= c = 0;
-                    frame;
-                    LastFrm_v := Frame_v;
-                    N0_v      := TbNumBlock + TbNumLength;
+                    -- In the first of these evaluations: the request log of DB-1 (the measurement of the timing
+                    -- budget, verification report) and the reads of DB-WA-01 up to its decision
+                    TbMemLog <= c = 0;
+                    TbWaArm  <= c = 0;
+                    N0_v     := TbNumBlock + TbNumLength;
+                    N1_v     := TbNumOvf;
+                    K_v      := TbNumLength;
                     fillBlock(512, 1020 + c);
-                    Dbc_v     := tbNextCount(Dbc_v);
+                    Dbc_v    := tbNextCount(Dbc_v);
+                    T_v      := Gap_c;
                     if c = 0 then
                         Dtd2_v := dtdOf(512, '1', '1', 26, Dbc_v);
                     elsif c = 1 then
                         Dtd2_v := dtdOf(1024, '1', '0', 11, Dbc_v);
                     elsif c = 2 then
                         Dtd2_v := dtdOf(2, '1', '1', 26, Dbc_v);
+                        T_v    := TMin_c;
+                    elsif c = 3 then
+                        Dtd2_v := dtdOf(2, '1', '0', 11, Dbc_v);
+                        T_v    := TMin_c;
                     else
                         Dtd2_v := dtdOf(2, '1', '0', 11, Dbc_v);
                     end if;
-                    tbDistribute(B_c, Rt_c, Blk_v, Dtd2_v, Gap_c, Ok_v);
-                    -- The frame lasts longer than the evaluation of the block before (specification section 4.1); the
-                    -- record checks below find a block that was not delivered
+                    distributeAt(Dtd2_v, T_v, "overlap case " & to_string(c));
+                    LastFrm_v := Frame_v;
+                    -- The frame lasts longer than the evaluation of the block before (specification section 4.1)
                     if TbNumBlock + TbNumLength = N0_v then
                         wait until TbNumBlock + TbNumLength /= N0_v for 5 ms;
                     end if;
                     TbMemLog <= false;
+                    TbWaArm  <= false;
+                    if c = 0 then
+                        -- From the frame synchronization to the decision the frame round alone reads the counts of
+                        -- SA 27, 28 and 1 receive: no watch round on the path of the decision (DB-WA-01, DB-WA-05)
+                        check_value(TbWaDone, ERROR, "overlap case 0: the status words of the evaluation read");
+                        check_value(TbWaN27, 1, ERROR, "overlap case 0: reads of the count of SA 27 to the decision");
+                        check_value(TbWaN28, 1, ERROR, "overlap case 0: reads of the count of SA 28 to the decision");
+                        check_value(TbWaN1, 1, ERROR, "overlap case 0: reads of the count of SA 1 to the decision");
+                    end if;
+                    if c = 4 then
+                        check_value(TbNumLength, K_v + 1, ERROR, "shortest gap below T_min: old block refused");
+                        check_value(TbStatDistResult, DiLength_c, ERROR,
+                                    "shortest gap below T_min: old block, length error");
+                        check_value(TbStatLate, '1', ERROR, "shortest gap below T_min: deadline missed");
+                        check_value(TbNumOvf > N1_v, ERROR, "shortest gap below T_min: event overflow");
+                    end if;
                     evaluate(DiDelivered_c, "overlap case " & to_string(c) & ", second block");
                     frame;
                     expectDtc(tbDtcOf(Dtd2_v, '0', '0'), "overlap case " & to_string(c));
-                    fillBlock(512, 1010 + c);
-                    checkRecord(LastDtd_v, '0', '0', LastFrm_v, "overlap case " & to_string(c) & ", first block",
-                                last => false);
-                    fillBlock(512, 1020 + c);
-                    checkRecord(Dtd2_v, '0', '0', C_v, "overlap case " & to_string(c) & ", second block");
-                    check_value(TbStatLate, '0', ERROR, "overlap case " & to_string(c) & ": no deadline missed");
+                    if c < 4 then
+                        fillBlock(512, 1010 + c);
+                        checkRecord(LastDtd_v, '0', '0', LastFrm_v, "overlap case " & to_string(c) & ", first block",
+                                    last => false);
+                        fillBlock(512, 1020 + c);
+                        checkRecord(Dtd2_v, '0', '0', C_v, "overlap case " & to_string(c) & ", second block");
+                        check_value(TbStatLate, '0', ERROR, "overlap case " & to_string(c) & ": no deadline missed");
+                    else
+                        fillBlock(512, 1020 + c);
+                        checkRecord(Dtd2_v, '0', '0', C_v, "shortest gap below T_min: second block at the write index");
+                    end if;
                 end loop;
 
                 -- The cascade: the old block misses its sequence lock; the mode 1 block of the next frame is refused and

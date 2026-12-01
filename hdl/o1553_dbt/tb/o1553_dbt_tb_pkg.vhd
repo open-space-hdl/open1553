@@ -84,9 +84,19 @@ package o1553_dbt_tb_pkg is
     signal TbLoadWin  : positive := 320;
     signal TbLoadBusy : natural  := 0;
     -- Log of every request of DB-1 the memory takes (the measurement of the timing budget, verification report)
-    signal TbMemLog   : boolean  := false;
+    signal TbMemLog   : boolean := false;
     -- Random wait cycles on the RT port (at most one per request, D8)
     signal TbRtWait   : boolean := false;
+    -- The reads of DB-WA-01 on the path of a decision (TC-DB-09): armed by the test sequence, the harness counts
+    -- from the first read of the frame round after the next frame synchronization (the count of SA 11; a job in
+    -- progress at the frame synchronization ends before it) to the read of the receive status word of SA 26 (the
+    -- last status word of a mode 0 block of 1024 bytes, before its decision) the reads of the message counts of SA 27
+    -- (outside the sequence-locked read of a DTD), 28 and 1 receive
+    signal TbWaArm    : boolean := false;
+    signal TbWaDone   : boolean := false;
+    signal TbWaN27    : natural := 0;
+    signal TbWaN28    : natural := 0;
+    signal TbWaN1     : natural := 0;
 
     -- Memory map (o1553_rt architecture section 4.1)
     function tbDescAddr (

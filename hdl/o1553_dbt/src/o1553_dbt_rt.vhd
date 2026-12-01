@@ -68,12 +68,13 @@ entity o1553_dbt_rt is
         Op_DstRing       : out   std_logic;
         Op_N             : out   std_logic_vector(3 downto 0);
         Op_Data          : out   Slv16Arr4_t;
+        Op_Dep           : out   std_logic_vector(3 downto 0);
         Op_Zero          : out   std_logic;
         Op_Filler        : out   std_logic;
         Op_Sel           : out   std_logic;
         Op_Done          : in    std_logic;
-        Op_RdData        : in    std_logic_vector(15 downto 0);
-        Op_Ded           : in    std_logic;
+        Op_RdData        : in    Slv16Arr4_t;
+        Op_Ded           : in    std_logic_vector(3 downto 0);
         -- State and events (architecture section 3.3)
         Stat_DtdPending  : out   std_logic;
         Stat_DistResult  : out   std_logic_vector(2 downto 0);
@@ -104,17 +105,17 @@ architecture rtl of o1553_dbt_rt is
     -- Period of the watch rounds: 8 H, 4 us (DB-WA-01)
     constant Watch_c  : positive := 8 * H_c;
     constant Ring_c   : positive := 8192;
-    -- Round indexes: 0 to 15 the data subaddresses 11 to 26, then 27, 28, 1 and the mode 1 subaddress
-    constant RiDist_c : natural := Segs_c;
-    constant RiAcq_c  : natural := Segs_c + 1;
-    constant RiCfg_c  : natural := Segs_c + 2;
-    constant RiM1_c   : natural := Segs_c + 3;
+    -- Jobs of a round: the counts of the data subaddresses 11 to 26 four at a time (round indexes 0, 4, 8, 12),
+    -- then those of 27, 28, 1 and, in a watch round with mode 1, the mode 1 subaddress (round index 16)
+    constant RiProt_c : natural := Segs_c;
     -- The segments of an acquisition are in place: the ATR is queued
     constant AqAtr_c  : natural := 63;
 
     type Task_t is (TkNone_s, TkSel_s, TkM1Rx_s, TkRefill_s, TkRound_s, TkEval_s, TkRead_s, TkPw_s, TkAcq_s);
 
     type Read_t is (RdDtd_s, RdCfg_s, RdAtc_s);
+
+    constant NoDep_c : std_logic_vector(3 downto 0) := "0000";
 
     type Eval_t is (EvIdle_s, EvWait_s, EvStatus_s, EvCopy_s, EvLock_s, EvFix_s, EvHeader_s);
 
@@ -135,6 +136,7 @@ architecture rtl of o1553_dbt_rt is
         OpDstRing  : std_logic;
         OpN        : natural range 0 to Chunk_c;
         OpData     : Slv16Arr4_t;
+        OpDep      : std_logic_vector(3 downto 0);
         OpZero     : std_logic;
         OpFiller   : std_logic;
         OpSel      : std_logic;
@@ -145,7 +147,7 @@ architecture rtl of o1553_dbt_rt is
         FrameReq   : std_logic;
         RoundBusy  : std_logic;
         RoundFrame : std_logic;
-        RoundIdx   : natural range 0 to RiM1_c;
+        RoundIdx   : natural range 0 to RiProt_c + 4;
         FrameNum   : std_logic_vector(7 downto 0);
         -- Message counts: last read and last taken; references of the data subaddresses
         Cnt27      : std_logic_vector(15 downto 0);
@@ -164,15 +166,10 @@ architecture rtl of o1553_dbt_rt is
         DtdPend    : std_logic;
         DtdW0      : std_logic_vector(15 downto 0);
         DtdW1      : std_logic_vector(15 downto 0);
-        -- Sequence-locked reads of the DTD, word 1 of SA 1 and the ATC
+        -- Sequence-locked reads of the DTD, word 1 of SA 1 and the ATC; the first count is that of the round
         AtcReq     : std_logic;
         RdKind     : Read_t;
-        RdStep     : natural range 0 to 4;
         RdC1       : std_logic_vector(15 downto 0);
-        RdPub      : std_logic;
-        RdOk       : std_logic;
-        RdW0       : std_logic_vector(15 downto 0);
-        RdW1       : std_logic_vector(15 downto 0);
         -- DTC and ATR, and their writes with the buffer switch (DB-DI-09, DB-AQ-04)
         DtcW0      : std_logic_vector(15 downto 0);
         DtcW1      : std_logic_vector(15 downto 0);
@@ -261,23 +258,6 @@ architecture rtl of o1553_dbt_rt is
 
     signal r, r_next : TwoProcess_r;
 
-    -- Subaddress of a round index
-    function roundSa (
-        idx  : natural;
-        m1sa : natural) return natural is
-    begin
-        if idx < Segs_c then
-            return SaData0_c + idx;
-        elsif idx = RiDist_c then
-            return SaDist_c;
-        elsif idx = RiAcq_c then
-            return SaAcq_c;
-        elsif idx = RiCfg_c then
-            return SaCfg_c;
-        end if;
-        return m1sa;
-    end function;
-
     -- Free words of the ring for a record that starts at ring word p (DB-RG-02)
     function ringFree (
         p  : natural;
@@ -352,33 +332,40 @@ architecture rtl of o1553_dbt_rt is
 begin
 
     p_comb : process (all) is
-        variable v        : TwoProcess_r;
-        variable S_v      : natural range 1 to Ring_c;
-        variable Rd_v     : natural range 0 to Ring_c - 1;
-        variable M1Sa_v   : natural range 0 to 31;
-        variable AcqB_v   : natural range 0 to Ring_c - 1;
-        variable Bytes_v  : natural range 0 to 4096;
-        variable W_v      : natural range 0 to MaxWords_c;
-        variable Segs_v   : natural range 0 to 64;
+        variable v         : TwoProcess_r;
+        variable S_v       : natural range 1 to Ring_c;
+        variable Rd_v      : natural range 0 to Ring_c - 1;
+        variable M1Sa_v    : natural range 0 to 31;
+        variable AcqB_v    : natural range 0 to Ring_c - 1;
+        variable Bytes_v   : natural range 0 to 4096;
+        variable W_v       : natural range 0 to MaxWords_c;
+        variable Segs_v    : natural range 0 to 64;
         variable AqBytes_v : natural range 0 to 4096;
-        variable N_v      : natural range 0 to 32;
-        variable Ok_v     : boolean;
-        variable Wait_v   : boolean;
-        variable Lost_v   : boolean;
-        variable Late_v   : boolean;
-        variable Word_v   : std_logic_vector(15 downto 0);
-        variable C_v      : std_logic_vector(15 downto 0);
-        variable Sa_v     : natural range 0 to 31;
-        variable Wc_v     : natural range 0 to 32;
-        variable InUse_v  : std_logic;
-        variable NewPos_v : natural range 0 to Ring_c - 1;
-        variable Miss_v   : std_logic;
-        variable Reset_v  : boolean;
-        variable AqRst_v  : boolean;
-        variable LostN_v  : natural range 0 to 1;
-        variable Hdr_v    : Slv16Arr4_t;
-        variable First_v  : natural range 0 to 63;
-        variable Kc_v     : natural range 0 to Segs_c;
+        variable N_v       : natural range 0 to 32;
+        variable Ok_v      : boolean;
+        variable Wait_v    : boolean;
+        variable Lost_v    : boolean;
+        variable Late_v    : boolean;
+        variable Word_v    : std_logic_vector(15 downto 0);
+        variable W0_v      : std_logic_vector(15 downto 0);
+        variable W1_v      : std_logic_vector(15 downto 0);
+        variable WDed_v    : boolean;
+        variable CDed_v    : boolean;
+        variable C_v       : std_logic_vector(15 downto 0);
+        variable Sa_v      : natural range 0 to 31;
+        variable Wc_v      : natural range 0 to 32;
+        variable InUse_v   : std_logic;
+        variable NewPos_v  : natural range 0 to Ring_c - 1;
+        variable Miss_v    : std_logic;
+        variable Reset_v   : boolean;
+        variable AqRst_v   : boolean;
+        variable LostN_v   : natural range 0 to 1;
+        variable Hdr_v     : Slv16Arr4_t;
+        variable First_v   : natural range 0 to 63;
+        variable Kc_v      : natural range 0 to Segs_c;
+        variable FrPath_v  : boolean;
+        variable M1Rx_v    : boolean;
+        variable Cond_v    : boolean;
 
         -- Issue an operation of the memory job unit for task t
         procedure issue (
@@ -400,9 +387,29 @@ begin
             v.OpDst     := std_logic_vector(dst);
             v.OpDstRing := ring;
             v.OpN       := n;
+            v.OpDep     := NoDep_c;
             v.OpZero    := zero;
             v.OpFiller  := filler;
             v.OpSel     := sel;
+        end procedure;
+
+        -- A listed read of n words (architecture section 6.1); dep marks the addresses in the receive buffer that
+        -- the first word read, a receive status word, names
+        procedure readList (
+            t   : Task_t;
+            a0  : unsigned(12 downto 0);
+            a1  : unsigned(12 downto 0);
+            a2  : unsigned(12 downto 0);
+            a3  : unsigned(12 downto 0);
+            n   : natural;
+            dep : std_logic_vector(3 downto 0)) is
+        begin
+            issue(t, OpRead_c, a0, (others => '0'), '0', n, '0', '0', '0');
+            v.OpData(0) := "000" & std_logic_vector(a0);
+            v.OpData(1) := "000" & std_logic_vector(a1);
+            v.OpData(2) := "000" & std_logic_vector(a2);
+            v.OpData(3) := "000" & std_logic_vector(a3);
+            v.OpDep     := dep;
         end procedure;
 
         -- The read of one word
@@ -410,7 +417,7 @@ begin
             t    : Task_t;
             addr : unsigned(12 downto 0)) is
         begin
-            issue(t, OpRead_c, addr, (others => '0'), '0', 1, '0', '0', '0');
+            readList(t, addr, addr, addr, addr, 1, NoDep_c);
         end procedure;
 
         -- Reopen the mode 1 collection at ring word p (architecture section 5.1); the messages counted up to the
@@ -456,9 +463,9 @@ begin
 
         -- The DTC after an evaluation: SIZE, mode, SA and block count of the DTD (DB-DI-06, DB-DI-07)
         procedure setDtc (
-            w0  : std_logic_vector(15 downto 0);
-            w1  : std_logic_vector(15 downto 0);
-            err : std_logic;
+            w0   : std_logic_vector(15 downto 0);
+            w1   : std_logic_vector(15 downto 0);
+            err  : std_logic;
             rstf : std_logic) is
         begin
             v.DtcW0            := w0;
@@ -488,14 +495,21 @@ begin
         AqBytes_v   := sizeBytes(r.AqSize);
         -- The segment on the mode 1 subaddress is copied first: a mode 1 block of the next frame may write there at
         -- once (architecture section 5.1)
-        First_v     := 63;
+        First_v := 63;
         if Cfg_M1En = '1' and M1Sa_v >= SaData0_c and M1Sa_v <= SaDataN_c then
             First_v := M1Sa_v - SaData0_c;
         end if;
-        Kc_v        := minimum(Segs_c, copySeg(r.EvK, First_v, Segs_v));
-        Reset_v     := false;
-        AqRst_v     := false;
-        LostN_v     := 0;
+        Kc_v := minimum(Segs_c, copySeg(r.EvK, First_v, Segs_v));
+        -- A message of the mode 1 subaddress to copy: a copy in progress, a new message while the collection is
+        -- open, or the last message of the frame ended before the decision (architecture section 5.1)
+        M1Rx_v := r.M1Step /= 0 or (r.ColOpen = '1' and r.CntM1 /= r.DoneM1) or
+                  (r.EvState = EvWait_s and r.CntM1 = r.FrM1 and r.DoneM1 /= r.FrM1);
+        -- From the frame synchronization to the decision of its evaluation (architecture section 5.3)
+        FrPath_v := r.FrameReq = '1' or (r.RoundBusy = '1' and r.RoundFrame = '1') or r.EvState = EvWait_s or
+                    r.EvState = EvStatus_s;
+        Reset_v  := false;
+        AqRst_v  := false;
+        LostN_v  := 0;
 
         if Cmd_Clr = '1' then
             v.Lost    := (others => '0');
@@ -513,47 +527,72 @@ begin
             case r.Cur is
 
                 when TkRound_s =>
-                    -- One message count of a round (DB-WA-01, DB-WA-05)
-                    C_v := Op_RdData;
-                    if Op_Ded = '1' then
-                        v.Ded := '1';
-                    elsif r.RoundIdx < Segs_c then
-                        if r.Init = '0' and C_v /= r.Ref(r.RoundIdx) then
-                            v.Chg(r.RoundIdx) := '1';
-                            -- A segment that the running evaluation has not taken is superseded (DB-TM-04)
-                            if r.EvState = EvCopy_s or r.EvState = EvLock_s then
-                                v.LateSeg(r.RoundIdx) := '1';
+                    -- The message counts of a job of a round (DB-WA-01, DB-WA-05); a count read with a double error
+                    -- is not taken (DB-FT-03)
+                    if r.RoundIdx < Segs_c then
+
+                        -- Four data subaddresses; a frame round reads the mode 1 subaddress among them
+                        for k in 0 to Segs_c - 1 loop
+                            if k / 4 = r.RoundIdx / 4 then
+                                C_v := Op_RdData(k mod 4);
+                                if Op_Ded(k mod 4) = '1' then
+                                    v.Ded := '1';
+                                else
+                                    if r.Init = '0' and C_v /= r.Ref(k) then
+                                        v.Chg(k) := '1';
+                                        -- A segment that the running evaluation has not taken is superseded
+                                        -- (DB-TM-04)
+                                        if r.EvState = EvCopy_s or r.EvState = EvLock_s then
+                                            v.LateSeg(k) := '1';
+                                        end if;
+                                    end if;
+                                    v.Ref(k) := C_v;
+                                    if SaData0_c + k = M1Sa_v then
+                                        v.CntM1 := C_v;
+                                        v.FrM1  := C_v;
+                                        if r.Init = '1' then
+                                            v.DoneM1 := C_v;
+                                        end if;
+                                    end if;
+                                end if;
                             end if;
-                        end if;
-                        v.Ref(r.RoundIdx) := C_v;
-                        if SaData0_c + r.RoundIdx = M1Sa_v then
-                            v.CntM1 := C_v;
-                            v.FrM1  := C_v;
-                            if r.Init = '1' then
-                                v.DoneM1 := C_v;
-                            end if;
-                        end if;
-                    elsif r.RoundIdx = RiDist_c then
-                        v.Cnt27 := C_v;
-                        if r.Init = '1' then
-                            v.Done27 := C_v;
-                        end if;
-                    elsif r.RoundIdx = RiAcq_c then
-                        v.Cnt28 := C_v;
-                        if r.Init = '1' then
-                            v.Done28 := C_v;
-                        end if;
-                    elsif r.RoundIdx = RiCfg_c then
-                        v.Cnt1 := C_v;
-                        if r.Init = '1' then
-                            v.Done1 := C_v;
-                        end if;
+                        end loop;
+
+                        v.RoundIdx := r.RoundIdx + 4;
                     else
-                        v.CntM1 := C_v;
-                    end if;
-                    -- Next subaddress of the round, or its end; a frame round reads the mode 1 subaddress among the
-                    -- data subaddresses
-                    if r.RoundIdx = RiM1_c or (r.RoundIdx = RiCfg_c and (r.RoundFrame = '1' or Cfg_M1En = '0')) then
+                        -- Subaddresses 27, 28 and 1 and, in a watch round with mode 1, the mode 1 subaddress
+                        if Op_Ded(0) = '1' then
+                            v.Ded := '1';
+                        else
+                            v.Cnt27 := Op_RdData(0);
+                            if r.Init = '1' then
+                                v.Done27 := Op_RdData(0);
+                            end if;
+                        end if;
+                        if Op_Ded(1) = '1' then
+                            v.Ded := '1';
+                        else
+                            v.Cnt28 := Op_RdData(1);
+                            if r.Init = '1' then
+                                v.Done28 := Op_RdData(1);
+                            end if;
+                        end if;
+                        if Op_Ded(2) = '1' then
+                            v.Ded := '1';
+                        else
+                            v.Cnt1 := Op_RdData(2);
+                            if r.Init = '1' then
+                                v.Done1 := Op_RdData(2);
+                            end if;
+                        end if;
+                        if r.OpN = 4 then
+                            if Op_Ded(3) = '1' then
+                                v.Ded := '1';
+                            else
+                                v.CntM1 := Op_RdData(3);
+                            end if;
+                        end if;
+                        -- End of the round
                         v.RoundBusy := '0';
                         if r.Init = '1' then
                             -- End of the activation: the RT reset of DB-RS-01
@@ -572,26 +611,29 @@ begin
                                 v.EvChg   := v.Chg;
                                 v.EvFrame := r.FrameNum;
                             else
-                                -- The evaluation of the frame before still runs: this frame is not evaluated
-                                if r.DtdPend = '1' then
+                                -- The evaluation of the frame before still runs: the DTD of the frame ended is not
+                                -- evaluated, whether it has been read or is still to be read; it counts as taken
+                                -- (DB-DI-01, DB-TM-04)
+                                if r.DtdPend = '1' or v.Cnt27 /= r.Done27 then
                                     late;
                                 end if;
                                 v.DtdPend := '0';
-                                reopen(r.ColPos, v.FrM1);
+                                v.Done27  := v.Cnt27;
+                                -- A decided evaluation has its record space: the collection of the next frame lies
+                                -- behind it; an evaluation still to decide opens it at its decision
+                                if r.EvState /= EvWait_s and r.EvState /= EvStatus_s then
+                                    reopen(r.ColPos, v.FrM1);
+                                end if;
                             end if;
                         end if;
-                    elsif r.RoundIdx = RiCfg_c then
-                        v.RoundIdx := RiM1_c;
-                    else
-                        v.RoundIdx := r.RoundIdx + 1;
                     end if;
 
                 when TkM1Rx_s =>
                     -- Copy of a message of the mode 1 subaddress into the collection (DB-WA-02, DB-TM-02)
                     if r.M1Step = 0 then
-                        Word_v := Op_RdData;
+                        Word_v := Op_RdData(0);
                         Wc_v   := to_integer(unsigned(Word_v(6 downto 1)));
-                        if Op_Ded = '1' then
+                        if Op_Ded(0) = '1' then
                             v.Ded    := '1';
                             v.DoneM1 := r.M1C1;
                             v.M1Busy := '0';
@@ -611,7 +653,7 @@ begin
                             v.M1Step := 1;
                         end if;
                     elsif r.M1Step = 1 then
-                        if Op_Ded = '1' then
+                        if Op_Ded(0) = '1' then
                             v.M1Ded := '1';
                         end if;
                         v.M1J := r.M1J + r.OpN;
@@ -620,7 +662,7 @@ begin
                         end if;
                     else
                         -- Second count of the sequence lock: the words count only when it is unchanged
-                        if Op_Ded = '0' and Op_RdData = r.M1C1 then
+                        if Op_Ded(0) = '0' and Op_RdData(0) = r.M1C1 then
                             v.ColCnt := r.ColCnt + r.M1Wc;
                             if r.M1Ded = '1' then
                                 v.ColDed := '1';
@@ -636,12 +678,12 @@ begin
 
                 when TkSel_s =>
                     v.TxSel := r.OpSel;
-                    if Op_Ded = '1' then
+                    if Op_Ded(0) = '1' then
                         v.Ded := '1';
                     end if;
 
                 when TkRefill_s =>
-                    if Op_Ded = '1' then
+                    if Op_Ded(0) = '1' then
                         v.AqDedAfter := '1';
                     end if;
                     v.RfJ := r.RfJ + r.OpN;
@@ -653,125 +695,107 @@ begin
                     end if;
 
                 when TkRead_s =>
-                    -- Sequence-locked read of the DTD, word 1 of SA 1 or the ATC
-                    if r.RdStep = 0 then
-                        Word_v  := Op_RdData;
-                        Wc_v    := to_integer(unsigned(Word_v(6 downto 1)));
-                        v.RdPub := Word_v(StBuf_c);
-                        Ok_v    := Op_Ded = '0' and Word_v(StBcst_c) = '0';
-                        if r.RdKind = RdCfg_s then
-                            Ok_v := Ok_v and Wc_v >= 2;
-                        else
-                            Ok_v := Ok_v and Wc_v = 2;
-                        end if;
-                        if Op_Ded = '1' then
-                            v.Ded := '1';
-                        end if;
-                        v.RdOk := '1';
-                        if not Ok_v then
-                            v.RdStep := 4;
-                        elsif r.RdKind = RdCfg_s then
-                            v.RdStep := 2;
-                        else
-                            v.RdStep := 1;
-                        end if;
-                    elsif r.RdStep = 1 then
-                        v.RdW0   := Op_RdData;
-                        v.RdOk   := not Op_Ded;
-                        v.RdStep := 2;
-                    elsif r.RdStep = 2 then
-                        v.RdW1   := Op_RdData;
-                        v.RdOk   := r.RdOk and not Op_Ded;
-                        v.RdStep := 3;
+                    -- Sequence-locked read of the DTD, word 1 of SA 1 or the ATC in one listed read: the status word,
+                    -- the words of the buffer it names and the count; the first count is that of the round (DB-WA-02)
+                    Word_v := Op_RdData(0);
+                    Wc_v   := to_integer(unsigned(Word_v(6 downto 1)));
+                    W0_v   := Op_RdData(1);
+                    if r.RdKind = RdCfg_s then
+                        W1_v   := Op_RdData(1);
+                        C_v    := Op_RdData(2);
+                        WDed_v := Op_Ded(1) = '1';
+                        CDed_v := Op_Ded(2) = '1';
+                        Ok_v   := Op_Ded(0) = '0' and Word_v(StBcst_c) = '0' and Wc_v >= 2;
                     else
-                        Ok_v := r.RdOk = '1' and Op_Ded = '0' and Op_RdData = r.RdC1;
-                        if r.RdOk = '0' or Op_Ded = '1' then
-                            v.Ded := '1';
-                        end if;
-                        v.RdStep := 4;
-                        if Ok_v then
-
-                            case r.RdKind is
-
-                                when RdDtd_s =>
-                                    v.DtdW0   := r.RdW0;
-                                    v.DtdW1   := r.RdW1;
-                                    v.DtdPend := '1';
-
-                                when RdCfg_s =>
-                                    -- Reset services command, bit 15 of ECSS Table 8-10 (DB-WA-04)
-                                    if r.RdW1(0) = '1' then
-                                        AqRst_v := true;
-                                    end if;
-
-                                when others =>
-                                    -- ATC (DB-AQ-05, DB-RS-03)
-                                    if r.RdW1(PwReset_c) = '1' and
-                                       (r.AqState = AqResetOut_c or r.AqState = AqOutst_c) then
-                                        if r.AqState = AqOutst_c then
-                                            v.AqResult  := ArReset_c;
-                                            v.EvAcqDone := '1';
-                                        end if;
-                                        v.AqState := AqIdle_c;
-                                        v.AtrW0   := (others => '0');
-                                        v.AtrW1   := "000" & std_logic_vector(to_unsigned(SaData0_c, 5)) & x"00";
-                                        v.AtrKind := AkIdle_s;
-                                        v.AtrReq  := '1';
-                                        v.Abc     := (others => '0');
-                                        v.TxValid := "00";
-                                        v.RfReq   := '0';
-                                        v.EvReset := '1';
-                                    elsif r.AqState = AqOutst_c and r.RdW1(7 downto 0) = std_logic_vector(r.Abc) then
-                                        if r.AqQos = '0' then
-                                            v.AqResult := ArCompleted_c;
-                                        elsif r.RdW1(PwQos_c) = '0' then
-                                            v.AqResult := ArSuccess_c;
-                                        else
-                                            v.AqResult := ArFail_c;
-                                        end if;
-                                        v.AqState   := AqIdle_c;
-                                        v.EvAcqDone := '1';
-                                        v.TxValid   := "00";
-                                        v.RfReq     := '0';
-                                    end if;
-
-                            end case;
-
-                        end if;
+                        W1_v   := Op_RdData(2);
+                        C_v    := Op_RdData(3);
+                        WDed_v := Op_Ded(1) = '1' or Op_Ded(2) = '1';
+                        CDed_v := Op_Ded(3) = '1';
+                        Ok_v   := Op_Ded(0) = '0' and Word_v(StBcst_c) = '0' and Wc_v = 2;
                     end if;
-                    if v.RdStep = 4 then
-                        v.RdStep := 0;
+                    -- A status word or count read with a double error, or a word of a message to take (DB-FT-03)
+                    if Op_Ded(0) = '1' or CDed_v or (Ok_v and WDed_v) then
+                        v.Ded := '1';
+                    end if;
+                    if Ok_v and not WDed_v and not CDed_v and C_v = r.RdC1 then
 
                         case r.RdKind is
 
                             when RdDtd_s =>
-                                v.Done27 := r.RdC1;
+                                v.DtdW0   := W0_v;
+                                v.DtdW1   := W1_v;
+                                v.DtdPend := '1';
 
                             when RdCfg_s =>
-                                v.Done1 := r.RdC1;
+                                -- Reset services command, bit 15 of ECSS Table 8-10 (DB-WA-04)
+                                if W1_v(0) = '1' then
+                                    AqRst_v := true;
+                                end if;
 
                             when others =>
-                                v.Done28 := r.RdC1;
-                                v.AtcReq := '0';
+                                -- ATC (DB-AQ-05, DB-RS-03)
+                                if W1_v(PwReset_c) = '1' and (r.AqState = AqResetOut_c or r.AqState = AqOutst_c) then
+                                    if r.AqState = AqOutst_c then
+                                        v.AqResult  := ArReset_c;
+                                        v.EvAcqDone := '1';
+                                    end if;
+                                    v.AqState := AqIdle_c;
+                                    v.AtrW0   := (others => '0');
+                                    v.AtrW1   := "000" & std_logic_vector(to_unsigned(SaData0_c, 5)) & x"00";
+                                    v.AtrKind := AkIdle_s;
+                                    v.AtrReq  := '1';
+                                    v.Abc     := (others => '0');
+                                    v.TxValid := "00";
+                                    v.RfReq   := '0';
+                                    v.EvReset := '1';
+                                elsif r.AqState = AqOutst_c and W1_v(7 downto 0) = std_logic_vector(r.Abc) then
+                                    if r.AqQos = '0' then
+                                        v.AqResult := ArCompleted_c;
+                                    elsif W1_v(PwQos_c) = '0' then
+                                        v.AqResult := ArSuccess_c;
+                                    else
+                                        v.AqResult := ArFail_c;
+                                    end if;
+                                    v.AqState   := AqIdle_c;
+                                    v.EvAcqDone := '1';
+                                    v.TxValid   := "00";
+                                    v.RfReq     := '0';
+                                end if;
 
                         end case;
 
                     end if;
 
+                    -- The message counts as taken, also when it was not acted on
+
+                    case r.RdKind is
+
+                        when RdDtd_s =>
+                            v.Done27 := r.RdC1;
+
+                        when RdCfg_s =>
+                            v.Done1 := r.RdC1;
+
+                        when others =>
+                            v.Done28 := r.RdC1;
+                            v.AtcReq := '0';
+
+                    end case;
+
                 when TkPw_s =>
                     -- Write of the DTC or the ATR with the buffer switch of D9
                     if r.PwStep = 0 then
-                        if Op_Ded = '1' then
+                        if Op_Ded(0) = '1' then
                             v.PwTarget := '0';
                             v.Ded      := '1';
                         else
-                            v.PwTarget := not Op_RdData(CtrlTxBuf_c);
+                            v.PwTarget := not Op_RdData(0)(CtrlTxBuf_c);
                         end if;
                         v.PwStep := 1;
                     elsif r.PwStep = 1 then
                         v.PwStep := 2;
                     else
-                        if Op_Ded = '1' then
+                        if Op_Ded(0) = '1' then
                             v.Ded := '1';
                         end if;
                         v.PwStep := 0;
@@ -787,11 +811,11 @@ begin
                 when TkAcq_s =>
                     -- Preparation of an acquisition: segments into the transmit buffers (DB-AQ-02, DB-AQ-03)
                     if r.AqStep = 0 then
-                        if Op_Ded = '1' then
+                        if Op_Ded(0) = '1' then
                             v.AqTarget := '0';
                             v.Ded      := '1';
                         else
-                            v.AqTarget := not Op_RdData(CtrlTxBuf_c);
+                            v.AqTarget := not Op_RdData(0)(CtrlTxBuf_c);
                         end if;
                         if r.AqMode = '1' and r.AqK = 1 then
                             -- The second segment of mode 1 goes into the buffer that is not selected
@@ -800,7 +824,7 @@ begin
                         v.AqJ    := 0;
                         v.AqStep := 1;
                     elsif r.AqStep = 1 then
-                        if Op_Ded = '1' then
+                        if Op_Ded(0) = '1' then
                             -- A double error in the acquisition buffer before the ATR ends the transfer (DB-FT-04)
                             v.AqResult  := ArDed_c;
                             v.EvAcqDone := '1';
@@ -823,7 +847,7 @@ begin
                             end if;
                         end if;
                     else
-                        if Op_Ded = '1' then
+                        if Op_Ded(0) = '1' then
                             v.Ded := '1';
                         end if;
                         if r.AqMode = '1' then
@@ -835,9 +859,9 @@ begin
                         v.AqStep := 0;
                         v.AqBusy := '0';
                     end if;
-                    if v.AqState = AqPrepare_c and v.AqStep = 0 and v.AqK /= AqAtr_c and
-                       ((r.AqMode = '0' and v.AqK >= segments(AqBytes_v)) or
-                        (r.AqMode = '1' and v.AqK >= minimum(2, segments(AqBytes_v)))) then
+                    Cond_v := (r.AqMode = '0' and v.AqK >= segments(AqBytes_v)) or
+                              (r.AqMode = '1' and v.AqK >= minimum(2, segments(AqBytes_v)));
+                    if v.AqState = AqPrepare_c and v.AqStep = 0 and v.AqK /= AqAtr_c and Cond_v then
                         -- Every segment in place: the ATR (DB-AQ-04)
                         v.Abc     := nextCount(r.Abc);
                         v.AtrW0   := "0000" & r.AqSize;
@@ -854,19 +878,27 @@ begin
                     case r.EvState is
 
                         when EvStatus_s =>
-                            -- Status word of segment k: new in the frame, its word count, not broadcast (DB-DI-05)
-                            Word_v         := Op_RdData;
-                            Ok_v           := Op_Ded = '0' and r.EvChg(r.EvK) = '1' and Word_v(StBcst_c) = '0' and
-                                              to_integer(unsigned(Word_v(6 downto 1))) = segWords(Bytes_v, r.EvK);
-                            v.EvOk(r.EvK)  := toSl(Ok_v);
-                            v.EvPub(r.EvK) := Word_v(StBuf_c);
-                            if Op_Ded = '1' then
-                                v.Ded := '1';
-                            end if;
-                            v.EvK := r.EvK + 1;
+
+                            -- Status words of up to four segments: new in the frame, the word count of the segment,
+                            -- not broadcast (DB-DI-05)
+                            for k in 0 to Segs_c - 1 loop
+                                if k / 4 = r.EvK / 4 and k mod 4 < r.OpN then
+                                    Word_v     := Op_RdData(k mod 4);
+                                    Ok_v       := Op_Ded(k mod 4) = '0' and r.EvChg(k) = '1' and
+                                                  Word_v(StBcst_c) = '0' and
+                                                  to_integer(unsigned(Word_v(6 downto 1))) = segWords(Bytes_v, k);
+                                    v.EvOk(k)  := toSl(Ok_v);
+                                    v.EvPub(k) := Word_v(StBuf_c);
+                                    if Op_Ded(k mod 4) = '1' then
+                                        v.Ded := '1';
+                                    end if;
+                                end if;
+                            end loop;
+
+                            v.EvK := r.EvK + r.OpN;
 
                         when EvCopy_s =>
-                            if Op_Ded = '1' then
+                            if Op_Ded(0) = '1' then
                                 v.EvDed := '1';
                             end if;
                             v.EvJ := r.EvJ + r.OpN;
@@ -881,8 +913,8 @@ begin
 
                         when EvLock_s =>
                             -- Second count of the sequence lock of segment k (DB-WA-02, DB-TM-03)
-                            Late_v := Op_Ded = '1' or Op_RdData /= r.Ref(Kc_v) or r.LateSeg(Kc_v) = '1';
-                            if Op_Ded = '1' then
+                            Late_v := Op_Ded(0) = '1' or Op_RdData(0) /= r.Ref(Kc_v) or r.LateSeg(Kc_v) = '1';
+                            if Op_Ded(0) = '1' then
                                 v.Ded := '1';
                             end if;
                             v.EvState := EvCopy_s;
@@ -976,9 +1008,10 @@ begin
 
         -- Submit of an acquisition (DB-AQ-01)
         if Cmd_AcqSubmit = '1' and Active = '1' then
-            if r.AqState = AqIdle_c and r.AtrReq = '0' and r.PwBusy = '0' and r.Init = '0' and
-               ((Cfg_AcqMode = '0' and sizeBytes(Cfg_AcqSize) <= MaxBytes0_c) or
-                (Cfg_AcqMode = '1' and Cfg_M1En = '1')) then
+            -- A supported mode: mode 0 up to 1024 bytes, mode 1 when enabled
+            Cond_v := (Cfg_AcqMode = '0' and sizeBytes(Cfg_AcqSize) <= MaxBytes0_c) or
+                      (Cfg_AcqMode = '1' and Cfg_M1En = '1');
+            if r.AqState = AqIdle_c and r.AtrReq = '0' and r.PwBusy = '0' and r.Init = '0' and Cond_v then
                 v.AqState    := AqPrepare_c;
                 v.AqSize     := Cfg_AcqSize;
                 v.AqQos      := Cfg_AcqQos;
@@ -1010,10 +1043,10 @@ begin
             v.DtcW1            := (others => '0');
             v.DtcW1(PwReset_c) := '1';
             v.DtcReq           := '1';
-            v.DtdPend := '0';
-            v.EvState := EvIdle_s;
+            v.DtdPend          := '0';
+            v.EvState          := EvIdle_s;
             reopen(r.WrIdx, v.FrM1);
-            AqRst_v   := true;
+            AqRst_v            := true;
         end if;
         if AqRst_v then
             acqReset;
@@ -1102,11 +1135,13 @@ begin
         -- Mode 0: every status word read (DB-DI-05, DB-DI-06, DB-DI-08)
         if r.EvState = EvStatus_s and r.EvK >= Segs_v and not (r.OpBusy = '1' and r.Cur = TkEval_s) then
             Ok_v := true;
+
             for k in 0 to Segs_c - 1 loop
                 if k < Segs_v and r.EvOk(k) = '0' then
                     Ok_v := false;
                 end if;
             end loop;
+
             v.EvState := EvIdle_s;
             NewPos_v  := r.EvP;
             if r.EvW1(PwQos_c) = '1' and not Ok_v then
@@ -1146,10 +1181,7 @@ begin
                       not r.TxSel);
 
             -- Mode 1 receive: copy of a message into the collection (2)
-            elsif r.Init = '0' and Cfg_M1En = '1' and
-                  (r.M1Step /= 0 or
-                   (r.ColOpen = '1' and r.CntM1 /= r.DoneM1) or
-                   (r.EvState = EvWait_s and r.CntM1 = r.FrM1 and r.DoneM1 /= r.FrM1)) then
+            elsif r.Init = '0' and Cfg_M1En = '1' and M1Rx_v then
                 if r.M1Step = 0 then
                     if cntDiff(r.CntM1, r.DoneM1) >= 2 then
                         -- A message was published and superseded before its copy (DB-TM-04)
@@ -1181,12 +1213,13 @@ begin
                           bufAddr('1', r.AqSa, r.RfBuf, r.RfJ), '0', N_v, '0', '0', '0');
                 end if;
 
-            -- Rounds (4): the round of the activation, a frame round, a watch round
-            elsif r.RoundBusy = '1' or (r.Init = '0' and (r.FrameReq = '1' or r.RoundReq = '1')) then
+            -- Rounds (4): the round of the activation, a frame round, a watch round; no watch round from the frame
+            -- synchronization to the decision of the evaluation (architecture section 5.3)
+            elsif r.RoundBusy = '1' or (r.Init = '0' and (r.FrameReq = '1' or (r.RoundReq = '1' and not FrPath_v))) then
                 if r.RoundBusy = '0' then
-                    v.RoundBusy  := '1';
-                    v.WatchCnt   := 0;
-                    v.RoundReq   := '0';
+                    v.RoundBusy := '1';
+                    v.WatchCnt  := 0;
+                    v.RoundReq  := '0';
                     if r.FrameReq = '1' then
                         v.FrameReq   := '0';
                         v.RoundFrame := '1';
@@ -1194,14 +1227,30 @@ begin
                         v.Chg        := (others => '0');
                     else
                         v.RoundFrame := '0';
-                        v.RoundIdx   := RiDist_c;
+                        v.RoundIdx   := RiProt_c;
                     end if;
                 end if;
-                read1(TkRound_s, descAddr('0', roundSa(v.RoundIdx, M1Sa_v), DescCount_c));
+                if v.RoundIdx < Segs_c then
+                    -- Four data subaddresses
+                    Sa_v := SaData0_c + v.RoundIdx;
+                    readList(TkRound_s, descAddr('0', Sa_v, DescCount_c), descAddr('0', Sa_v + 1, DescCount_c),
+                             descAddr('0', Sa_v + 2, DescCount_c), descAddr('0', Sa_v + 3, DescCount_c), 4, NoDep_c);
+                else
+                    -- Subaddresses 27, 28 and 1, and the mode 1 subaddress in a watch round with mode 1
+                    N_v := 3;
+                    if v.RoundFrame = '0' and Cfg_M1En = '1' then
+                        N_v := 4;
+                    end if;
+                    readList(TkRound_s, descAddr('0', SaDist_c, DescCount_c), descAddr('0', SaAcq_c, DescCount_c),
+                             descAddr('0', SaCfg_c, DescCount_c), descAddr('0', M1Sa_v, DescCount_c), N_v, NoDep_c);
+                end if;
 
-            -- Evaluation (5)
+            -- Evaluation (5): the status words of the segments four per job
             elsif r.Init = '0' and r.EvState = EvStatus_s and r.EvK < Segs_v then
-                read1(TkEval_s, descAddr('0', SaData0_c + r.EvK, DescStatus_c));
+                Sa_v := SaData0_c + r.EvK;
+                readList(TkEval_s, descAddr('0', Sa_v, DescStatus_c), descAddr('0', Sa_v + 1, DescStatus_c),
+                         descAddr('0', Sa_v + 2, DescStatus_c), descAddr('0', Sa_v + 3, DescStatus_c),
+                         minimum(4, Segs_v - r.EvK), NoDep_c);
             elsif r.Init = '0' and r.EvState = EvCopy_s and r.EvK < Segs_v then
                 -- Copy step EvK: segment Kc_v (the segment on the mode 1 subaddress first)
                 N_v := minimum(Chunk_c, segWords(Bytes_v, Kc_v) - r.EvJ);
@@ -1236,45 +1285,29 @@ begin
                 v.OpData               := Hdr_v;
                 issue(TkEval_s, OpWrite_c, (others => '0'), to_unsigned(r.EvP, 13), '1', HdrWords_c, '0', '0', '0');
 
-            -- Sequence-locked reads (6): the DTD, word 1 of SA 1, the ATC
-            elsif r.Init = '0' and (r.RdStep /= 0 or r.Cnt27 /= r.Done27 or r.Cnt1 /= r.Done1 or r.AtcReq = '1') then
-                if r.RdStep = 0 then
-                    if r.Cnt27 /= r.Done27 then
-                        v.RdKind := RdDtd_s;
-                        v.RdC1   := r.Cnt27;
-                        Sa_v     := SaDist_c;
-                    elsif r.Cnt1 /= r.Done1 then
-                        v.RdKind := RdCfg_s;
-                        v.RdC1   := r.Cnt1;
-                        Sa_v     := SaCfg_c;
-                    else
-                        v.RdKind := RdAtc_s;
-                        v.RdC1   := r.Cnt28;
-                        Sa_v     := SaAcq_c;
-                    end if;
-                    read1(TkRead_s, descAddr('0', Sa_v, DescStatus_c));
+            -- Sequence-locked reads (6): the DTD, word 1 of SA 1, the ATC, each in one listed read: the status word,
+            -- the words in the buffer it names, the count
+            elsif r.Init = '0' and (r.Cnt27 /= r.Done27 or r.Cnt1 /= r.Done1 or r.AtcReq = '1') then
+                if r.Cnt27 /= r.Done27 then
+                    v.RdKind := RdDtd_s;
+                    v.RdC1   := r.Cnt27;
+                    Sa_v     := SaDist_c;
+                elsif r.Cnt1 /= r.Done1 then
+                    v.RdKind := RdCfg_s;
+                    v.RdC1   := r.Cnt1;
+                    Sa_v     := SaCfg_c;
                 else
-
-                    case r.RdKind is
-
-                        when RdDtd_s =>
-                            Sa_v := SaDist_c;
-
-                        when RdCfg_s =>
-                            Sa_v := SaCfg_c;
-
-                        when others =>
-                            Sa_v := SaAcq_c;
-
-                    end case;
-
-                    if r.RdStep = 1 then
-                        read1(TkRead_s, bufAddr('0', Sa_v, r.RdPub, 0));
-                    elsif r.RdStep = 2 then
-                        read1(TkRead_s, bufAddr('0', Sa_v, r.RdPub, 1));
-                    else
-                        read1(TkRead_s, descAddr('0', Sa_v, DescCount_c));
-                    end if;
+                    v.RdKind := RdAtc_s;
+                    v.RdC1   := r.Cnt28;
+                    Sa_v     := SaAcq_c;
+                end if;
+                if Sa_v = SaCfg_c then
+                    -- Word 1 only
+                    readList(TkRead_s, descAddr('0', Sa_v, DescStatus_c), bufAddr('0', Sa_v, '0', 1),
+                             descAddr('0', Sa_v, DescCount_c), descAddr('0', Sa_v, DescCount_c), 3, "0010");
+                else
+                    readList(TkRead_s, descAddr('0', Sa_v, DescStatus_c), bufAddr('0', Sa_v, '0', 0),
+                             bufAddr('0', Sa_v, '0', 1), descAddr('0', Sa_v, DescCount_c), 4, "0110");
                 end if;
 
             -- Writes of the DTC and the ATR (6)
@@ -1372,7 +1405,6 @@ begin
             v.AtrReq    := '0';
             v.PwBusy    := '0';
             v.PwStep    := 0;
-            v.RdStep    := 0;
             v.M1Busy    := '0';
             v.M1Step    := 0;
             v.AqBusy    := '0';
@@ -1398,6 +1430,7 @@ begin
     Op_DstRing      <= r.OpDstRing;
     Op_N            <= std_logic_vector(to_unsigned(r.OpN, 4));
     Op_Data         <= r.OpData;
+    Op_Dep          <= r.OpDep;
     Op_Zero         <= r.OpZero;
     Op_Filler       <= r.OpFiller;
     Op_Sel          <= r.OpSel;
@@ -1434,7 +1467,6 @@ begin
                 r.RoundBusy  <= '0';
                 r.DtdPend    <= '0';
                 r.AtcReq     <= '0';
-                r.RdStep     <= 0;
                 r.DtcW0      <= (others => '0');
                 r.DtcW1      <= (others => '0');
                 r.DtcReq     <= '0';
