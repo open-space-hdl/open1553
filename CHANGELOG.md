@@ -10,6 +10,13 @@ version for a fix.
 
 - `run.py --questa` takes QuestaSim from `VUNIT_MODELSIM_PATH` (the directory of `vsim`) or from `vsim` on the
   `PATH` and stops with a message when neither is given; it has no installation path of a particular host.
+
+## [0.3.1] - 2026-12-01
+
+### Fixed
+
+- The compile order lists the bus monitor sources (`o1553_bm_pkg`, `o1553_bm_trk`, `o1553_bm_mem`, `o1553_bm`), so a
+  tool that analyses `compile_order.txt` builds the core.
 - Documentation website: builds with Python-Markdown 3.11.3 (heading anchors hook takes the new optional argument;
   markdown pinned).
 
