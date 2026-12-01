@@ -6,7 +6,7 @@ The same description generates the VHDL package `o1553_regs_pkg` and the C heade
 Byte addresses of 32-bit registers on the AXI4-Lite port (16-bit address). Addresses 0x0000 to 0x7FFF hold the
 registers; addresses and bits without a register or field read as zero, writes to them are ignored. Addresses 0x8000 to
 0xFFFF are the memory window: word w of the buffer memory at 0x8000 + 4 x w, in bits 15 to 0.
-The ID register reads 0x15530003.
+The ID register reads 0x15530004.
 
 | Access | Meaning |
 | --- | --- |
@@ -71,6 +71,17 @@ The ID register reads 0x15530003.
 | 0x00BC | [BM_STATUS](#bm_status) | State of the BM |
 | 0x00C0 | [BM_WRITE_INDEX](#bm_write_index) | Write index of the BM, in ring words from the base |
 | 0x00C4 | [BM_LOST](#bm_lost) | Records lost by the BM |
+| 0x00C8 | [DBT_CONTROL](#dbt_control) | Configuration of DB-1, the data block transfer engine of the RT; M1_EN and M1_SA taken at activation |
+| 0x00CC | [DBT_COMMAND](#dbt_command) | Commands of DB-1 |
+| 0x00D0 | [DBT_RING_BASE](#dbt_ring_base) | First memory word of the ring of DB-1, taken at the activation |
+| 0x00D4 | [DBT_RING_SIZE](#dbt_ring_size) | Size of the ring of DB-1 in words, taken at the activation |
+| 0x00D8 | [DBT_READ_INDEX](#dbt_read_index) | Read index of the ring of DB-1, kept by the host, in ring words from the base |
+| 0x00DC | [DBT_ACQ_BASE](#dbt_acq_base) | First memory word of the acquisition buffer, taken at the activation |
+| 0x00E0 | [DBT_ACQ_SUBMIT](#dbt_acq_submit) | Acquisition transfer to submit; a write submits it (Cmd_DbtAcqSubmit) with the fields written |
+| 0x00E4 | [DBT_STATUS](#dbt_status) | State of DB-1 |
+| 0x00E8 | [DBT_COUNTS](#dbt_counts) | Block counts of DB-1 |
+| 0x00EC | [DBT_WRITE_INDEX](#dbt_write_index) | Write index of the ring of DB-1, in ring words from the base |
+| 0x00F0 | [DBT_LOST](#dbt_lost) | Blocks of DB-1 that did not fit into the ring |
 
 ## Fields
 
@@ -81,7 +92,7 @@ Address 0x0000: Identification of the core and version of the register map.
 | Bits | Field | Access | Reset | Description |
 | --- | --- | --- | --- | --- |
 | 31:16 | IDENT | RO | 0x1553 | Identification of Open1553 |
-| 15:0 | VERSION | RO | 3 | Version of the register map: 0.3 |
+| 15:0 | VERSION | RO | 4 | Version of the register map: 0.4 |
 
 ### CONTROL
 
@@ -218,6 +229,7 @@ Address 0x0038: State of the core.
 
 | Bits | Field | Access | Reset | Description |
 | --- | --- | --- | --- | --- |
+| 4 | DBT_INCLUDED | RO |  | The core includes the data block transfer engine (IncludeDbt_g) |
 | 3 | BM_INCLUDED | RO |  | The core includes the BM (IncludeBm_g) |
 | 2 | OPEN_PROFILE | RO |  | The open profile of the BC can be selected (AllowOpenProfile_g) |
 | 1 | BC_INCLUDED | RO |  | The core includes the BC (IncludeBc_g) |
@@ -253,6 +265,11 @@ Address 0x0048: Interrupt flags.
 
 | Bits | Field | Access | Reset | Description |
 | --- | --- | --- | --- | --- |
+| 27 | DBT_OVERFLOW | W1C | 0 | DB-1: a block did not fit into the ring, or a deadline was missed (Ev_DbtOverflow) |
+| 26 | DBT_RESET | W1C | 0 | DB-1: a DTD with the reset flag was evaluated, or the BC granted the acquisition reset (Ev_DbtReset) |
+| 25 | DBT_ACQ_DONE | W1C | 0 | DB-1: an acquisition transfer ended, result in DBT_STATUS (Ev_DbtAcqDone) |
+| 24 | DBT_LENGTH_ERROR | W1C | 0 | DB-1: a block of QoS 1 was not delivered for its length (Ev_DbtLengthError) |
+| 23 | DBT_BLOCK | W1C | 0 | DB-1: a block was delivered into the ring (Ev_DbtBlock) |
 | 22 | BM_LEVEL | W1C | 0 | BM: the unread words of the ring reached BM_IRQ_LEVEL (Ev_BmLevel) |
 | 21 | BM_OVERFLOW | W1C | 0 | BM: a record was lost (Ev_BmOverflow) |
 | 20 | BM_RECORD | W1C | 0 | BM: a record with its interrupt bit was written (Ev_BmRecord) |
@@ -283,7 +300,7 @@ Address 0x004C: Interrupt enables, one per flag of IRQ_FLAGS.
 
 | Bits | Field | Access | Reset | Description |
 | --- | --- | --- | --- | --- |
-| 22:0 | ENABLE | RW | 0 | Enable of the flag with the same bit |
+| 27:0 | ENABLE | RW | 0 | Enable of the flag with the same bit |
 
 ### SYNC_DATA
 
@@ -539,3 +556,105 @@ Address 0x00C4: Records lost by the BM.
 | Bits | Field | Access | Reset | Description |
 | --- | --- | --- | --- | --- |
 | 15:0 | LOST | RO |  | Lost count, saturating (Stat_BmLost) |
+
+### DBT_CONTROL
+
+Address 0x00C8: Configuration of DB-1, the data block transfer engine of the RT; M1_EN and M1_SA taken at activation.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 12:8 | M1_SA | RW | 0xB | The mode 1 subaddress, 11 to 26 (Cfg_DbtM1Sa) |
+| 1 | M1_EN | RW | 0 | Mode 1 supported (Cfg_DbtM1En) |
+| 0 | EN | RW | 0 | DB-1 enabled (Cfg_DbtEn) |
+
+### DBT_COMMAND
+
+Address 0x00CC: Commands of DB-1.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 1 | CLR | W1 | 0 | Clear DBT_LOST and DBT_STATUS.LATE, DED and REFUSED (Cmd_DbtClr) |
+| 0 | ACQ_RESET | W1 | 0 | Reset the acquisition protocol (Cmd_DbtAcqReset) |
+
+### DBT_RING_BASE
+
+Address 0x00D0: First memory word of the ring of DB-1, taken at the activation.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 12:0 | BASE | RW | 0x200 | Word address (Cfg_DbtRingBase) |
+
+### DBT_RING_SIZE
+
+Address 0x00D4: Size of the ring of DB-1 in words, taken at the activation.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 13:0 | SIZE | RW | 0x400 | Ring size (Cfg_DbtRingSize), bounded to 64 to 8192 |
+
+### DBT_READ_INDEX
+
+Address 0x00D8: Read index of the ring of DB-1, kept by the host, in ring words from the base.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 12:0 | RD_IDX | RW | 0 | Read index (Cfg_DbtRdIdx) |
+
+### DBT_ACQ_BASE
+
+Address 0x00DC: First memory word of the acquisition buffer, taken at the activation.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 12:0 | BASE | RW | 0x600 | Word address (Cfg_DbtAcqBase) |
+
+### DBT_ACQ_SUBMIT
+
+Address 0x00E0: Acquisition transfer to submit; a write submits it (Cmd_DbtAcqSubmit) with the fields written.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 13 | MODE | RW | 0 | Mode: 0 flat, 1 deep (Cfg_DbtAcqMode) |
+| 12 | QOS | RW | 0 | Quality of service (Cfg_DbtAcqQos) |
+| 11:0 | SIZE | RW | 0 | Number of bytes, 0 for 4096 (Cfg_DbtAcqSize) |
+
+### DBT_STATUS
+
+Address 0x00E4: State of DB-1.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 14 | REFUSED | RO |  | A submit was refused; until DBT_COMMAND.CLR (Stat_DbtRefused) |
+| 13 | DED | RO |  | A double error was read; until DBT_COMMAND.CLR (Stat_DbtDed) |
+| 12 | LATE | RO |  | A deadline was missed; until DBT_COMMAND.CLR (Stat_DbtLate) |
+| 11:8 | ACQ_RESULT | RO |  | Bits 10 to 8 the result of the last transfer: 0 none, 1 completed, 2 successful, 3 unsuccessful, 4 reset, 5 double error; bit 11 a double error after the ATR (Stat_DbtAcqResult) |
+| 6:5 | ACQ_STATE | RO |  | Acquisition: 0 reset outstanding, 1 idle, 2 preparing, 3 outstanding (Stat_DbtAcqState) |
+| 4:2 | DIST_RESULT | RO |  | Result of the last evaluation: 0 none, 1 delivered, 2 delivered incomplete, 3 length error, 4 ring full, 5 no new data, 6 unsupported, 7 reset (Stat_DbtDistResult) |
+| 1 | DTD_PENDING | RO |  | A DTD waits for the frame synchronization (Stat_DbtDtdPending) |
+| 0 | ACTIVE | RO |  | DB-1 is active (Stat_DbtActive) |
+
+### DBT_COUNTS
+
+Address 0x00E8: Block counts of DB-1.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 23:16 | FRAMES | RO |  | Frame synchronizations since the ATR of the outstanding transfer or reset, saturating (Stat_DbtFrames) |
+| 15:8 | ABC | RO |  | Block count of the ATR (Stat_DbtAbc) |
+| 7:0 | DTC_COUNT | RO |  | Block count of the DTC (Stat_DbtDtcCount) |
+
+### DBT_WRITE_INDEX
+
+Address 0x00EC: Write index of the ring of DB-1, in ring words from the base.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 12:0 | WR_IDX | RO |  | Write index (Stat_DbtWrIdx) |
+
+### DBT_LOST
+
+Address 0x00F0: Blocks of DB-1 that did not fit into the ring.
+
+| Bits | Field | Access | Reset | Description |
+| --- | --- | --- | --- | --- |
+| 15:0 | LOST | RO |  | Lost count, saturating (Stat_DbtLost) |

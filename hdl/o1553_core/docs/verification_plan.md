@@ -19,6 +19,11 @@ the AXI4-Lite port, with the operational sequences of the user guide. The far en
   words at chosen response times) on both buses, and the core itself as an RT. The test sequence decodes every record
   that the host reads from the ring with the record formats of `o1553_bm` architecture section 4 and compares it with
   the words that the bus model sent and logged on the bus, with their timing.
+- The BC side of the data block transfer service: the protocol model of the repository (`tb/o1553_tb_dbt_pkg.vhd`,
+  written from ECSS 7.5, 8.6 and 8.7.3 only) on the bus model, at the RT address of the core: frame synchronization
+  messages, distributions with their DTD, reads of the DTC, polls of the ATR, acquisitions and their ATC, the reset
+  services command. The test sequence checks every record that the host reads from the ring of DB-1 word by word
+  against the block that the protocol model sent and the record format of `o1553_dbt` architecture section 4.2.
 - The RT address straps, the error injection ports, `Bc_TimeTick` and `ErrInj_RoleFlip` are driven by the test
   sequence; the indications, `Bc_FrameSync`, `Bc_FrameNum` and `Irq` are logged with their clock cycle.
 
@@ -50,6 +55,9 @@ verification report (`o1553_rt_tb` with a memory model without wait cycles); the
 | `c100_open` | as `c100`, `IncludeBc_g` and `AllowOpenProfile_g` true | The open profile at the core |
 | `c100_bm`, `c16_bm`, `c400_bm`, `l7_bm` | as `c100`, `c16`, `c400`, `l7`, `IncludeBm_g` true | The BM |
 | `c100_bcbm` | as `c100`, `IncludeBc_g` and `IncludeBm_g` true | The BM and the BC in one core |
+| `c100_dbt`, `l7_dbt` | as `c100` and `l7`, `IncludeDbt_g` true | The data block transfer engine of the RT (DB-1) |
+| `c20_bmdbt` | 20 MHz, 2, 1, 1, `IncludeBm_g` and `IncludeDbt_g` true | DB-1 beside the BM at the lowest clock the user guide allows for both |
+| `c100_bcdbt` | as `c100`, `IncludeBc_g` and `IncludeDbt_g` true | DB-1 and the BC in one core |
 
 `ScrubPeriod_g` is 0.0 in every configuration (the pacer is verified in `o1553_host_tb`). `IncludeBc_g` and
 `AllowOpenProfile_g` are false in the configurations without a suffix. The tests of the RT role marked "all" run in
@@ -59,7 +67,10 @@ and `l7_bc`, the others in `c100_bc`; TC-CORE-19 runs in `c100`, TC-CORE-15 also
 only in the configurations with `bm` in the name. The tests of the BM marked "all" run in `c100_bm`, `c16_bm`, `c400_bm`
 and `l7_bm`, the others in `c100_bm`; TC-CORE-24 also runs in `c16_bm`, TC-CORE-25 runs in `c100_bcbm`, TC-CORE-27 in
 `c100` and `c100_bc`. TC-CORE-01 to TC-CORE-13 also run in `c100_bm` and TC-CORE-15 to TC-CORE-18 in `c100_bcbm`, so
-that the included BM is shown not to change the RT and the BC. Every test runs under a VUnit watchdog, and every wait
+that the included BM is shown not to change the RT and the BC. `IncludeDbt_g` is true only in the configurations with
+`dbt` in the name: TC-CORE-30, TC-CORE-31 and TC-CORE-34 run in `c100_dbt` and `l7_dbt`, TC-CORE-32 in `c20_bmdbt`,
+TC-CORE-33 in `c100_bcdbt`, TC-CORE-35 in `c100` and `c100_bc`; TC-CORE-01 to TC-CORE-13 also run in `c100_dbt`, so
+that the included DB-1 is shown not to change the RT. Every test runs under a VUnit watchdog, and every wait
 has a time-out.
 
 ## 3. Test cases
@@ -93,6 +104,13 @@ has a time-out.
 | `test_bm_memory_errors` (TC-CORE-26) | RT enabled, the BM with its filter table: a double error through `ErrInj_BitFlip` in the word of the filter table read for a message: the record written with the flag "filter error", the double error count of `ECC_PROTOCOL`, `ECC_DED`, BIT word bit 4 and the terminal flag in the next status word of the core; a single error: the record as the table says, the single error count. A single error in a data bit through `ErrInj_BmBitFlip` and `ErrInj_BmValid` into the message buffer of each bus: the record correct; a double error: the flag "buffer error" of a message record, bit 6 of word 0 of a word record | CORE-BM-06, CORE-IF-04 |
 | `test_no_bm` (TC-CORE-27) | `IncludeBm_g` = false: every BM register written, `BM_CONTROL.EN` = '1', messages on both buses: the ring and the filter table unchanged (read through the window before and after), `BM_STATUS`, `BM_WRITE_INDEX` and `BM_LOST` read 0, no BM flag, `ErrInj_BmBitFlip` and `ErrInj_BmValid` toggled without effect, `CORE_STATUS.BM_INCLUDED` = '0'; in `c100_bc` a start of the BC with `BM_CONTROL.EN` = '1' is accepted | CORE-BM-07 |
 | `lint/synth_check.py` (TC-CORE-28) | Elaboration and synthesis of `o1553_core` with `IncludeBm_g` = true at 16, 100 and 400 MHz, `SyncStages_g` 2 and 4, `MemLatency` 2 and 7, and with `IncludeBc_g` = true as well, without latches | CORE-CF-04, CORE-ST-05 |
+| `test_dbt_distribution` (TC-CORE-30) | DB-1 in the RT role: the host sets `DBT_CONTROL` (`EN`, mode 1 on SA 26) with the ring at its reset placement, then again with a ring of 1100 words at 0x1F80 that crosses the end of the memory (the buffers of SA 31, unused), and enables the flags of DB-1 in `IRQ_ENABLE`; the protocol model distributes blocks to the RT address of the core at the shortest gap: mode 0 blocks of 2, 65 and 1024 bytes with QoS 1 and mode 1 blocks of 65 and 2048 bytes with QoS 0 and 1, each with its frame synchronization messages and DTD, the DTC read in the second frame. The host follows `DBT_WRITE_INDEX`, reads every record through the memory window (header and words checked), writes `DBT_READ_INDEX`; `DBT_STATUS` (`DIST_RESULT`, `DTD_PENDING` until the frame synchronization), `DBT_COUNTS.DTC_COUNT`, `DBT_BLOCK` and `Irq`, cleared by the host. A block of QoS 1 with a missing segment: `DBT_LENGTH_ERROR`, the DTC with the error flag; a DTD with the reset flag: `DBT_RESET`; a block that does not fit into the ring: `DBT_OVERFLOW`, `DBT_LOST` = 1, cleared by `DBT_COMMAND.CLR` (all) | CORE-DB-01, CORE-ST-06, CORE-IF-05 |
+| `test_dbt_acquisition` (TC-CORE-31) | The host writes blocks into the acquisition buffer through the memory window (reset placement) and submits them with `DBT_ACQ_SUBMIT`: mode 0 of 65 and 1024 bytes with QoS 0 and 1, mode 1 of 2048 bytes on SA 26; the protocol model starts with the reset services command, grants the reset with an ATC, polls the ATR, acquires every segment at the shortest gap and sends the ATC: the acquired blocks equal to the submitted ones, `DBT_STATUS.ACQ_RESULT`, `DBT_COUNTS.ABC`, `DBT_ACQ_DONE` and `Irq`; a submit while a transfer is outstanding: `DBT_STATUS.REFUSED`; `DBT_COMMAND.ACQ_RESET` and mode code 8: the reset request in the ATR, `DBT_RESET` at the granted reset (all) | CORE-DB-02 |
+| `test_dbt_beside_bm` (TC-CORE-32) | `c20_bmdbt`, the BM and DB-1 active, the BM ring and filter table at their reset placement, the ring of DB-1 at 0x1800 (the transmit buffers of SA 0 to 15, which the test leaves unused), mode 1 on SA 26: a mode 1 distribution of 2048 bytes at the shortest gap, then a mode 0 block of 1024 bytes; both delivered, `DBT_STATUS.LATE` = '0'; the BM records every message of the distribution (the message records checked against the sent words), `BM_LOST` = 0, sequence numbers without a gap | CORE-DB-03 |
+| `test_dbt_bc_role` (TC-CORE-33) | `c100_bcdbt`, DB-1 active with a block delivered: the host clears `RT_EN` and starts the BC with `DBT_CONTROL.EN` = '1': the start accepted, `DBT_STATUS.ACTIVE` = '0' while the BC runs a frame with the RT models, the ring and the transmit buffers of SA 27 and 28 unchanged (read through the window before and after); the BC stopped: DB-1 active again with the DTC of the RT reset read by the protocol model and `DBT_WRITE_INDEX` = 0 | CORE-DB-04 |
+| `test_dbt_memory_errors` (TC-CORE-34) | A double error through `ErrInj_BitFlip` in word 1 of the DTD (written by the RT, then injected by a host write of the same word): not evaluated, `DBT_STATUS.DED`, the double error count of `ECC_PROTOCOL`, `ECC_DED`, BIT word bit 4 and the terminal flag in the next status word of the core; a single error: corrected, the block delivered, the single error count | CORE-DB-05 |
+| `test_no_dbt` (TC-CORE-35) | `IncludeDbt_g` = false: every register of DB-1 written, `DBT_CONTROL.EN` = '1', a distribution and the reset services command by the protocol model: the ring and the transmit buffers of SA 27 and 28 unchanged, `DBT_STATUS`, `DBT_COUNTS`, `DBT_WRITE_INDEX` and `DBT_LOST` read 0, no DBT flag, `CORE_STATUS.DBT_INCLUDED` = '0'; in `c100_bc` a start of the BC with `DBT_CONTROL.EN` = '1' is accepted | CORE-DB-06 |
+| `lint/synth_check.py` (TC-CORE-36) | Elaboration and synthesis of `o1553_core` with `IncludeDbt_g` = true at 16, 100 and 400 MHz and `MemLatency` 2 and 7, with `IncludeBc_g` = true, with `IncludeBm_g` = true at 20 and 400 MHz and `MemLatency` 7, without latches and without the warning of CORE-DB-07; with `IncludeBm_g` = true at 16 MHz: the warning | CORE-CF-05, CORE-ST-06, CORE-DB-07 |
 
 ## 4. Negative tests
 
@@ -114,6 +132,10 @@ has a time-out.
 | A double error of the filter table taken as a cleared bit, or not counted | TC-CORE-26 |
 | A memory access or an effect of the BM registers without the BM | TC-CORE-27 |
 | A path of the role from the wrong engine | TC-CORE-20 (section 9) |
+| A record of DB-1 with a wrong word, or one where none is expected | TC-CORE-30 (every record checked word by word, the write index against the records read) |
+| A memory access or an effect of DB-1 while the BC is active, or without DB-1 | TC-CORE-33, TC-CORE-35 |
+| A double error of a DTD word acted on, or not counted | TC-CORE-34 |
+| The clock warning of DB-1 beside the BM missing, or given from 20 MHz | TC-CORE-36 |
 
 ## 5. Seams crossed
 
@@ -140,6 +162,10 @@ has a time-out.
 | `o1553_host` to `o1553_bm`: configuration, command, time tag | TC-CORE-22, TC-CORE-24 |
 | `o1553_bc` to `o1553_bm` (BC active); `o1553_rt` and `o1553_bm` to `o1553_bc` through `o1553_core_role` (start condition) | TC-CORE-25; the start condition cycle by cycle in TC-CORE-29 |
 | Ports of the BM: error injection of the message buffers | TC-CORE-26, TC-CORE-27 |
+| `o1553_rt` to `o1553_dbt`: frame synchronization, reset request, transmit buffer in use | TC-CORE-30, TC-CORE-31, TC-CORE-33 |
+| `o1553_dbt` to `o1553_host`: memory port, state, events | TC-CORE-30, TC-CORE-31, TC-CORE-32, TC-CORE-34; `MemLatency` 3 and 7 |
+| `o1553_host` to `o1553_dbt`: configuration, commands | TC-CORE-30, TC-CORE-31 |
+| `o1553_bc` to `o1553_dbt` (BC active) | TC-CORE-33 |
 
 ## 6. Functional coverage
 
@@ -153,6 +179,7 @@ has a time-out.
 | `BC_FORMAT` | CORE-BC-01 | BC to RT, RT to BC, RT to RT, mode without and with data word, broadcast, each on bus A and bus B | 100 % |
 | `BM_FORMAT` | CORE-BM-01, CORE-BM-02 | BC to RT, RT to BC, RT to RT, mode without data word, with a received and with a transmitted data word, the broadcast forms, word outside a message, line activity, each on bus A and bus B; messages with words of the core | 100 % |
 | `BM_EXCLUSION` | CORE-BM-04 | start refused with the BM active; the core as a backup BC; `BM_CONTROL.EN` set while the BC is active; the BM active after a stop and after a role error | 100 % |
+| `DBT_OUTCOME` | CORE-DB-01, CORE-DB-02 | delivered in mode 0 and in mode 1, length error, reset, ring full; acquisition completed, successful, refused, reset granted | 100 % |
 
 ## 7. Generic coverage
 
@@ -166,6 +193,7 @@ has a time-out.
 | `IncludeBc_g` | false, true | false, true | false, true |
 | `AllowOpenProfile_g` | false, true | false, true (`c100_open`) | false, true |
 | `IncludeBm_g` | false, true | false, true | false, true |
+| `IncludeDbt_g` | false, true | false, true | false, true |
 
 ## 8. Traceability
 

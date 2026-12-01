@@ -34,7 +34,7 @@ section 6 of the specification, `MemLatency` from the formula of HI-MEM-03.
 
 | Testbench | Harness | DUT and environment |
 | --- | --- | --- |
-| `o1553_host_tb` | `o1553_host_th` | `o1553_host`; AXI4-Lite VVC; requester models of the memory ports of the RT, the BC and the BM; drivers of the state inputs, the events of the BC and the BM, the indications and the record events; logs of the outputs |
+| `o1553_host_tb` | `o1553_host_th` | `o1553_host`; AXI4-Lite VVC; requester models of the memory ports of the RT, the BC, the BM and DB-1; drivers of the state inputs, the events of the BC, the BM and DB-1, the indications and the record events; logs of the outputs |
 
 | VUnit configuration | `ClkFreq_g`, `RamRdLatency_g`, `EccPipeline_g`, `ScrubPeriod_g` | Purpose |
 | --- | --- | --- |
@@ -46,10 +46,12 @@ section 6 of the specification, `MemLatency` from the formula of HI-MEM-03.
 | `p1` | 100 MHz, 1, 1, 1.0e-3 | Scrub pacer |
 | `c100_bc` | 100 MHz, 1, 1, 0.0, `IncludeBc_g` and `AllowOpenProfile_g` true | The two fields of `CORE_STATUS` |
 | `c100_bm` | 100 MHz, 1, 1, 0.0, `IncludeBm_g` true | The field `BM_INCLUDED` of `CORE_STATUS` |
+| `c100_dbt` | 100 MHz, 1, 1, 0.0, `IncludeDbt_g` true | The field `DBT_INCLUDED` of `CORE_STATUS` |
 
 `IncludeBc_g` and `AllowOpenProfile_g` are false in every configuration except `c100_bc`, `IncludeBm_g` in every
-configuration except `c100_bm`. The tests marked "all" run in every configuration except `c100_bc` and `c100_bm`, the
-others in `c100`; TC-HI-15 also runs in `c100_bc`, TC-HI-17 also in `c100_bm`. Every test runs under a
+configuration except `c100_bm`, `IncludeDbt_g` in every configuration except `c100_dbt`. The tests marked "all" run in
+every configuration except `c100_bc`, `c100_bm` and `c100_dbt`, the others in `c100`; TC-HI-15 also runs in `c100_bc`,
+TC-HI-17 also in `c100_bm`, TC-HI-19 also in `c100_dbt`. Every test runs under a
 VUnit watchdog, and every wait has a time-out.
 
 ## 3. Test cases
@@ -73,6 +75,8 @@ VUnit watchdog, and every wait has a time-out.
 | `test_bc_registers` (TC-HI-15) | The BC registers at their reset values (`BC_TIMEOUT` = 18.0 us and `BC_GAP` = 4.0 us in cycles, the others of architecture section 3.3); every BC configuration field drives its input of the BC and only that input, `RT_EN` and `LOG_ERRORS` those of the RT and of the BC; `BC_STATUS` and `BC_FRAME_COUNT` show random values of the state inputs of the BC; every field of `BC_COMMAND` alone and together gives one-cycle pulses on `Cmd_BcStart`, `Cmd_BcStop`, `Cmd_BcTick` and each bit of `Cmd_BcFsClr`, and reads 0; each of the ten BC flags set by its `Ev_Bc*` input, cleared by a written '1', set by an event in the cycle of the clear, with its enable on `Irq`; `CORE_STATUS.BC_INCLUDED` and `OPEN_PROFILE` as the generics (in `c100` and `c100_bc`) | HI-RF-06, HI-RF-07, HI-RF-08, HI-EV-06, HI-CF-04, HI-IF-10 |
 | `test_bm_port` (TC-HI-16) | The requester models of the RT and the BM together with the host accesses of TC-HI-07: the BM model runs its shapes (4 reads of the filter table in consecutive cycles, records of 44 and of 6 writes in consecutive cycles) and requests in every cycle while the RT model runs the RT shapes; every request of the RT accepted in its cycle or in the next, never later, whatever the BM requests; requests of the BM accepted in the first cycle in which neither the host access nor the RT takes the memory, and behind the requests of the BC model in a sequence of its own (the arbiter alone: in the core the BC and the BM are never active together); every response on the port of its read, in the order of that port, with the data of the reference model (address-dependent data, the engines on different address ranges and on the same words); the BM model withdraws a request that waits and stops requesting with reads in flight: no access of the withdrawn request, its reads in flight answered on its port only, nothing on the ports of the RT and the BC; double errors injected into reads of the BM reach only the BM, count in `ECC_PROTOCOL` and set `ECC_DED` and `Ecc_DedEvent`, single errors are corrected and count (all) | HI-MEM-07, HI-IF-11, HI-ECC-04 |
 | `test_bm_registers` (TC-HI-17) | Register map 0.3: `ID.VERSION` = 0x0003; the BM registers at their reset values (`BM_TIMEOUT` = 18.0 us in cycles, the others of architecture section 3.3); every BM configuration field drives its input of the BM and only that input (`BM_FILTER_BASE` bits 7 to 0 read 0 and drive '0'); `BM_STATUS`, `BM_WRITE_INDEX` and `BM_LOST` show random values of the state inputs of the BM; `BM_COMMAND.LOST_CLR` gives one one-cycle pulse on `Cmd_BmLostClr` and reads 0; each of the three BM flags set by its `Ev_Bm*` input, cleared by a written '1', set by an event in the cycle of the clear, with its enable on `Irq`; `CORE_STATUS.BM_INCLUDED` as the generic (in `c100` and `c100_bm`) | HI-RF-09, HI-RF-10, HI-RF-11, HI-EV-07, HI-CF-05, HI-IF-12 |
+| `test_dbt_port` (TC-HI-18) | The requester models of the RT, the BM and DB-1 together with the host accesses of TC-HI-07: the DB-1 model runs its shapes (1 to 4 listed reads in consecutive cycles, the copy of 8 words with 4 reads ahead of the writes, 2 to 8 writes, the read and write of a control word) and requests in every cycle while the RT model runs the RT shapes and the BM model its shapes; every request of the RT accepted in its cycle or in the next, never later, whatever DB-1 requests; requests of DB-1 accepted in the first cycle in which neither the host access, the RT, the BC nor the BM takes the memory; every response on the port of its read, in the order of that port, with the data of the reference model (address-dependent data, the engines on different address ranges and on the same words); the DB-1 model withdraws a request that waits and stops requesting with reads in flight: no access of the withdrawn request, its reads in flight answered on its port only, nothing on the other ports; double errors injected into reads of DB-1 reach only DB-1, count in `ECC_PROTOCOL` and set `ECC_DED` and `Ecc_DedEvent`, single errors are corrected and count (all) | HI-MEM-08, HI-IF-13, HI-ECC-05 |
+| `test_dbt_registers` (TC-HI-19) | Register map 0.4: `ID.VERSION` = 0x0004; the registers of DB-1 at their reset values (architecture section 3.3); every configuration field of DB-1 drives its input and only that input; every write of `DBT_ACQ_SUBMIT` gives one pulse of one cycle on `Cmd_DbtAcqSubmit` with the written fields on `Cfg_DbtAcqSize`, `Cfg_DbtAcqQos` and `Cfg_DbtAcqMode` in that cycle, and the fields read back; each field of `DBT_COMMAND` gives one pulse of one cycle on its command and reads 0, the other bits and a disabled byte none; `DBT_STATUS`, `DBT_COUNTS`, `DBT_WRITE_INDEX` and `DBT_LOST` show random values of the state inputs; each of the five flags of DB-1 set by its `Ev_Dbt*` input, cleared by a written '1', set by an event in the cycle of the clear, with its enable on `Irq`; `CORE_STATUS.DBT_INCLUDED` as the generic (in `c100` and `c100_dbt`) | HI-RF-12, HI-RF-13, HI-RF-14, HI-EV-08, HI-CF-06, HI-IF-14 |
 | `lint/synth_check.py` | Elaboration and synthesis of `o1553_host` at 16, 100 and 400 MHz and with `MemLatency` 2 and 7, without latches; a clock frequency the codec does not accept stops with its message | HI-CF-01, HI-CF-02, HI-CF-03 |
 
 ## 4. Negative tests
@@ -91,6 +95,9 @@ VUnit watchdog, and every wait has a time-out.
 | Request of the RT waiting more than one cycle while the BM requests in every cycle | TC-HI-16 (the RT requester model fails on a second wait cycle) |
 | Response of a read of the BM on another port, or a response of a withdrawn request of the BM | TC-HI-16 (each requester model fails on a response without a read of its own in flight) |
 | Request of the BM waiting in a cycle in which neither the host access nor the RT takes the memory | TC-HI-16 (the BM requester model fails on such a cycle) |
+| Request of the RT waiting more than one cycle while DB-1 requests in every cycle | TC-HI-18 (the RT requester model fails on a second wait cycle) |
+| Response of a read of DB-1 on another port, or a response of a withdrawn request of DB-1 | TC-HI-18 (each requester model fails on a response without a read of its own in flight) |
+| Request of DB-1 waiting in a cycle in which neither the host access, the RT, the BC nor the BM takes the memory, or granted beside one of them | TC-HI-18 (the DB-1 requester model fails on such a cycle) |
 
 ## 5. Functional coverage
 
@@ -102,7 +109,7 @@ VUnit watchdog, and every wait has a time-out.
 | `FLAG` | HI-EV-03 | every interrupt flag set, cleared, set in the cycle of the clear | 100 % |
 | `LATENCY` | HI-MEM-03 | `MemLatency` 2, 3, 7 | 100 % |
 | `WAIT` | HI-MEM-02 | protocol request accepted at once, after one wait cycle | 100 % |
-| `ENGINES` | HI-MEM-02, HI-MEM-05 | RT and BC request in one cycle, BC behind the host access, BC behind the RT, responses of the RT and the BC in consecutive cycles while a host read of the memory window is in flight, BC request withdrawn, BC reads in flight after its last request; BM behind the host access, BM behind the RT, responses of the RT and the BM in consecutive cycles, BM request withdrawn, BM reads in flight after its last request | 100 % |
+| `ENGINES` | HI-MEM-02, HI-MEM-05 | RT and BC request in one cycle, BC behind the host access, BC behind the RT, responses of the RT and the BC in consecutive cycles while a host read of the memory window is in flight, BC request withdrawn, BC reads in flight after its last request; BM behind the host access, BM behind the RT, responses of the RT and the BM in consecutive cycles, BM request withdrawn, BM reads in flight after its last request; DB-1 behind the host access, behind the RT, behind the BM, responses of the RT and DB-1 in consecutive cycles, request of DB-1 withdrawn, reads of DB-1 in flight after its last request | 100 % |
 
 ## 6. Generic coverage
 
@@ -114,6 +121,7 @@ VUnit watchdog, and every wait has a time-out.
 | `ScrubPeriod_g` | 0.0 or at least 1 ms | 0.0, 1 ms | 0.0, 1 ms |
 | `IncludeBc_g`, `AllowOpenProfile_g` | false, true | false, true | false (core synthesis with true, TC-CORE-14) |
 | `IncludeBm_g` | false, true | false, true | false (core synthesis with true, TC-CORE-28) |
+| `IncludeDbt_g` | false, true | false, true | false (core synthesis with true, TC-CORE-36) |
 
 ## 7. Traceability
 
