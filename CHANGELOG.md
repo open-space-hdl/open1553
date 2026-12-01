@@ -4,7 +4,7 @@ The notable changes of Open1553. The versions follow semantic versioning: 0.y.z 
 version for an incompatible change of ports, generics or the register map, a minor version for a feature and a patch
 version for a fix.
 
-## [0.3.1] - 2026-10-29
+## [0.3.1] - 2026-12-01
 
 ### Fixed
 
