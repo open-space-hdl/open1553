@@ -119,12 +119,13 @@ architecture rtl of o1553_dbt is
     signal OpDstRing : std_logic;
     signal OpN       : std_logic_vector(3 downto 0);
     signal OpData    : Slv16Arr4_t;
+    signal OpDep     : std_logic_vector(3 downto 0);
     signal OpZero    : std_logic;
     signal OpFiller  : std_logic;
     signal OpSel     : std_logic;
     signal OpDone    : std_logic;
-    signal OpRdData  : std_logic_vector(15 downto 0);
-    signal OpDed     : std_logic;
+    signal OpRdData  : Slv16Arr4_t;
+    signal OpDed     : std_logic_vector(3 downto 0);
 
 begin
 
@@ -145,8 +146,8 @@ begin
             v.AcqBase  := Cfg_DbtAcqBase;
             v.M1Sa     := Cfg_DbtM1Sa;
             -- Mode 1 only on a data block subaddress, 11 to 26 (DB-CF-03)
-            Sa_v       := to_integer(unsigned(Cfg_DbtM1Sa));
-            v.M1En     := '0';
+            Sa_v   := to_integer(unsigned(Cfg_DbtM1Sa));
+            v.M1En := '0';
             if Cfg_DbtM1En = '1' and Sa_v >= SaData0_c and Sa_v <= SaDataN_c then
                 v.M1En := '1';
             end if;
@@ -204,6 +205,7 @@ begin
             Op_DstRing       => OpDstRing,
             Op_N             => OpN,
             Op_Data          => OpData,
+            Op_Dep           => OpDep,
             Op_Zero          => OpZero,
             Op_Filler        => OpFiller,
             Op_Sel           => OpSel,
@@ -245,6 +247,7 @@ begin
             Op_DstRing    => OpDstRing,
             Op_N          => OpN,
             Op_Data       => OpData,
+            Op_Dep        => OpDep,
             Op_Zero       => OpZero,
             Op_Filler     => OpFiller,
             Op_Sel        => OpSel,

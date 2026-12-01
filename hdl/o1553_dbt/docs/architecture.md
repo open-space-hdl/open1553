@@ -218,7 +218,9 @@ The memory job unit runs one job at a time. A job that moves more than 8 words r
 jobs or chunks the protocol control takes a waiting job of higher priority first, so a job waits at most for one job
 or chunk of lower priority. Reads are listed: a read job takes up to four addresses and issues their requests back to
 back, and the responses come in the order of the requests (DB-IF-01), so a sequence lock keeps its order within one
-job. A copy reads at most four words ahead of its writes.
+job. An address of the list may lie in the receive buffer that the first word read, a receive status word, names
+(bit 0, the published buffer): its request waits for that response. A copy reads at most four words ahead of its
+writes.
 
 | Priority | Job | Requests | Jobs |
 | --- | --- | --- | --- |
@@ -227,7 +229,7 @@ job. A copy reads at most four words ahead of its writes.
 | 3 | Mode 1 transmit refill: one segment from the acquisition buffer into the taken buffer | 2 `w` | chunks |
 | 4 | Watch round; frame round (the message counts of subaddresses 11 to 26, 27, 28 and 1) | 4; 19 | 1; 5 listed reads |
 | 5 | DTD evaluation: the status words of the segments; per segment the sequence-locked copy of a mode 0 segment into the ring; the header; the DTC | 1 per segment; 2 `w` + 1 per segment; 4; 4 | listed reads of four status words; chunks and the count; 1; 1 |
-| 6 | Reads of the DTD, the ATC and word 1 of subaddress 1, sequence-locked (status word, two words, count; the first count is that of the round) | 4 each | 1 listed read each |
+| 6 | Reads of the DTD, the ATC and word 1 of subaddress 1, sequence-locked (status word, the words in the buffer it names, count; the first count is that of the round) | 4 (DTD, ATC: two words); 3 (SA 1: word 1) | 1 listed read each |
 | 7 | Acquisition preparation, per segment: a segment into a free transmit buffer and its selection; the ATR | 2 `w` + 2 per segment, 4 for the ATR | chunks and the selection; 1 |
 
 ### 6.2 Sequence lock, buffer switch and ring writes
@@ -269,6 +271,7 @@ cycles between) a job takes, from decision to decision:
 | Job | Cycles |
 | --- | --- |
 | `n` listed reads (`n` = 1 to 4) | 4 + 2 `n` + `MemLatency_g` |
+| Sequence-locked read of four words, the words in the buffer that the status word names | 12 + 2 `MemLatency_g` |
 | Copy of a chunk of 8 words | 34 + `MemLatency_g`, at least 36 |
 | Write of `n` words | 4 + 2 `n` |
 | Control word, read and write | 8 + `MemLatency_g`, rounded up to an even number |
@@ -287,12 +290,12 @@ selection and the DTD not yet read; a path from a message with the chunk of lowe
 | Mode 1 transmit refill (DB-TM-01): from the end of a message to the latch of the same buffer | The next message of the subaddress (a 32-word segment, since only the last one is shorter), the gap and the command: 700 us | 14 us | 16 us | 36 us | 37 us |
 | Mode 1 receive copy (DB-TM-02): from the publication of a message to the end of its copy | The publication of the next message: the gap, the command, one data word, the response time and the status word: 68 us | 21 us | 24 us | 42 us | 45 us |
 | Frame round (DB-WA-05), from the frame synchronization | | 9 us | 11 us | 19 us | 34 us |
-| Decision of the frame ended, the collection of the next frame open | Before the copy of the first mode 1 message of the new frame has to end: `T` + 64 us + 68 us, less the copy | 13 us | 17 us | 35 us | 39 us |
+| Decision of the frame ended, the collection of the next frame open | Before the copy of the first mode 1 message of the new frame has to end: `T` + 64 us + 68 us, less the copy | 13 us | 18 us | 36 us | 39 us |
 | Sequence lock of the segment on the mode 1 subaddress, copied first (DB-TM-03) | The publication of a one-word message to the subaddress that starts `T` after the end of the frame synchronization message: `T` + 64 us | 27 us | 34 us | 59 us | 78 us |
-| Sequence lock of segment 0, copied second (DB-TM-03) | As above: `T` + 64 us | 40 us | 50 us | 95 us | 117 us |
+| Sequence lock of segment 0, copied second (DB-TM-03) | As above: `T` + 64 us | 40 us | 50 us | 95 us | 115 us |
 | Each further segment (DB-TM-03) | The segments of the next block to SA 11 on take 688 us each | 12 us | 15 us | 27 us | 32 us |
-| Evaluation of a 1024-byte mode 0 block, to the event "block" | Within the frame (specification section 4.1) | 217 us | 269 us | 494 us | 579 us |
-| Evaluation of a mode 1 block of 4096 bytes with 2016 words written as zeros (DB-DI-07) | Within the frame | 430 us | 472 us | 917 us | 1039 us |
+| Evaluation of a 1024-byte mode 0 block, to the event "block" | Within the frame (specification section 4.1) | 217 us | 269 us | 495 us | 578 us |
+| Evaluation of a mode 1 block of 4096 bytes with 2016 words written as zeros (DB-DI-07) | Within the frame | 430 us | 472 us | 918 us | 1040 us |
 
 A message is published with its status word (`o1553_rt` architecture section 5.4), at the earliest 64 us after the
 start of its command word: the command, one data word, the response time of 4 us (MIL 4.3.3.8) and the status word.
@@ -306,7 +309,7 @@ least 4 us:
 | 16 MHz | 4 us | 4 us | 4 us |
 | 16 MHz, BM active | Not supported (DB-TM-02) | Not supported (DB-TM-02) | Not supported (DB-TM-02) |
 | 20 MHz | 4 us | 4 us | 4 us |
-| 20 MHz, BM active | 32 us | 37 us | 53 us |
+| 20 MHz, BM active | 32 us | 37 us | 52 us |
 
 The module accepts `MemLatency_g` 1 to 8 (DB-CF-02), as `o1553_rt`, `o1553_bc` and `o1553_bm` do, for a memory port
 outside the core; `o1553_core` passes `RamRdLatency_g` + `EccPipeline_g` + 1, 2 to 7 (CORE-ST-02), so its largest
@@ -331,8 +334,8 @@ frame synchronization message: it puts that message at the start of every frame 
 fix the start time of each message relative to the start of the frame (8.3.3a, b, optional), with which a bus profile
 places that first message after `T_min`.
 
-The longest evaluation, a mode 1 block of 4096 bytes with 2016 words written as zeros, takes at most 1039 us, a
-1024-byte mode 0 block at most 579 us. A frame lasts at least 1/256 s, 3.9 ms (ECSS 8.3.2.1a, b; with the time service
+The longest evaluation, a mode 1 block of 4096 bytes with 2016 words written as zeros, takes at most 1040 us, a
+1024-byte mode 0 block at most 578 us. A frame lasts at least 1/256 s, 3.9 ms (ECSS 8.3.2.1a, b; with the time service
 1/256 of the time synchronization period, 8.3.1.1b, whose recommended value is one second, 8.2.2.1d), and a frame
 that carries a 1024-byte block and its DTD (8.6.1.1m) about 11 ms, so a frame lasts longer than the evaluation of its
 block.
