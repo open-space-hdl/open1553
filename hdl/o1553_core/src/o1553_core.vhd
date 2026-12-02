@@ -6,11 +6,12 @@
 ---------------------------------------------------------------------------------------------------
 -- Description
 ---------------------------------------------------------------------------------------------------
--- Top level of Open1553: a MIL-STD-1553B remote terminal and, with IncludeBc_g, a bus controller and, with
--- IncludeBm_g, a bus monitor on a dual-redundant bus, programmed through one AXI4-Lite port. Connects the bus
--- interface (o1553_codec), the remote terminal (o1553_rt), the bus controller (o1553_bc), the bus monitor
--- (o1553_bm), the role (o1553_core_role) and the host interface (o1553_host) in one clock domain; no logic of
--- its own.
+-- Top level of Open1553: a MIL-STD-1553B remote terminal and, with IncludeBc_g, a bus controller, with
+-- IncludeBm_g, a bus monitor and, with IncludeDbt_g, the data block transfer engine of the RT on a
+-- dual-redundant bus, programmed through one AXI4-Lite port. Connects the bus interface (o1553_codec), the
+-- remote terminal (o1553_rt), the bus controller (o1553_bc), the bus monitor (o1553_bm), the data block transfer
+-- engine (o1553_dbt), the role (o1553_core_role) and the host interface (o1553_host) in one clock domain; no
+-- logic of its own.
 --
 -- Documentation: hdl/o1553_core/docs/architecture.md
 
@@ -38,7 +39,8 @@ entity o1553_core is
         EccPipeline_g      : natural range 0 to 2  := 1;
         IncludeBc_g        : boolean               := false;
         AllowOpenProfile_g : boolean               := false;
-        IncludeBm_g        : boolean               := false
+        IncludeBm_g        : boolean               := false;
+        IncludeDbt_g       : boolean               := false
     );
     port (
         Clk               : in    std_logic;
@@ -97,9 +99,27 @@ end entity;
 ---------------------------------------------------------------------------------------------------
 architecture struct of o1553_core is
 
-    -- Memory latency of the buffer memory, the MemLatency_g of the RT, the BC and the BM (CORE-ST-02, CORE-ST-04,
-    -- CORE-ST-05)
+    -- Memory latency of the buffer memory, the MemLatency_g of the RT, the BC, the BM and DB-1 (CORE-ST-02,
+    -- CORE-ST-04, CORE-ST-05, CORE-ST-06)
     constant MemLatency_c : positive := memLatency(RamRdLatency_g, EccPipeline_g);
+
+    -- With the BM and DB-1 the clock frequency is at least 20 MHz (user guide, section 9, integration constraints;
+    -- o1553_dbt DB-TM-02): below it, a warning at the elaboration (CORE-DB-07)
+    function dbtClkCheck (
+        clkFreq : real;
+        bm      : boolean;
+        dbt     : boolean) return boolean is
+    begin
+        if bm and dbt and clkFreq < 20.0e6 then
+            report "o1553_core: with IncludeBm_g and IncludeDbt_g the clock frequency is at least 20 MHz (user guide, " &
+                   "section 9, integration constraints): the receive deadlines of DB-1 beside the BM are not met below"
+                severity warning;
+            return false;
+        end if;
+        return true;
+    end function;
+
+    constant DbtClkOk_c : boolean := dbtClkCheck(ClkFreq_g, IncludeBm_g, IncludeDbt_g);
 
     -- Reset of all modules
     signal RstI : std_logic;
@@ -296,6 +316,47 @@ architecture struct of o1553_core is
     signal EvBmOverflow   : std_logic;
     signal EvBmLevel      : std_logic;
 
+    -- DB-1 and host interface
+    signal DbtMemReqValid  : std_logic;
+    signal DbtMemReqReady  : std_logic;
+    signal DbtMemReqAddr   : std_logic_vector(12 downto 0);
+    signal DbtMemReqWrite  : std_logic;
+    signal DbtMemReqWrData : std_logic_vector(15 downto 0);
+    signal DbtMemRspValid  : std_logic;
+    signal DbtMemRspData   : std_logic_vector(15 downto 0);
+    signal DbtMemRspDed    : std_logic;
+    signal CfgDbtEn        : std_logic;
+    signal CfgDbtM1En      : std_logic;
+    signal CfgDbtM1Sa      : std_logic_vector(4 downto 0);
+    signal CfgDbtRingBase  : std_logic_vector(12 downto 0);
+    signal CfgDbtRingSize  : std_logic_vector(13 downto 0);
+    signal CfgDbtRdIdx     : std_logic_vector(12 downto 0);
+    signal CfgDbtAcqBase   : std_logic_vector(12 downto 0);
+    signal CfgDbtAcqSize   : std_logic_vector(11 downto 0);
+    signal CfgDbtAcqQos    : std_logic;
+    signal CfgDbtAcqMode   : std_logic;
+    signal CmdDbtAcqSubmit : std_logic;
+    signal CmdDbtAcqReset  : std_logic;
+    signal CmdDbtClr       : std_logic;
+    signal StDbtActive     : std_logic;
+    signal StDbtDtdPend    : std_logic;
+    signal StDbtDistRes    : std_logic_vector(2 downto 0);
+    signal StDbtAcqState   : std_logic_vector(1 downto 0);
+    signal StDbtAcqResult  : std_logic_vector(3 downto 0);
+    signal StDbtLate       : std_logic;
+    signal StDbtDed        : std_logic;
+    signal StDbtRefused    : std_logic;
+    signal StDbtDtcCount   : std_logic_vector(7 downto 0);
+    signal StDbtAbc        : std_logic_vector(7 downto 0);
+    signal StDbtFrames     : std_logic_vector(7 downto 0);
+    signal StDbtWrIdx      : std_logic_vector(12 downto 0);
+    signal StDbtLost       : std_logic_vector(15 downto 0);
+    signal EvDbtBlock      : std_logic;
+    signal EvDbtLength     : std_logic;
+    signal EvDbtAcqDone    : std_logic;
+    signal EvDbtReset      : std_logic;
+    signal EvDbtOverflow   : std_logic;
+
     -- Start condition of the BC (D27): the enable of the BM reaches the role only with the BM
     signal RoleBmEn     : std_logic;
     signal BcStartBlock : std_logic;
@@ -311,7 +372,8 @@ begin
             ScrubPeriod_g      => ScrubPeriod_g,
             IncludeBc_g        => IncludeBc_g,
             AllowOpenProfile_g => AllowOpenProfile_g,
-            IncludeBm_g        => IncludeBm_g
+            IncludeBm_g        => IncludeBm_g,
+            IncludeDbt_g       => IncludeDbt_g
         )
         port map (
             Clk               => Clk,
@@ -362,6 +424,14 @@ begin
             BmMem_Rsp_Valid   => BmMemRspValid,
             BmMem_Rsp_Data    => BmMemRspData,
             BmMem_Rsp_Ded     => BmMemRspDed,
+            DbtMem_Req_Valid  => DbtMemReqValid,
+            DbtMem_Req_Ready  => DbtMemReqReady,
+            DbtMem_Req_Addr   => DbtMemReqAddr,
+            DbtMem_Req_Write  => DbtMemReqWrite,
+            DbtMem_Req_WrData => DbtMemReqWrData,
+            DbtMem_Rsp_Valid  => DbtMemRspValid,
+            DbtMem_Rsp_Data   => DbtMemRspData,
+            DbtMem_Rsp_Ded    => DbtMemRspDed,
             Log_WrIdx         => LogWrIdx,
             Log_Push          => LogPush,
             Log_Irq           => LogIrq,
@@ -458,7 +528,38 @@ begin
             Stat_BmSeq        => StBmSeq,
             Ev_BmRecord       => EvBmRecord,
             Ev_BmOverflow     => EvBmOverflow,
-            Ev_BmLevel        => EvBmLevel
+            Ev_BmLevel        => EvBmLevel,
+            Cfg_DbtEn         => CfgDbtEn,
+            Cfg_DbtM1En       => CfgDbtM1En,
+            Cfg_DbtM1Sa       => CfgDbtM1Sa,
+            Cfg_DbtRingBase   => CfgDbtRingBase,
+            Cfg_DbtRingSize   => CfgDbtRingSize,
+            Cfg_DbtRdIdx      => CfgDbtRdIdx,
+            Cfg_DbtAcqBase    => CfgDbtAcqBase,
+            Cfg_DbtAcqSize    => CfgDbtAcqSize,
+            Cfg_DbtAcqQos     => CfgDbtAcqQos,
+            Cfg_DbtAcqMode    => CfgDbtAcqMode,
+            Cmd_DbtAcqSubmit  => CmdDbtAcqSubmit,
+            Cmd_DbtAcqReset   => CmdDbtAcqReset,
+            Cmd_DbtClr        => CmdDbtClr,
+            Stat_DbtActive    => StDbtActive,
+            Stat_DbtDtdPend   => StDbtDtdPend,
+            Stat_DbtDistRes   => StDbtDistRes,
+            Stat_DbtAcqState  => StDbtAcqState,
+            Stat_DbtAcqResult => StDbtAcqResult,
+            Stat_DbtLate      => StDbtLate,
+            Stat_DbtDed       => StDbtDed,
+            Stat_DbtRefused   => StDbtRefused,
+            Stat_DbtDtcCount  => StDbtDtcCount,
+            Stat_DbtAbc       => StDbtAbc,
+            Stat_DbtFrames    => StDbtFrames,
+            Stat_DbtWrIdx     => StDbtWrIdx,
+            Stat_DbtLost      => StDbtLost,
+            Ev_DbtBlock       => EvDbtBlock,
+            Ev_DbtLengthError => EvDbtLength,
+            Ev_DbtAcqDone     => EvDbtAcqDone,
+            Ev_DbtReset       => EvDbtReset,
+            Ev_DbtOverflow    => EvDbtOverflow
         );
 
     -- Remote terminal (RT-1 to RT-6)
@@ -744,6 +845,97 @@ begin
         EvBmOverflow   <= '0';
         EvBmLevel      <= '0';
         RoleBmEn       <= '0';
+    end generate;
+
+    -- Data block transfer engine of the RT (DB-1), with IncludeDbt_g (D31 to D35): it takes the frame
+    -- synchronization, the reset request and the transmit buffer in use of the RT and the BC state, and has no
+    -- output to the RT, the codec or another engine
+    g_dbt : if IncludeDbt_g generate
+
+        i_dbt : entity work.o1553_dbt
+            generic map (
+                ClkFreq_g    => ClkFreq_g,
+                MemLatency_g => MemLatency_c
+            )
+            port map (
+                Clk                => Clk,
+                Rst                => RstI,
+                Rt_FrameSync       => FrameSync,
+                Rt_SyncData        => SyncData,
+                Rt_ResetReq        => ResetReq,
+                Stat_TxInUse       => StInUse,
+                Stat_TxInUseSa     => StInUseSa,
+                Stat_TxInUsePend   => StInUsePend,
+                Stat_TxInUseBuf    => StInUseBuf,
+                Stat_BcActive      => StBcActive,
+                Mem_Req_Valid      => DbtMemReqValid,
+                Mem_Req_Ready      => DbtMemReqReady,
+                Mem_Req_Addr       => DbtMemReqAddr,
+                Mem_Req_Write      => DbtMemReqWrite,
+                Mem_Req_WrData     => DbtMemReqWrData,
+                Mem_Rsp_Valid      => DbtMemRspValid,
+                Mem_Rsp_Data       => DbtMemRspData,
+                Mem_Rsp_Ded        => DbtMemRspDed,
+                Mem_InitDone       => MemInitDone,
+                Cfg_DbtEn          => CfgDbtEn,
+                Cfg_DbtM1En        => CfgDbtM1En,
+                Cfg_DbtM1Sa        => CfgDbtM1Sa,
+                Cfg_DbtRingBase    => CfgDbtRingBase,
+                Cfg_DbtRingSize    => CfgDbtRingSize,
+                Cfg_DbtRdIdx       => CfgDbtRdIdx,
+                Cfg_DbtAcqBase     => CfgDbtAcqBase,
+                Cfg_DbtAcqSize     => CfgDbtAcqSize,
+                Cfg_DbtAcqQos      => CfgDbtAcqQos,
+                Cfg_DbtAcqMode     => CfgDbtAcqMode,
+                Cmd_DbtAcqSubmit   => CmdDbtAcqSubmit,
+                Cmd_DbtAcqReset    => CmdDbtAcqReset,
+                Cmd_DbtClr         => CmdDbtClr,
+                Stat_DbtActive     => StDbtActive,
+                Stat_DbtDtdPending => StDbtDtdPend,
+                Stat_DbtDistResult => StDbtDistRes,
+                Stat_DbtAcqState   => StDbtAcqState,
+                Stat_DbtAcqResult  => StDbtAcqResult,
+                Stat_DbtLate       => StDbtLate,
+                Stat_DbtDed        => StDbtDed,
+                Stat_DbtRefused    => StDbtRefused,
+                Stat_DbtDtcCount   => StDbtDtcCount,
+                Stat_DbtAbc        => StDbtAbc,
+                Stat_DbtFrames     => StDbtFrames,
+                Stat_DbtWrIdx      => StDbtWrIdx,
+                Stat_DbtLost       => StDbtLost,
+                Ev_DbtBlock        => EvDbtBlock,
+                Ev_DbtLengthError  => EvDbtLength,
+                Ev_DbtAcqDone      => EvDbtAcqDone,
+                Ev_DbtReset        => EvDbtReset,
+                Ev_DbtOverflow     => EvDbtOverflow
+            );
+
+    end generate;
+
+    -- Without DB-1 its outputs into the core are inactive (CORE-DB-06)
+    g_no_dbt : if not IncludeDbt_g generate
+        DbtMemReqValid  <= '0';
+        DbtMemReqAddr   <= (others => '0');
+        DbtMemReqWrite  <= '0';
+        DbtMemReqWrData <= (others => '0');
+        StDbtActive     <= '0';
+        StDbtDtdPend    <= '0';
+        StDbtDistRes    <= (others => '0');
+        StDbtAcqState   <= (others => '0');
+        StDbtAcqResult  <= (others => '0');
+        StDbtLate       <= '0';
+        StDbtDed        <= '0';
+        StDbtRefused    <= '0';
+        StDbtDtcCount   <= (others => '0');
+        StDbtAbc        <= (others => '0');
+        StDbtFrames     <= (others => '0');
+        StDbtWrIdx      <= (others => '0');
+        StDbtLost       <= (others => '0');
+        EvDbtBlock      <= '0';
+        EvDbtLength     <= '0';
+        EvDbtAcqDone    <= '0';
+        EvDbtReset      <= '0';
+        EvDbtOverflow   <= '0';
     end generate;
 
     -- Role (D20): encoder stream and fail-safe release of the active engine, result to the owner of the

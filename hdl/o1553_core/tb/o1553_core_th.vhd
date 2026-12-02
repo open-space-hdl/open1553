@@ -36,7 +36,8 @@ entity o1553_core_th is
         EccPipeline_g      : natural;
         IncludeBc_g        : boolean;
         AllowOpenProfile_g : boolean;
-        IncludeBm_g        : boolean
+        IncludeBm_g        : boolean;
+        IncludeDbt_g       : boolean
     );
 end entity;
 
@@ -98,7 +99,8 @@ begin
             EccPipeline_g      => EccPipeline_g,
             IncludeBc_g        => IncludeBc_g,
             AllowOpenProfile_g => AllowOpenProfile_g,
-            IncludeBm_g        => IncludeBm_g
+            IncludeBm_g        => IncludeBm_g,
+            IncludeDbt_g       => IncludeDbt_g
         )
         port map (
             Clk               => TbClk,

@@ -7,7 +7,7 @@
 -- Description
 ---------------------------------------------------------------------------------------------------
 -- Testbench of o1553_core: the test cases of the verification plan run at the core ports (TC-CORE-01 to
--- TC-CORE-27 without the synthesis checks and the tests of o1553_core_role). The host is the UVVM AXI4-Lite VVC,
+-- TC-CORE-35 without the synthesis checks and the tests of o1553_core_role). The host is the UVVM AXI4-Lite VVC,
 -- the bus controller and the other terminals are the bus model of tb/, the remote terminals of the BC role the RT
 -- model; the host sequence tests and the load of the BM run a bus controller process (p_bc) beside the host
 -- sequence of p_main.
@@ -41,6 +41,7 @@ library work;
     use work.o1553_tb_msg_pkg.all;
     use work.o1553_tb_rt_pkg.all;
     use work.o1553_tb_rt_var_pkg.all;
+    use work.o1553_tb_dbt_pkg.all;
     use work.o1553_regs_pkg.all;
     use work.o1553_core_tb_pkg.all;
     use work.o1553_core_tb_var_pkg.all;
@@ -57,7 +58,8 @@ entity o1553_core_tb is
         EccPipeline_g      : natural  := 1;
         IncludeBc_g        : boolean  := false;
         AllowOpenProfile_g : boolean  := false;
-        IncludeBm_g        : boolean  := false
+        IncludeBm_g        : boolean  := false;
+        IncludeDbt_g       : boolean  := false
     );
 end entity;
 
@@ -146,6 +148,19 @@ architecture sim of o1553_core_tb is
     constant FlFilterErr_c  : natural  := 13;
     constant FlBufErr_c     : natural  := 14;
 
+    -- DB-1 (phase d): the reset placement of the ring and the acquisition buffer, the shortest intermessage gap, the
+    -- time to the next publication on a subaddress at that gap (o1553_dbt DB-TM-02), the IRQ bits of the DBT flags
+    constant DbRing0_c      : natural := 16#0200#;
+    constant DbSize0_c      : natural := 1024;
+    constant DbAcq0_c       : natural := 16#0600#;
+    constant DbGap_c        : time    := 4 us;
+    constant DbPublish_c    : time    := 68 us;
+    constant FDbtBlock_c    : natural := 23;
+    constant FDbtLength_c   : natural := 24;
+    constant FDbtAcqDone_c  : natural := 25;
+    constant FDbtReset_c    : natural := 26;
+    constant FDbtOverflow_c : natural := 27;
+
     -- Expected record of the BM (o1553_bm architecture section 4)
     type BmData_t is array (0 to 31) of std_logic_vector(15 downto 0);
 
@@ -190,7 +205,8 @@ begin
             EccPipeline_g      => EccPipeline_g,
             IncludeBc_g        => IncludeBc_g,
             AllowOpenProfile_g => AllowOpenProfile_g,
-            IncludeBm_g        => IncludeBm_g
+            IncludeBm_g        => IncludeBm_g,
+            IncludeDbt_g       => IncludeDbt_g
         );
 
     p_main : process is
@@ -266,6 +282,22 @@ begin
         variable Bl_v     : natural;
         variable Tt_v     : natural;
         variable T0_v     : time;
+        -- DB-1 (phase d): the ring that the host reads (base, size, read index), the next sequence number, the block
+        -- of the protocol model and the words it acquired, the frame number, the block counts of distribution and
+        -- acquisition, protocol words
+        variable DbBase_v : natural := DbRing0_c;
+        variable DbSize_v : natural := DbSize0_c;
+        variable DbRd_v   : natural := 0;
+        variable DbSeq_v  : natural := 0;
+        variable DbAcq_v  : natural := DbAcq0_c;
+        variable DbBlk_v  : TbDataArr_t(0 to 2047);
+        variable DbGot_v  : TbDataArr_t(0 to 2047);
+        variable DbFrm_v  : natural := 0;
+        variable DbDbc_v  : natural := 0;
+        variable DbAbc_v  : natural := 0;
+        variable DbDtd_v  : TbPw_t;
+        variable DbPw_v   : TbPw_t;
+        variable DbSt_v   : std_logic_vector(15 downto 0);
 
         procedure clk (n : natural := 1) is
         begin
@@ -1592,6 +1624,321 @@ begin
             bmMatch(w, E_v, msg & ", message " & to_string(k));
         end procedure;
 
+        -------------------------------------------------------------------------------------------
+        -- Data block transfer engine of the RT (DB-1); the BC side is the protocol model of tb/ on bus A
+        -------------------------------------------------------------------------------------------
+        -- Words of a block: they depend on every bit of their index and on the seed
+        procedure dbtFill (seed : natural) is
+        begin
+
+            for i in DbBlk_v'range loop
+                DbBlk_v(i) := std_logic_vector(to_unsigned((i * 40503 + seed * 7919 + 4321) mod 65536, 16));
+            end loop;
+
+        end procedure;
+
+        -- Frame synchronization message of the BC (ECSS 8.3)
+        procedure dbtFrame is
+        begin
+            DbFrm_v := (DbFrm_v + 1) mod 256;
+            -- The signal TbBcFrameSync of the bench hides the procedure of the protocol model
+            work.o1553_tb_dbt_pkg.tbBcFrameSync(0, DbFrm_v, DbGap_c);
+        end procedure;
+
+        -- A protocol word pair (DTD, ATR)
+        function dbtPw (
+            bytes : natural;
+            qos   : std_logic;
+            mode  : std_logic;
+            sa    : natural;
+            count : natural) return TbPw_t is
+            variable P_v : TbPw_t;
+        begin
+            P_v       := TbPwZero_c;
+            P_v.Size  := bytes mod 4096;
+            P_v.Flag  := qos;
+            P_v.Mode  := mode;
+            P_v.Sa    := sa;
+            P_v.Count := count;
+            return P_v;
+        end function;
+
+        procedure dbtCheckPw (
+            got : TbPw_t;
+            exp : TbPw_t;
+            tag : string) is
+        begin
+            check_value(got = exp, ERROR, tag & ": " & tbPwString(got) & " (expected " & tbPwString(exp) & ")");
+        end procedure;
+
+        -- DB-1 enabled with mode 1 on SA sa, the ring and the acquisition buffer at base, size and acq; the
+        -- activation reads the message counts and writes the DTC and the ATR of the RT reset
+        procedure dbtEnable (
+            sa   : natural := 26;
+            base : natural := DbRing0_c;
+            size : natural := DbSize0_c;
+            acq  : natural := DbAcq0_c) is
+            variable D_v : std_logic_vector(31 downto 0);
+        begin
+            regWrite(RegDbtRingBase_c, cyc(base));
+            regWrite(RegDbtRingSize_c, cyc(size));
+            regWrite(RegDbtReadIndex_c, cyc(0));
+            regWrite(RegDbtAcqBase_c, cyc(acq));
+            regWrite(RegDbtControl_c, x"0000" & "000" & std_logic_vector(to_unsigned(sa, 5)) & x"03");
+            regRead(RegDbtStatus_c, D_v);
+            check_value(D_v(0), '1', ERROR, "DBT_STATUS.ACTIVE after the enable");
+            wait for 300 us;
+            regCheck(RegDbtWriteIndex_c, x"00000000", "DBT_WRITE_INDEX 0 at the activation");
+            DbBase_v := base;
+            DbSize_v := size;
+            DbRd_v   := 0;
+            DbSeq_v  := 0;
+            DbAcq_v  := acq;
+            DbDbc_v  := 0;
+            DbAbc_v  := 0;
+        end procedure;
+
+        -- The records of the BM written while DB-1 took a block, read by the host up to the write index: each with
+        -- its sequence number, the record of each receive message to the core on a data block subaddress word by word
+        -- against the segment of the block that it carries (the segments go out in their order)
+        procedure dbtBmDrain (
+            bytes : natural;
+            tag   : string) is
+            variable W_v   : TbDataArr_t(0 to 43);
+            variable L_v   : natural;
+            variable D_v   : std_logic_vector(31 downto 0);
+            variable Seg_v : natural := 0;
+            variable Sa_v  : natural;
+            variable N_v   : natural;
+            variable Bad_v : natural := 0;
+        begin
+
+            loop
+                regRead(RegBmWriteIndex_c, D_v);
+                exit when to_integer(unsigned(D_v(12 downto 0))) = BmRd_v;
+                bmRead(W_v, L_v, tag);
+                exit when L_v = 0;
+                check_value(to_integer(unsigned(W_v(1))), BmSeq_v mod 65536, ERROR, tag & ": sequence number");
+                BmSeq_v := BmSeq_v + 1;
+                if W_v(0)(15 downto 14) = "00" then
+                    N_v  := to_integer(unsigned(W_v(0)(12 downto 7)));
+                    Sa_v := to_integer(unsigned(W_v(4)(9 downto 5)));
+                    if to_integer(unsigned(W_v(4)(15 downto 11))) = Addr_c and W_v(4)(10) = '0' and Sa_v >= 11 and
+                       Sa_v <= 26 then
+
+                        for k in 0 to N_v - 1 loop
+                            if 32 * Seg_v + k > 2047 then
+                                Bad_v := Bad_v + 1;
+                            elsif W_v(12 + k) /= DbBlk_v(32 * Seg_v + k) then
+                                Bad_v := Bad_v + 1;
+                            end if;
+                        end loop;
+
+                        Seg_v := Seg_v + 1;
+                    end if;
+                end if;
+                bmConsume(L_v);
+            end loop;
+
+            check_value(Seg_v, (bytes + 63) / 64, ERROR, tag & ": records of the segments");
+            check_value(Bad_v, 0, ERROR, tag & ": data words of the segment records equal to the block");
+        end procedure;
+
+        -- Memory word of ring word i from the read index of the host
+        impure function dbtRing (i : natural) return natural is
+        begin
+            return (DbBase_v + (DbRd_v + i) mod DbSize_v) mod 8192;
+        end function;
+
+        -- The next record of the ring through the memory window: the header (o1553_dbt architecture section 4.2)
+        -- and, unless incompl, the words against DbBlk_v; the host then writes its read index
+        procedure dbtRecord (
+            dtd     : TbPw_t;
+            incompl : std_logic;
+            frm     : natural;
+            tag     : string) is
+            variable Bytes_v : natural;
+            variable Wn_v    : natural;
+            variable E_v     : std_logic_vector(15 downto 0);
+            variable G_v     : std_logic_vector(15 downto 0);
+            variable Bad_v   : natural := 0;
+            variable First_v : integer := -1;
+        begin
+            Bytes_v := tbBytes(dtd.Size);
+            Wn_v    := (Bytes_v + 1) / 2;
+            regCheck(RegDbtWriteIndex_c, cyc((DbRd_v + 4 + Wn_v) mod DbSize_v), tag & ": DBT_WRITE_INDEX after the record");
+            E_v     := "0000" & std_logic_vector(to_unsigned(dtd.Size, 12));
+            E_v(12) := dtd.Mode;
+            E_v(13) := dtd.Flag;
+            E_v(14) := incompl;
+            memCheck(dbtRing(0), E_v, tag & ": record word 0");
+            E_v     := "000" & std_logic_vector(to_unsigned(dtd.Sa, 5)) & std_logic_vector(to_unsigned(dtd.Count, 8));
+            memCheck(dbtRing(1), E_v, tag & ": record word 1");
+            memCheck(dbtRing(2), std_logic_vector(to_unsigned(DbSeq_v mod 65536, 16)), tag & ": record word 2");
+            memCheck(dbtRing(3), std_logic_vector(to_unsigned(frm, 16)), tag & ": record word 3");
+            if incompl = '0' then
+
+                for i in 0 to Wn_v - 1 loop
+                    memRead(dbtRing(4 + i), G_v);
+                    E_v := DbBlk_v(i);
+                    if i = Wn_v - 1 and Bytes_v mod 2 = 1 then
+                        E_v(7 downto 0) := x"00";
+                    end if;
+                    if G_v /= E_v then
+                        Bad_v := Bad_v + 1;
+                        if First_v < 0 then
+                            First_v := i;
+                        end if;
+                    end if;
+                end loop;
+
+                check_value(Bad_v, 0, ERROR, tag & ": words of the record (first mismatch at " & to_string(First_v) &
+                            ")");
+            end if;
+            DbRd_v  := (DbRd_v + 4 + Wn_v) mod DbSize_v;
+            DbSeq_v := DbSeq_v + 1;
+            regWrite(RegDbtReadIndex_c, cyc(DbRd_v));
+        end procedure;
+
+        -- One distribution as the BC runs it: frame f with the segments and the DTD, the evaluation at the frame
+        -- synchronization of frame f + 1, the DTC read in frame f + 2 (ECSS 8.6.1.1m, n); the host reads the record
+        -- (expRes: the result code of DBT_STATUS.DIST_RESULT)
+        procedure dbtDistribute (
+            bytes  : natural;
+            qos    : std_logic;
+            mode   : std_logic;
+            sa     : natural;
+            tag    : string;
+            expRes : natural := 1;
+            read   : boolean := true) is
+            variable D_v : std_logic_vector(31 downto 0);
+            variable F_v : natural;
+            variable P_v : TbPw_t;
+        begin
+            DbDbc_v := tbNextCount(DbDbc_v);
+            DbDtd_v := dbtPw(bytes, qos, mode, sa, DbDbc_v);
+            busClear;
+            dbtFrame;
+            tbDistribute(0, Addr_c, DbBlk_v, DbDtd_v, DbGap_c, Ok_v);
+            check_value(Ok_v, ERROR, tag & ": every message answered");
+            wait for DbPublish_c;
+            regRead(RegDbtStatus_c, D_v);
+            check_value(D_v(1), '1', ERROR, tag & ": DBT_STATUS.DTD_PENDING until the frame synchronization");
+            dbtFrame;
+            F_v     := DbFrm_v;
+            wait for 2 ms;
+            regRead(RegDbtStatus_c, D_v);
+            check_value(D_v(1), '0', ERROR, tag & ": the DTD evaluated");
+            check_value(to_integer(unsigned(D_v(4 downto 2))), expRes, ERROR, tag & ": DBT_STATUS.DIST_RESULT");
+            dbtFrame;
+            tbReadDtc(0, Addr_c, DbGap_c, Ok_v, P_v);
+            check_value(Ok_v, ERROR, tag & ": DTC read");
+            if expRes = 1 or expRes = 2 then
+                dbtCheckPw(P_v, tbDtcOf(DbDtd_v, '0', '0'), tag & ": DTC");
+                regRead(RegDbtCounts_c, D_v);
+                check_value(to_integer(unsigned(D_v(7 downto 0))), DbDbc_v, ERROR, tag & ": DBT_COUNTS.DTC_COUNT");
+                if read then
+                    dbtRecord(DbDtd_v, toBit(expRes = 2), F_v, tag);
+                end if;
+            end if;
+        end procedure;
+
+        -- The acquisition protocol reset at the start of the BC: the reset services command, the reset request in
+        -- the ATR granted with an ATC with the reset flag, then the ATR with the reset flag '0' and block count 0
+        procedure dbtAcqStart (tag : string) is
+            variable Exp_v : TbPw_t;
+            variable D_v   : std_logic_vector(31 downto 0);
+        begin
+            busClear;
+            tbSendResetServices(0, Addr_c, DbGap_c, Ok_v);
+            check_value(Ok_v, ERROR, tag & ": reset services command answered");
+            wait for 100 us;
+            Exp_v       := TbPwZero_c;
+            Exp_v.Reset := '1';
+            Exp_v.Sa    := TbSaData0_c;
+            dbtFrame;
+            tbPollAtr(0, Addr_c, DbGap_c, Ok_v, DbPw_v);
+            check_value(Ok_v, ERROR, tag & ": ATR read");
+            dbtCheckPw(DbPw_v, Exp_v, tag & ": ATR with the reset request");
+            tbSendAtc(0, Addr_c, Exp_v, DbGap_c, Ok_v);
+            check_value(Ok_v, ERROR, tag & ": ATC with the reset flag answered");
+            regWrite(RegIrqFlags_c, x"0F800000");
+            dbtFrame;
+            wait for 100 us;
+            regRead(RegIrqFlags_c, D_v);
+            check_value(D_v(FDbtReset_c), '1', ERROR, tag & ": DBT_RESET at the granted reset");
+            regRead(RegDbtStatus_c, D_v);
+            check_value(D_v(6 downto 5), "01", ERROR, tag & ": DBT_STATUS.ACQ_STATE idle");
+            dbtFrame;
+            Exp_v.Reset := '0';
+            tbPollAtr(0, Addr_c, DbGap_c, Ok_v, DbPw_v);
+            dbtCheckPw(DbPw_v, Exp_v, tag & ": ATR after the granted reset");
+            DbAbc_v     := 0;
+        end procedure;
+
+        -- One acquisition: the host writes the block into the acquisition buffer through the memory window and
+        -- submits it; the BC polls the ATR, acquires the segments and sends the ATC (ECSS 8.6.2.1e to k); the result
+        -- in DBT_STATUS at the next frame synchronization
+        procedure dbtAcquire (
+            bytes : natural;
+            qos   : std_logic;
+            mode  : std_logic;
+            sa    : natural;
+            tag   : string) is
+            variable D_v   : std_logic_vector(31 downto 0);
+            variable Wn_v  : natural;
+            variable Bad_v : natural := 0;
+            variable Atc_v : TbPw_t;
+        begin
+            Wn_v := (bytes + 1) / 2;
+
+            for i in 0 to Wn_v - 1 loop
+                memWrite(DbAcq_v + i, DbBlk_v(i));
+            end loop;
+
+            regWrite(RegDbtAcqSubmit_c, x"0000" & "00" & mode & qos & std_logic_vector(to_unsigned(bytes mod 4096, 12)));
+            wait for 2 ms;
+            regRead(RegDbtStatus_c, D_v);
+            check_value(D_v(6 downto 5), "11", ERROR, tag & ": transfer outstanding");
+            DbAbc_v := tbNextCount(DbAbc_v);
+            busClear;
+            dbtFrame;
+            tbPollAtr(0, Addr_c, DbGap_c, Ok_v, DbPw_v);
+            check_value(Ok_v, ERROR, tag & ": ATR read");
+            dbtCheckPw(DbPw_v, dbtPw(bytes, qos, mode, sa, DbAbc_v), tag & ": ATR");
+            tbAcquire(0, Addr_c, DbPw_v, DbGap_c, Ok_v, DbGot_v);
+            check_value(Ok_v, ERROR, tag & ": every segment answered");
+
+            for i in 0 to Wn_v - 1 loop
+                if DbGot_v(i) /= DbBlk_v(i) then
+                    Bad_v := Bad_v + 1;
+                end if;
+            end loop;
+
+            check_value(Bad_v, 0, ERROR, tag & ": words acquired equal to the block submitted");
+            -- The ATC: the fields of the ATR, whose QoS flag is the error flag of the ATC, with the error flag '0'
+            Atc_v      := DbPw_v;
+            Atc_v.Flag := '0';
+            tbSendAtc(0, Addr_c, Atc_v, DbGap_c, Ok_v);
+            check_value(Ok_v, ERROR, tag & ": ATC answered");
+            regWrite(RegIrqFlags_c, x"0F800000");
+            dbtFrame;
+            wait for 100 us;
+            regRead(RegDbtStatus_c, D_v);
+            check_value(D_v(6 downto 5), "01", ERROR, tag & ": acquisition idle");
+            if qos = '1' then
+                check_value(D_v(11 downto 8), "0010", ERROR, tag & ": DBT_STATUS.ACQ_RESULT successful");
+            else
+                check_value(D_v(11 downto 8), "0001", ERROR, tag & ": DBT_STATUS.ACQ_RESULT completed");
+            end if;
+            regRead(RegIrqFlags_c, D_v);
+            check_value(D_v(FDbtAcqDone_c), '1', ERROR, tag & ": DBT_ACQ_DONE");
+            check_value(TbIrq, '1', ERROR, tag & ": Irq");
+            regRead(RegDbtCounts_c, D_v);
+            check_value(to_integer(unsigned(D_v(15 downto 8))), DbAbc_v, ERROR, tag & ": DBT_COUNTS.ABC");
+            regWrite(RegIrqFlags_c, x"0F800000");
+        end procedure;
+
     -- Comment for the style checker: subprograms above, statements below
     begin
         test_runner_setup(runner, runner_cfg);
@@ -1623,9 +1970,10 @@ begin
                 txMsg(0, 3, 2);
                 expectNoReply("transmit command during the initialisation");
                 waitInit;
-                regCheck(RegId_c, x"15530003", "ID: register map 0.3");
-                regCheck(RegCoreStatus_c, x"0000000" & toBit(IncludeBm_g) & toBit(AllowOpenProfile_g) &
-                         toBit(IncludeBc_g) & '1', "CORE_STATUS: INIT_DONE and the generics");
+                regCheck(RegId_c, x"15530004", "ID: register map 0.4");
+                regCheck(RegCoreStatus_c, x"000000" & "000" & toBit(IncludeDbt_g) & toBit(IncludeBm_g) &
+                         toBit(AllowOpenProfile_g) & toBit(IncludeBc_g) & '1',
+                         "CORE_STATUS: INIT_DONE and the generics");
                 regCheck(RegControl_c, x"000F033F", "CONTROL reset value");
                 regCheck(RegRespTime_c, cyc(Resp6_c), "RESP_TIME reset value: 6.0 us");
                 regCheck(RegRtAddress_c, x"00000105", "RT_ADDRESS: address 5, valid");
@@ -4160,6 +4508,344 @@ begin
                     bcStop("the BC in a core without the BM");
                 end if;
 
+            elsif run("test_dbt_distribution") then
+
+                -- TC-CORE-30: DB-1 in the RT role at its reset placement, the protocol model as the BC
+                doReset;
+                regRead(RegCoreStatus_c, Rd_v);
+                check_value(Rd_v(4), '1', ERROR, "CORE_STATUS.DBT_INCLUDED = '1'");
+                regWrite(RegIrqEnable_c, x"0F800000");
+                dbtEnable;
+
+                -- Mode 0 blocks of 2, 65 and 1024 bytes with QoS 1, mode 1 blocks of 65 bytes with QoS 0 and of 2048
+                -- bytes with QoS 1, each delivered into the ring with the event DBT_BLOCK and Irq
+                for c in 0 to 4 loop
+                    dbtFill(3000 + c);
+
+                    case c is
+
+                        when 0 =>
+                            dbtDistribute(2, '1', '0', TbSaData0_c, "mode 0, 2 bytes");
+
+                        when 1 =>
+                            dbtDistribute(65, '1', '0', TbSaData0_c, "mode 0, 65 bytes");
+
+                        when 2 =>
+                            dbtDistribute(1024, '1', '0', TbSaData0_c, "mode 0, 1024 bytes");
+
+                        when 3 =>
+                            dbtDistribute(65, '0', '1', 26, "mode 1, 65 bytes");
+
+                        when others =>
+                            -- A record of 1028 words: the ring of the whole reserved region (1536 words at 0x0200),
+                            -- placed with DB-1 inactive
+                            regWrite(RegDbtControl_c, x"00001A00");
+                            wait for 10 us;
+                            dbtEnable(26, DbRing0_c, 1536);
+                            dbtDistribute(2048, '1', '1', 26, "mode 1, 2048 bytes");
+
+                    end case;
+
+                    regRead(RegIrqFlags_c, Rd_v);
+                    check_value(Rd_v(FDbtBlock_c), '1', ERROR, "block " & to_string(c) & ": DBT_BLOCK");
+                    check_value(TbIrq, '1', ERROR, "block " & to_string(c) & ": Irq");
+                    regWrite(RegIrqFlags_c, x"0F800000");
+                    check_value(TbIrq, '0', ERROR, "block " & to_string(c) & ": Irq after the clear");
+                end loop;
+
+                -- A block of QoS 1 with a missing segment: length error, the DTC with the error flag
+                dbtFill(3010);
+                DbDbc_v := tbNextCount(DbDbc_v);
+                DbDtd_v := dbtPw(130, '1', '0', TbSaData0_c, DbDbc_v);
+                busClear;
+                dbtFrame;
+                tbBcReceive(0, Addr_c, TbSaData0_c, DbBlk_v(0 to 31), 32, DbGap_c, Ok_v, DbSt_v);
+                tbBcReceive(0, Addr_c, TbSaData0_c + 2, DbBlk_v(64 to 95), 1, DbGap_c, Ok_v, DbSt_v);
+                tbSendDtd(0, Addr_c, DbDtd_v, DbGap_c, Ok_v);
+                dbtFrame;
+                wait for 2 ms;
+                regRead(RegDbtStatus_c, Rd_v);
+                check_value(Rd_v(4 downto 2), "011", ERROR, "missing segment: DBT_STATUS.DIST_RESULT length error");
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(FDbtLength_c), '1', ERROR, "missing segment: DBT_LENGTH_ERROR");
+                dbtFrame;
+                tbReadDtc(0, Addr_c, DbGap_c, Ok_v, DbPw_v);
+                dbtCheckPw(DbPw_v, tbDtcOf(DbDtd_v, '1', '0'), "missing segment: DTC");
+                regCheck(RegDbtWriteIndex_c, cyc(DbRd_v), "missing segment: no record");
+                -- A DTD with the reset flag: DTC with the reset flag, DBT_RESET
+                DbDtd_v       := TbPwZero_c;
+                DbDtd_v.Reset := '1';
+                DbDtd_v.Sa    := TbSaData0_c;
+                busClear;
+                dbtFrame;
+                tbSendDtd(0, Addr_c, DbDtd_v, DbGap_c, Ok_v);
+                dbtFrame;
+                wait for 1 ms;
+                regRead(RegDbtStatus_c, Rd_v);
+                check_value(Rd_v(4 downto 2), "111", ERROR, "reset flag: DBT_STATUS.DIST_RESULT reset");
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(FDbtReset_c), '1', ERROR, "reset flag: DBT_RESET");
+                dbtFrame;
+                tbReadDtc(0, Addr_c, DbGap_c, Ok_v, DbPw_v);
+                dbtCheckPw(DbPw_v, tbDtcOf(DbDtd_v, '0', '1'), "reset flag: DTC");
+                DbDbc_v       := 0;
+                regWrite(RegIrqFlags_c, x"0F800000");
+
+                -- A ring of 68 words across the end of the memory (the transmit buffers of SA 31 and the descriptor of
+                -- SA 0, unused): records across the end of the memory and of the ring; a record that does not fit:
+                -- refused, DBT_OVERFLOW, DBT_LOST, cleared by DBT_COMMAND.CLR
+                regWrite(RegDbtControl_c, x"00001A00");
+                wait for 10 us;
+                dbtEnable(26, 16#1FC0#, 68);
+
+                for c in 0 to 2 loop
+                    dbtFill(3020 + c);
+                    dbtDistribute(65, '1', '0', TbSaData0_c, "ring across the end of the memory, block " & to_string(c));
+                end loop;
+
+                dbtFill(3023);
+                dbtDistribute(65, '1', '0', TbSaData0_c, "ring of 68 words, a record left unread", read => false);
+                regWrite(RegIrqFlags_c, x"0F800000");
+                dbtFill(3024);
+                dbtDistribute(65, '1', '0', TbSaData0_c, "ring of 68 words full", expRes => 4);
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(FDbtOverflow_c), '1', ERROR, "ring full: DBT_OVERFLOW");
+                regCheck(RegDbtLost_c, x"00000001", "ring full: DBT_LOST");
+                regWrite(RegDbtCommand_c, x"00000002");
+                regCheck(RegDbtLost_c, x"00000000", "DBT_LOST cleared by DBT_COMMAND.CLR");
+
+            elsif run("test_dbt_acquisition") then
+
+                -- TC-CORE-31: blocks submitted by the host and acquired by the protocol model
+                doReset;
+                regWrite(RegIrqEnable_c, x"0F800000");
+                dbtEnable;
+                dbtAcqStart("start");
+                dbtFill(3100);
+                dbtAcquire(65, '0', '0', TbSaData0_c, "mode 0, 65 bytes, QoS 0");
+                dbtFill(3101);
+                dbtAcquire(1024, '1', '0', TbSaData0_c, "mode 0, 1024 bytes, QoS 1");
+                dbtFill(3102);
+                dbtAcquire(2048, '1', '1', 26, "mode 1, 2048 bytes, QoS 1");
+                -- A submit while a transfer is outstanding: refused
+                dbtFill(3103);
+
+                for i in 0 to 31 loop
+                    memWrite(DbAcq_v + i, DbBlk_v(i));
+                end loop;
+
+                regWrite(RegDbtAcqSubmit_c, cyc(64));
+                wait for 1 ms;
+                regWrite(RegDbtAcqSubmit_c, cyc(64));
+                regRead(RegDbtStatus_c, Rd_v);
+                check_value(Rd_v(14), '1', ERROR, "submit while outstanding: DBT_STATUS.REFUSED");
+                regWrite(RegDbtCommand_c, x"00000002");
+                regRead(RegDbtStatus_c, Rd_v);
+                check_value(Rd_v(14), '0', ERROR, "DBT_STATUS.REFUSED cleared by DBT_COMMAND.CLR");
+                -- DBT_COMMAND.ACQ_RESET: the transfer ended, the reset request in the ATR, granted again
+                regWrite(RegDbtCommand_c, x"00000001");
+                wait for 200 us;
+                regRead(RegDbtStatus_c, Rd_v);
+                check_value(Rd_v(6 downto 5), "00", ERROR, "DBT_COMMAND.ACQ_RESET: reset outstanding");
+                dbtAcqStart("after DBT_COMMAND.ACQ_RESET");
+                -- Mode code 8: the RT reset of DB-1, the DTC with the reset flag
+                busClear;
+                tbBcResetRt(0, Addr_c, DbGap_c, Ok_v);
+                check_value(Ok_v, ERROR, "mode code 8 answered");
+                wait for 200 us;
+                regRead(RegDbtStatus_c, Rd_v);
+                check_value(Rd_v(6 downto 5), "00", ERROR, "mode code 8: reset outstanding");
+                dbtFrame;
+                tbReadDtc(0, Addr_c, DbGap_c, Ok_v, DbPw_v);
+                dbtCheckPw(DbPw_v, tbDtcAfterRtReset, "mode code 8: DTC");
+                dbtAcqStart("after mode code 8");
+
+            elsif run("test_dbt_beside_bm") then
+
+                -- TC-CORE-32: the BM and DB-1 active at 20 MHz; the ring of DB-1 in the transmit buffers of SA 0 to 10
+                doReset;
+                bmEnable(ctrl => "000");
+                dbtEnable(26, 16#1800#, 704);
+                regRead(RegBmStatus_c, Rd_v);
+                Cnt0_v := to_integer(unsigned(Rd_v(31 downto 16)));
+                dbtFill(3200);
+                dbtDistribute(1024, '1', '1', 26, "mode 1 beside the BM");
+                dbtBmDrain(1024, "mode 1 beside the BM: records of the BM");
+                dbtFill(3201);
+                dbtDistribute(1024, '1', '0', TbSaData0_c, "mode 0 beside the BM");
+                dbtBmDrain(1024, "mode 0 beside the BM: records of the BM");
+                regRead(RegDbtStatus_c, Rd_v);
+                check_value(Rd_v(12), '0', ERROR, "beside the BM: no deadline missed");
+                -- Every message recorded by the BM: 6 frame synchronization messages, 16 + 16 segments, 2 DTD, 2 DTC
+                -- reads
+                regRead(RegBmStatus_c, Rd_v);
+                check_value(to_integer(unsigned(Rd_v(31 downto 16))) - Cnt0_v, 6 + 32 + 2 + 2, ERROR,
+                            "beside the BM: the records of the BM");
+                regCheck(RegBmLost_c, x"00000000", "beside the BM: BM_LOST");
+
+            elsif run("test_dbt_bc_role") then
+
+                -- TC-CORE-33: DB-1 and the BC in one core; the ring of DB-1 beside the bus profile of the BC
+                doReset;
+                dbtEnable(26, 16#1800#, 704);
+                dbtFill(3300);
+                dbtDistribute(65, '1', '0', TbSaData0_c, "block before the BC");
+
+                for k in 0 to 63 loop
+                    memRead(16#1800# + k, Snap_v(k));
+                end loop;
+
+                TbRt_v.clear;
+                TbRt_v.setPresent(3, true);
+                descSet(dsc(2), x"0010", tbCmd(3, '1', 31, 2));
+                slotSet(0, 0, dsc(2), true);
+                frameSet(0, 0);
+                regWrite(RegBcControl_c, x"00000001");
+                bcConfig(1, 2000, 4, 18, x"00000000", x"00");
+                busClear;
+                bcStart("start with DBT_CONTROL.EN = '1'");
+                regRead(RegDbtStatus_c, Rd_v);
+                check_value(Rd_v(0), '0', ERROR, "BC active: DBT_STATUS.ACTIVE = '0'");
+                -- The read index for the activation after the BC, written while DB-1 is inactive (user guide 6.19)
+                regWrite(RegDbtReadIndex_c, cyc(0));
+                waitFrames(2, "the BC beside DB-1");
+                check_value(findTx(0, tbCmd(3, '1', 31, 2), 0) >= 0, ERROR, "the BC sends its profile");
+                regRead(RegDbtStatus_c, Rd_v);
+                check_value(Rd_v(0), '0', ERROR, "BC active: DBT_STATUS.ACTIVE still '0'");
+                bcStop("the BC beside DB-1");
+                regWrite(RegControl_c, RegControlReset_c);
+                regRead(RegDbtStatus_c, Rd_v);
+                check_value(Rd_v(0), '1', ERROR, "BC stopped: DBT_STATUS.ACTIVE again");
+
+                for k in 0 to 63 loop
+                    memCheck(16#1800# + k, Snap_v(k), "ring of DB-1 unchanged while the BC was active");
+                end loop;
+
+                -- The activation after the BC: the RT reset of DB-1
+                wait for 300 us;
+                regCheck(RegDbtWriteIndex_c, x"00000000", "BC stopped: DBT_WRITE_INDEX 0 again");
+                busClear;
+                dbtFrame;
+                tbReadDtc(0, Addr_c, DbGap_c, Ok_v, DbPw_v);
+                check_value(Ok_v, ERROR, "BC stopped: DTC read");
+                dbtCheckPw(DbPw_v, tbDtcAfterRtReset, "BC stopped: the DTC of the RT reset");
+                DbRd_v  := 0;
+                DbSeq_v := 0;
+                DbDbc_v := 0;
+                dbtFill(3301);
+                dbtDistribute(65, '1', '0', TbSaData0_c, "block after the BC");
+
+            elsif run("test_dbt_memory_errors") then
+
+                -- TC-CORE-34: errors in the message count of SA 27 receive, which every watch round of DB-1 reads; the
+                -- scrubber held
+                doReset;
+                regWrite(RegControl_c, x"000F031F");
+                dbtEnable;
+                regRead(RegEccProtocol_c, Rd_v);
+                regWrite(RegIrqFlags_c, x"FFFFFFFF");
+                memRead(tbDesc('0', 27, 2), D16_v);
+                memWriteErr(tbDesc('0', 27, 2), D16_v, true);
+                wait for 50 us;
+                regRead(RegDbtStatus_c, Rd_v);
+                check_value(Rd_v(13), '1', ERROR, "double error of the count of SA 27: DBT_STATUS.DED");
+                regRead(RegEccProtocol_c, Rd_v);
+                check_value(to_integer(unsigned(Rd_v(31 downto 16))) > 0, ERROR,
+                            "double error of the count of SA 27: ECC_PROTOCOL double errors");
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(8), '1', ERROR, "double error of the count of SA 27: ECC_DED");
+                regRead(RegBit_c, Rd_v);
+                check_value(Rd_v(4), '1', ERROR, "double error of the count of SA 27: BIT word bit 4");
+                -- The terminal flag in the next status word of the core
+                dbtFill(3399);
+                busClear;
+                tbBcReceive(0, Addr_c, 2, DbBlk_v(0 to 31), 1, DbGap_c, Ok_v, DbSt_v);
+                check_value(Ok_v, ERROR, "message after the double error answered");
+                check_value(DbSt_v(0), '1', ERROR, "terminal flag in the status word after the double error");
+                -- The host repairs the count; the BIT bit and the flags cleared; a single error then: corrected, counted,
+                -- the block delivered
+                memWrite(tbDesc('0', 27, 2), D16_v);
+                regWrite(RegBit_c, x"00000010");
+                regWrite(RegDbtCommand_c, x"00000002");
+                regRead(RegEccProtocol_c, Rd_v);
+                memWriteErr(tbDesc('0', 27, 2), D16_v, false);
+                wait for 50 us;
+                regRead(RegEccProtocol_c, Rd_v);
+                check_value(to_integer(unsigned(Rd_v(15 downto 0))) > 0, ERROR,
+                            "single error of the count of SA 27: ECC_PROTOCOL single errors");
+                check_value(to_integer(unsigned(Rd_v(31 downto 16))), 0, ERROR,
+                            "single error of the count of SA 27: no double error");
+                dbtFill(3400);
+                dbtDistribute(65, '1', '0', TbSaData0_c, "block after the single error");
+                regRead(RegDbtStatus_c, Rd_v);
+                check_value(Rd_v(13), '0', ERROR, "single error: DBT_STATUS.DED stays '0'");
+
+            elsif run("test_no_dbt") then
+
+                -- TC-CORE-35 (IncludeDbt_g = false): the registers of DB-1 without effect
+                doReset;
+                regRead(RegCoreStatus_c, Rd_v);
+                check_value(Rd_v(4), '0', ERROR, "CORE_STATUS.DBT_INCLUDED = '0'");
+
+                for k in 0 to 63 loop
+                    memRead(DbRing0_c + k, Snap_v(k));
+                end loop;
+
+                for k in 0 to 3 loop
+                    memRead(tbBuf('1', 27, k / 2, k mod 2), Snap2_v(k));
+                    memRead(tbBuf('1', 28, k / 2, k mod 2), Snap2_v(4 + k));
+                end loop;
+
+                regWrite(RegDbtRingBase_c, cyc(DbRing0_c));
+                regWrite(RegDbtRingSize_c, cyc(64));
+                regWrite(RegDbtReadIndex_c, cyc(0));
+                regWrite(RegDbtAcqBase_c, cyc(DbAcq0_c));
+                regWrite(RegDbtControl_c, x"00001A03");
+                regWrite(RegDbtAcqSubmit_c, cyc(64));
+                regWrite(RegDbtCommand_c, x"00000003");
+                regWrite(RegIrqEnable_c, x"0F800000");
+                dbtFill(3500);
+                DbDtd_v := dbtPw(64, '1', '0', TbSaData0_c, 1);
+                busClear;
+                dbtFrame;
+                tbDistribute(0, Addr_c, DbBlk_v, DbDtd_v, DbGap_c, Ok_v);
+                check_value(Ok_v, ERROR, "distribution to a core without DB-1: the RT answers");
+                dbtFrame;
+                tbSendResetServices(0, Addr_c, DbGap_c, Ok_v);
+                dbtFrame;
+                wait for 200 us;
+                regCheck(RegDbtStatus_c, x"00000000", "DBT_STATUS reads 0");
+                regCheck(RegDbtCounts_c, x"00000000", "DBT_COUNTS reads 0");
+                regCheck(RegDbtWriteIndex_c, x"00000000", "DBT_WRITE_INDEX reads 0");
+                regCheck(RegDbtLost_c, x"00000000", "DBT_LOST reads 0");
+                regRead(RegIrqFlags_c, Rd_v);
+                check_value(Rd_v(27 downto 23), "00000", ERROR, "no DBT flag");
+                check_value(TbIrq, '0', ERROR, "no Irq");
+
+                for k in 0 to 63 loop
+                    memCheck(DbRing0_c + k, Snap_v(k), "ring region unchanged");
+                end loop;
+
+                for k in 0 to 3 loop
+                    memCheck(tbBuf('1', 27, k / 2, k mod 2), Snap2_v(k), "transmit buffers of SA 27 unchanged");
+                    memCheck(tbBuf('1', 28, k / 2, k mod 2), Snap2_v(4 + k), "transmit buffers of SA 28 unchanged");
+                end loop;
+
+                if IncludeBc_g then
+                    TbRt_v.clear;
+                    TbRt_v.setPresent(3, true);
+                    descSet(dsc(2), x"0010", tbCmd(3, '1', 31, 2));
+                    slotSet(0, 0, dsc(2), true);
+                    frameSet(0, 0);
+                    regWrite(RegBcControl_c, x"00000001");
+                    bcConfig(1, 2000, 4, 18, x"00000000", x"00");
+                    busClear;
+                    bcStart("start with DBT_CONTROL.EN = '1' in a core without DB-1");
+                    waitFrames(1, "the BC in a core without DB-1");
+                    wait for 200 us;
+                    check_value(findTx(0, tbCmd(3, '1', 31, 2), 0) >= 0, ERROR, "the BC sends its profile");
+                    bcStop("the BC in a core without DB-1");
+                end if;
             end if;
 
         end loop;
