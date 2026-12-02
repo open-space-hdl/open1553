@@ -2,10 +2,10 @@
 
 ## 1. Test results
 
-Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit a94fd09, the core with the BC and the
-BM: `python run.py -p 1 --xunit-xml results.xml "*.o1553_core_tb.*"` and the same for `o1553_core_role_tb`, the
-tests below, 94 and 8 passed, 0 skipped. `python run.py --compile` and `python lint/synth_check.py` (69
-configurations, 0 failed) ran on the same commit.
+Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 24133a6, the core with the BC, the BM
+and DB-1: `python run.py -p 2 --xunit-xml results.xml`, 501 tests of the repository, 501 passed,
+0 skipped; the tests of `o1553_core_tb` and `o1553_core_role_tb` below. `python run.py --compile` and
+`python lint/synth_check.py` (87 configurations, 0 failed) ran on the same commit.
 
 The regression of release 0.3.0 (a2724fb, the core with the BC and the BM) passes in GHDL, 424 of 424 tests,
 0 skipped, and in QuestaSim with code coverage and in the optimised run without it, 424 of 424 tests each, 0 skipped.
@@ -15,20 +15,21 @@ the code coverage.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
-| `o1553_core_tb` | 94 (the 13 test cases of the RT role in `c100`, `c100_bc` and `c100_bm`, 5 of them also in `c16`, `c400`, `s4`, `l2` and `l7`; of the BC role TC-CORE-15 in `c100_bc`, `c16_bc`, `c400_bc`, `l7_bc` and `c100_open`, TC-CORE-17 in the four BC configurations, TC-CORE-15 to TC-CORE-18 in `c100_bc` and `c100_bcbm`, TC-CORE-19 in `c100`; of the BM TC-CORE-22 and TC-CORE-23 in `c100_bm`, `c16_bm`, `c400_bm` and `l7_bm`, TC-CORE-24 in `c100_bm` and `c16_bm`, TC-CORE-25 in `c100_bcbm`, TC-CORE-26 in `c100_bm`, TC-CORE-27 in `c100` and `c100_bc`) | 94 |
+| `o1553_core_tb` | 94 (the 13 test cases of the RT role in `c100`, `c100_bc` and `c100_bm`, 5 of them also in `c16`, `c400`, `s4`, `l2` and `l7`; of the BC role TC-CORE-15 in `c100_bc`, `c16_bc`, `c400_bc`, `l7_bc` and `c100_open`, TC-CORE-17 in the four BC configurations, TC-CORE-15 to TC-CORE-18 in `c100_bc` and `c100_bcbm`, TC-CORE-19 in `c100`; of the BM TC-CORE-22 and TC-CORE-23 in `c100_bm`, `c16_bm`, `c400_bm` and `l7_bm`, TC-CORE-24 in `c100_bm` and `c16_bm`, TC-CORE-25 in `c100_bcbm`, TC-CORE-26 in `c100_bm`, TC-CORE-27 in `c100` and `c100_bc`; of DB-1 TC-CORE-01 to TC-CORE-13 also in `c100_dbt`, TC-CORE-30, TC-CORE-31 and TC-CORE-34 in `c100_dbt` and `l7_dbt`, TC-CORE-32 in `c20_bmdbt`, TC-CORE-33 in `c100_bcdbt`, TC-CORE-35 in `c100` and `c100_bc`) | 117 |
 | `o1553_core_role_tb` | 8 (TC-CORE-20, TC-CORE-29; `test_role_log_coincidence` with the assertion stop level failure) | 8 |
 
 ## 2. Summary
 
-All test cases pass; every one of the 41 requirements of the specification is covered by a test case
-([compliance matrix](../../../docs/compliance.md)). The tests cross every seam between `o1553_codec`, `o1553_rt` and
-`o1553_host`, of `o1553_bc` and `o1553_core_role` in the BC role, and of `o1553_bm` (verification plan, section 5), at
-the ports of the core: the bus model on both buses with the echo of the transceivers, the RT model of the shared bench
-on both buses in the BC role, the bus model as the BC and as the other terminals for the BM, the AXI4-Lite VVC on the
-host port, the straps, the tick, the error injections and the indications. Each record of the BM is read through the
-memory window and checked word by word against the words on the bus. `o1553_core_role_tb` checks every output of the
-role cycle by cycle against a reference model. VSG reports no errors and no warnings. The core synthesises with
-`ghdl --synth` without latches in the configurations of section 5.
+All test cases pass; every one of the 51 requirements of the specification is covered by a test case ([compliance
+matrix](../../../docs/compliance.md)). The tests cross every seam between `o1553_codec`, `o1553_rt` and `o1553_host`, of
+`o1553_bc` and `o1553_core_role` in the BC role, of `o1553_bm` and of `o1553_dbt` (verification plan, section 5), at the
+ports of the core: the bus model on both buses with the echo of the transceivers, the RT model of the shared bench on
+both buses in the BC role, the bus model as the BC and as the other terminals for the BM, the AXI4-Lite VVC on the host
+port, the straps, the tick, the error injections and the indications. Each record of the BM is read through the memory
+window and checked word by word against the words on the bus, and each record of DB-1 against the block that the
+protocol model of the shared bench distributed; each block that DB-1 acquired against the block of the host.
+`o1553_core_role_tb` checks every output of the role cycle by cycle against a reference model. VSG reports no errors and
+no warnings. The core synthesises with `ghdl --synth` without latches in the configurations of section 5.
 
 Findings of the verification and their resolution:
 
@@ -42,14 +43,17 @@ Findings of the verification and their resolution:
 | Two items of TC-CORE-16 cannot be produced at the ports: a start refused for an RT message in progress, and a start in the first cycle after a message of the RT. The start needs `RT_EN` = '0', with which the RT ends a message at once (RT-FT-04), and two register writes land at least 3 cycles apart | TC-BC-01 verifies the refusal for an RT message in progress; TC-CORE-16 sweeps the start cycle by cycle across the end of an RT message (section 3) |
 | The order of reads and writes at the host port: `olo_axi_lite_slave` serves a waiting read before a waiting write, so a master that issues reads continuously can delay its writes (TC-CORE-04 with the AXI4-Lite VVC, which runs its read and write channels independently) | A property of the host port, stated in the notes for the user guide (`o1553_host` architecture, section 9); a processor that issues its accesses in program order is not affected |
 | After a role error the BM became active in the cycle of the error and wrote a record of what remained of the aborted transmission of the BC, before the next message of the bus model (TC-CORE-25) | The behaviour of the design: the BM is active whenever `BM_CONTROL.EN` is set and the BC is inactive (BM-EN-01). TC-CORE-25 takes up the ring at `BM_WRITE_INDEX` and `BM_STATUS.SEQ` after the role error, and the verification plan describes it |
+| After the BC stopped, DB-1 became active again with its write index at 0 while `DBT_READ_INDEX` kept the value of the host, so the ring was full for the next block (TC-CORE-33); the user guide did not say that the host resets the read index for an activation | The behaviour of the design (`o1553_dbt` DB-RG-02: the read index of the host acts at once): the user guide states that the host writes `DBT_READ_INDEX` = 0 while DB-1 is inactive, before every activation (section 6.19), and that the reset ring of 1024 words takes blocks up to 2038 bytes |
 
 Defects of the testbench found while bringing it up, all corrected before the runs of this report: data words of a
 receive command not initialised in TC-CORE-01 (the RT treated the invalid words correctly as a message error), the
 subaddress field of `TX_IN_USE` expected 0 when no buffer is in use (it keeps the last subaddress; only `IN_USE`
 matters), the terminal flag after a double error of a host read not expected (the core sets it, CORE-FT-02), the
-terminal flag after a double error of a filter read expected in the answer to mode code 2, which returns the status
-word of the message before (TC-CORE-26 sends mode code 1), and the profile of the BC in TC-CORE-27 looked for before
-its first slot was on the bus.
+terminal flag after a double error of a filter read expected in the answer to mode code 2, which returns the status word
+of the message before (TC-CORE-26 sends mode code 1), and the profile of the BC in TC-CORE-27 looked for before its
+first slot was on the bus; for DB-1 a mode 1 block of 2048 bytes in the reset ring, which cannot hold its record of 1028
+words, the ATR sent back as the ATC with its QoS flag as the error flag, the data words of the receive message of
+TC-CORE-34 not initialised, and the ring of the BM not read during TC-CORE-32.
 
 ## 3. Measured at the ports
 
@@ -68,6 +72,10 @@ its first slot was on the bus.
 | Double errors in the bus profile (TC-CORE-18) | counted in `ECC_PROTOCOL` (CORE-BC-03) | one count per read of the word: frame table entry 1, slot word and control word 2 (latch walk and fetch), the other host words and the transmit data words 1 |
 | Records of the BM (TC-CORE-22, every BM configuration) | every message, word and line activity recorded with its words and times (CORE-BM-01) | every record at its ring position, word by word as sent; the response times of the other terminals within 2 cycles of the times at the ports; every time tag between the values of `TIME_TAG` read before and after; in a ring of 128 words, records of 44 words across the end of the memory and across the end of the ring |
 | Response time of the core in the records of the BM (TC-CORE-23, every BM configuration) | the response time of the core (CORE-BM-02) | the response of the core at the ports within one cycle of `RESP_TIME` (`rtRespMin` and 12.0 us); in the record within 3 cycles of the time at the ports plus the echo of the bus model (400 ns), the bound that the verification plan derives at TC-CORE-23 |
+| Blocks through the core (TC-CORE-30, `c100_dbt` and `l7_dbt`) | every block in the ring, the DTC as the BC reads it (CORE-DB-01) | mode 0 blocks of 2, 65 and 1024 bytes and mode 1 blocks of 65 and 2048 bytes: each record word by word as distributed, its DTC, `DBT_BLOCK` and `Irq`; the length error, the reset flag and the full ring of 68 words across the end of the memory with their flags and `DBT_LOST` |
+| Blocks acquired through the core (TC-CORE-31, `c100_dbt` and `l7_dbt`) | every block of the host acquired by the BC (CORE-DB-02) | mode 0 blocks of 65 and 1024 bytes and a mode 1 block of 2048 bytes: every word equal to the submitted block, `ACQ_RESULT` completed (QoS 0) or successful (QoS 1), `DBT_COUNTS.ABC`, `DBT_ACQ_DONE` and `Irq` |
+| DB-1 beside the BM at 20 MHz (TC-CORE-32, `c20_bmdbt`) | no deadline missed, every message recorded (CORE-DB-03) | a mode 1 and a mode 0 block of 1024 bytes at the shortest gap: both delivered, `DBT_STATUS.LATE` = '0'; 42 records of the BM with consecutive sequence numbers, the 32 segment records word by word as sent, `BM_LOST` = 0 |
+| The BC role (TC-CORE-33, `c100_bcdbt`) | DB-1 inactive while the BC is active, an RT reset when it stops (CORE-DB-04) | `DBT_STATUS.ACTIVE` = '0' for two frames of the BC, the ring unchanged; after the stop `DBT_WRITE_INDEX` = 0, the DTC of the RT reset, the next block delivered |
 | Load (TC-CORE-24, `c100_bm` and `c16_bm`) | every message recorded, the RT not delayed (CORE-BM-05) | 24 messages back to back, 24 records with consecutive sequence numbers, `BM_LOST` 0, every status word of the core within one cycle of `rtRespMin`; 803 (`c100_bm`) and 375 (`c16_bm`) complete receive sequences of TC-CORE-08 meanwhile, 0 and 6 repeated after a publication. Without reads of the host: 36 messages, 29 records in the ring, `BM_LOST` 7, a gap of 7 in the sequence numbers |
 
 The request pattern of the RT on its memory port is a measured property of the RT verification report (longest run 10
@@ -86,6 +94,7 @@ waits at most one cycle whatever the pattern.
 | `BC_FORMAT` | BC to RT, RT to BC, RT to RT, mode commands without and with data word, broadcast, each on bus A and on bus B (TC-CORE-15) |
 | `BM_FORMAT` | BC to RT, RT to BC, RT to RT, mode commands without data word, with a received and with a transmitted data word, the broadcast forms, a word outside a message, line activity without a word, each on bus A and on bus B (TC-CORE-22); messages with words of the core on both buses (TC-CORE-23) |
 | `BM_EXCLUSION` | Start refused with the BM active; the core as a backup BC; `BM_CONTROL.EN` set while the BC is active; the BM active after a stop and after a role error (TC-CORE-25) |
+| `DBT_OUTCOME` | Delivered in mode 0 and in mode 1, length error, reset, ring full (TC-CORE-30); acquisition completed (QoS 0) and successful (QoS 1), a submit refused while a transfer is outstanding, the reset granted (TC-CORE-31) |
 
 ## 5. Generic ranges
 
@@ -98,6 +107,7 @@ waits at most one cycle whatever the pattern.
 | `ScrubPeriod_g` | 0.0 or at least 1 ms | 0.0 (1 ms in `o1553_host_tb`) | 0.0, 1 ms; 999 us stops with the message of HI-CF-03 |
 | `IncludeBc_g` | false, true | false, true | false, true, at the ends of the ranges above; 125 MHz with the BC stops with the message of CD-CF-01 |
 | `AllowOpenProfile_g` | false, true | false, true (`c100_open`) | false, true |
+| `IncludeDbt_g` | false, true | false, true (`*_dbt`, `c20_bmdbt`, `c100_bcdbt`) | false, true, at 16, 100 and 400 MHz, with `RamRdLatency_g` 4 and `EccPipeline_g` 2, with `IncludeBc_g` = true, with `IncludeBm_g` = true at 20 and 400 MHz; with `IncludeBm_g` = true at 16 MHz the warning of CORE-DB-07 |
 | `IncludeBm_g` | false, true | false, true (`*_bm`, `c100_bcbm`) | false, true, at the ends of the ranges above, also with `IncludeBc_g` = true at 16 and 400 MHz and with `RamRdLatency_g` 4, `EccPipeline_g` 2; 125 MHz with the BM stops with the message of CD-CF-01 |
 
 ## 6. Code coverage
@@ -115,7 +125,7 @@ In the first round 31 of 45 faults failed a test case. After the extensions of t
 over all 46 faults (with the memory latency two cycles too short added) gives 41 of 46; the 5 others are listed after
 the table with the reason. The 46 faults ran again on f498f9e, the core with the BC role, with the same result, and
 four faults of the connections of the BC were added (4 of 4). Five faults of the connections of the BM ran on
-a94fd09 (5 of 5).
+a94fd09 (5 of 5), five faults of the connections of DB-1 on 8f2917c (5 of 5).
 
 | Block | Fault | Failing test case |
 | --- | --- | --- |
@@ -169,6 +179,11 @@ a94fd09 (5 of 5).
 | BM | Line activity without a word not connected to the BM | TC-CORE-22 (c100_bm) |
 | BM | `ErrInj_BmBitFlip` not connected | TC-CORE-26 (c100_bm) |
 | BM | Time tag of the BM 0 | TC-CORE-22 (c100_bm) |
+| DB-1 | Frame synchronization of the RT not connected to DB-1 | TC-CORE-30 (c100_dbt) |
+| DB-1 | Frame number of the frame synchronization not connected to DB-1 | TC-CORE-30 (c100_dbt) |
+| DB-1 | State of the BC not connected to DB-1 | TC-CORE-33 (c100_bcdbt) |
+| DB-1 | Transmit buffer in use of the RT not connected to DB-1 | TC-CORE-31 (c100_dbt) |
+| DB-1 | Reset request of the RT not connected to DB-1 | TC-CORE-31 (c100_dbt) |
 
 These faults pass every test, since no behaviour at the ports of the core depends on them:
 
