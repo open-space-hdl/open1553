@@ -960,9 +960,21 @@ begin
                     distribute(64, '1', '0', 11, "ring across word 8191, block " & to_string(i));
                 end loop;
 
-                -- A full ring: the block refused, DTC kept, lost count, event overflow; the BC retries with a new block
-                -- count once the host has read (DB-DI-08)
-                doReset(ringSize => 64);
+                -- A ring that holds the second record exactly: S - 1 words of records (DB-RG-02)
+                doReset(ringSize => 73);
+                fillBlock(32, 512);
+                distribute(64, '1', '0', 11, "exact fit, first block", read => false);
+                Dtd2_v := LastDtd_v;
+                N1_v   := LastFrm_v;
+                fillBlock(32, 513);
+                distribute(64, '1', '0', 11, "exact fit, second block", read => false);
+                fillBlock(32, 512);
+                checkRecord(Dtd2_v, '0', '0', N1_v, "exact fit, the first record", last => false);
+                fillBlock(32, 513);
+                checkRecord(LastDtd_v, '0', '0', LastFrm_v, "exact fit, the second record");
+                -- A full ring, one word short of the record: the block refused, DTC kept, lost count, event overflow;
+                -- the BC retries with a new block count once the host has read (DB-DI-08)
+                doReset(ringSize => 72);
                 fillBlock(32, 510);
                 distribute(64, '1', '0', 11, "ring full, first block", read => false);
                 N0_v   := TbNumOvf;
@@ -976,7 +988,7 @@ begin
                 checkRecord(LastDtd_v, '0', '0', LastFrm_v, "ring full, the first record read", last => false);
                 fillBlock(32, 511);
                 distribute(64, '1', '0', 11, "retry after the host read");
-                -- A mode 1 collection that reaches the read index: refused at its evaluation
+                -- A mode 1 collection that reaches the read index: refused at its evaluation (the smallest ring)
                 doReset(ringSize => 64, m1En => '1', m1Sa => 11);
                 fillBlock(32, 520);
                 distribute(64, '1', '0', 11, "mode 0 block left in the ring", read => false);
@@ -1346,8 +1358,31 @@ begin
                 -- The next DTD is evaluated normally
                 fillBlock(32, 1036);
                 distribute(64, '1', '0', 11, "frame during an evaluation: the next DTD");
-                -- Negative: a load beyond the budget: a mode 1 message missed, visible (DB-TM-04)
-                -- One request per word time while the messages come: a message published and superseded before its copy
+                -- A segment that the running evaluation has not taken, superseded before the frame round of the next
+                -- frame: the frame round marks it and its copy is refused (DB-TM-04). 24 requests per word time from
+                -- the frame synchronization of the evaluation on; a message to SA 26 (segment 15, copied last) and the
+                -- next frame synchronization come before its copy
+                doReset(ringSize => 1536);
+                fillBlock(512, 1038);
+                Dbc_v := tbNextCount(Dbc_v);
+                Dtd_v := dtdOf(1024, '1', '0', 11, Dbc_v);
+                frame;
+                tbDistribute(B_c, Rt_c, Blk_v, Dtd_v, Gap_c, Ok_v);
+                frame;
+                setLoad(WordT_c - 48);
+                N0_v  := TbNumOvf;
+                sendSeg(26, 1, 0);
+                frame;
+                setLoad;
+                wait for 2 ms;
+                check_value(TbStatDistResult, DiLength_c, ERROR, "superseded segment: length error");
+                check_value(TbStatLate, '1', ERROR, "superseded segment: deadline missed");
+                check_value(TbNumOvf > N0_v, ERROR, "superseded segment: event overflow");
+                expectNoRecord("superseded segment");
+                -- Negative: a load beyond the budget: a mode 1 message missed, visible (DB-TM-04). One request per word
+                -- time during the first message, one per two word times from its end to the end of the second: the copy
+                -- of the first message reads its words, then its second count shows the second message (DB-WA-02, the
+                -- buffer of the first one open to the third); the copies after it at the load of the configuration
                 doReset(ringSize => 1536, m1En => '1', m1Sa => 11);
                 fillBlock(128, 1040);
                 N0_v  := TbNumOvf;
@@ -1358,9 +1393,14 @@ begin
 
                 for i in 0 to 3 loop
                     sendSeg(11, 32, 32 * i);
+                    if i = 0 then
+                        TbLoadWin  <= 2 * WordT_c;
+                        TbLoadBusy <= 2 * WordT_c - 2;
+                    elsif i = 1 then
+                        setLoad;
+                    end if;
                 end loop;
 
-                setLoad;
                 tbSendDtd(B_c, Rt_c, Dtd_v, Gap_c, Ok_v);
                 evaluate(DiLength_c, "load beyond the budget");
                 check_value(TbStatLate, '1', ERROR, "load beyond the budget: deadline missed");
