@@ -5,7 +5,7 @@
 """Synthesis check of Open1553 with GHDL: elaborates and synthesises o1553_codec, o1553_rt, o1553_bc, o1553_bm and
 o1553_host at the ends of the clock range and at the nominal clock with every synchroniser length (o1553_rt, o1553_bc
 and o1553_bm also at both ends of their memory latency, o1553_bc with and without the open profile, o1553_host at both ends of its memory latency
-and with the scrub pacer), o1553_core in the same ranges without and with the BC (IncludeBc_g, also with the open
+and with the scrub pacer), o1553_dbt at 16, 20, 100 and 400 MHz and at both ends of its memory latency, o1553_core in the same ranges without and with the BC (IncludeBc_g, also with the open
 profile), with the BM (IncludeBm_g, alone and with the BC), and checks that clock frequencies
 outside the rule CD-CF-01 and a scrub period below 1 ms stop with the message of the core.
 
@@ -63,6 +63,13 @@ def configs():
     cfg += [("o1553_bm", bm(100_000_000, s, 3), None) for s in (3, 4)]
     cfg += [("o1553_bm", bm(100_000_000, 2, m), None) for m in (1, 8)]
     cfg += [("o1553_bm", bm(125_000_000, 2, 3), CLK_MSG)]
+
+    def dbt(f, lat):
+        return {"ClkFreqHz_g": str(f), "MemLatency_g": str(lat)}
+
+    cfg += [("o1553_dbt", dbt(f, 3), None) for f in (16_000_000, 20_000_000, 100_000_000, 400_000_000)]
+    cfg += [("o1553_dbt", dbt(f, m), None) for f, m in ((100_000_000, 1), (100_000_000, 8), (16_000_000, 8))]
+    cfg += [("o1553_dbt", dbt(125_000_000, 3), CLK_MSG)]
 
     def host(f, lat, ecc, scrub):
         return {"ClkFreqHz_g": str(f), "RamRdLatency_g": str(lat), "EccPipeline_g": str(ecc),

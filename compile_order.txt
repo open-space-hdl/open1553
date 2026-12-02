@@ -27,5 +27,9 @@ hdl/o1553_bm/src/o1553_bm_pkg.vhd
 hdl/o1553_bm/src/o1553_bm_trk.vhd
 hdl/o1553_bm/src/o1553_bm_mem.vhd
 hdl/o1553_bm/src/o1553_bm.vhd
+hdl/o1553_dbt/src/o1553_dbt_pkg.vhd
+hdl/o1553_dbt/src/o1553_dbt_mem.vhd
+hdl/o1553_dbt/src/o1553_dbt_rt.vhd
+hdl/o1553_dbt/src/o1553_dbt.vhd
 hdl/o1553_core/src/o1553_core_role.vhd
 hdl/o1553_core/src/o1553_core.vhd

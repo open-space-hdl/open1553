@@ -155,7 +155,7 @@ Terms used below:
 | Watch round | The start of the previous round | The reads of DB-WA-01 | 8`H` + 2 cycles plus the waits of the memory port; none from a frame synchronization to the decision of its evaluation (architecture section 7) |
 | Frame round | Frame synchronization | The reads of DB-WA-05 | 19 reads in 5 jobs after at most one job or chunk of lower priority and one mode 1 transmit selection (architecture section 7) |
 | Buffer switch | A buffer to write | The buffer neither selected nor in use | One transmit message of the subaddress (at most 33 words of 40`H` cycles after its command) |
-| DTD evaluation | Frame synchronization | DTC written, record written or refused | The evaluation times of architecture section 7: at most 579 us for a mode 0 block of 1024 bytes and 1039 us for a mode 1 block of 4096 bytes with 2016 words written as zeros, at 20 MHz beside the BM |
+| DTD evaluation | Frame synchronization | DTC written, record written or refused | The evaluation times of architecture section 7: at most 578 us for a mode 0 block of 1024 bytes and 1040 us for a mode 1 block of 4096 bytes with 2016 words written as zeros, at 20 MHz beside the BM |
 | Acquisition preparation | `Cmd_DbtAcqSubmit` | ATR written | At most 2 x 512 + 16 memory requests and one buffer switch per segment |
 | Outstanding transfer or reset | ATR written | ATC, or a reset | None in DB-1: the host keeps the time-out (ECSS 8.6.2.2f note) with `Stat_DbtFrames` |
 | Frames since the request | ATR written | ATC or reset | 255, saturating |
