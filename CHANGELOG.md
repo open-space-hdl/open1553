@@ -22,6 +22,10 @@ version for a fix.
 
 ### Changed
 
+- CI: the GHDL regression in six parallel jobs (`tools/ci_shard.py`, a guard that every test is in exactly one of
+  them), the synthesis check as its own job, `simulation-ghdl` as the result of all of them; it also runs on every
+  push to `develop` and `main`, and a new head of a pull request cancels the run before. The documentation website is
+  deployed with GitHub Pages from `main` only, at every push to it.
 - `run.py --questa` takes QuestaSim from `VUNIT_MODELSIM_PATH` (the directory of `vsim`) or from `vsim` on the
   `PATH` and stops with a message when neither is given; it has no installation path of a particular host.
 
