@@ -1970,9 +1970,10 @@ begin
                 txMsg(0, 3, 2);
                 expectNoReply("transmit command during the initialisation");
                 waitInit;
-                regCheck(RegId_c, x"15530003", "ID: register map 0.3");
-                regCheck(RegCoreStatus_c, x"0000000" & toBit(IncludeBm_g) & toBit(AllowOpenProfile_g) &
-                         toBit(IncludeBc_g) & '1', "CORE_STATUS: INIT_DONE and the generics");
+                regCheck(RegId_c, x"15530004", "ID: register map 0.4");
+                regCheck(RegCoreStatus_c, x"000000" & "000" & toBit(IncludeDbt_g) & toBit(IncludeBm_g) &
+                         toBit(AllowOpenProfile_g) & toBit(IncludeBc_g) & '1',
+                         "CORE_STATUS: INIT_DONE and the generics");
                 regCheck(RegControl_c, x"000F033F", "CONTROL reset value");
                 regCheck(RegRespTime_c, cyc(Resp6_c), "RESP_TIME reset value: 6.0 us");
                 regCheck(RegRtAddress_c, x"00000105", "RT_ADDRESS: address 5, valid");

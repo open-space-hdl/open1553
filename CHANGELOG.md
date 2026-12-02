@@ -13,6 +13,12 @@ version for a fix.
   synchronization, the blocks of mode 0 and of mode 1 on one subaddress in a ring in the buffer memory, the DTC,
   acquisition of the blocks that the host submits with the ATR and the ATC, quality of service, block counts, resets;
   its timing budget in clock cycles (`tools/dbt_budget.py`). The protocol model of the BC side of the service in `tb/`.
+- `o1553_core`: generic `IncludeDbt_g` with `o1553_dbt` in the RT role; a warning at the elaboration for `IncludeBm_g`
+  and `IncludeDbt_g` below 20 MHz.
+- Register map 0.4 (`ID` 0x15530004): the registers of DB-1 0x00C8 to 0x00F0, the flags `DBT_BLOCK` to `DBT_OVERFLOW`
+  of `IRQ_FLAGS` (bits 23 to 27, `IRQ_ENABLE` widened to 28 bits), `CORE_STATUS` bit `DBT_INCLUDED`; a fourth memory
+  port of the buffer memory for DB-1, served after the RT, the BC and the BM.
+- User guide: the data block transfer engine of the RT (sections 6.19 to 6.22, 8.7), its conformance.
 
 ### Changed
 
