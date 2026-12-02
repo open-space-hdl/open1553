@@ -1,10 +1,14 @@
 name: Documentation
 
 # Builds the documentation website from the Markdown files of the repository (tools/docs/mkdocs.yml). Pull requests
-# (not drafts) only build it: broken links fail the build. The website is uploaded and deployed to
-# https://openspacehdl.org/open1553/ only by a manual run (workflow_dispatch) in the public repository.
+# (not drafts) and runs on other branches only build it: broken links fail the build. A push to main (a release or a
+# hotfix) builds it and deploys it with GitHub Pages to https://openspacehdl.org/open1553/; a manual run deploys it
+# only from main.
 
 on:
+  push:
+    branches:
+      - main
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
@@ -34,13 +38,13 @@ jobs:
           NO_MKDOCS_2_WARNING: "true"  # notice of Material for MkDocs about MkDocs 2.0; versions are pinned
         run: python -m mkdocs build --strict -f tools/docs/mkdocs.yml
       - name: Upload website
-        if: github.event_name == 'workflow_dispatch' && !github.event.repository.private
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
         uses: actions/upload-pages-artifact@v5
         with:
           path: tools/docs/site
 
   deploy:
-    if: github.event_name == 'workflow_dispatch' && !github.event.repository.private
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
     needs: build
     runs-on: ubuntu-24.04
     permissions:

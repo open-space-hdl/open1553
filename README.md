@@ -83,6 +83,7 @@ Checks besides the regression:
 ```shell
 python lint/lint.py                 # VSG, no errors and no warnings
 python run.py --compile-order       # compile_order.txt; the CI fails when the file changes
+python tools/ci_shard.py --check    # every test in exactly one of the shards of the CI regression
 python -m mkdocs build -f tools/docs/mkdocs.yml  # documentation website, fails on broken links
 ```
 
