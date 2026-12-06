@@ -223,8 +223,10 @@ begin
                 when TagDwStatus =>
                     -- Receive: the buffer that is not published; transmit of subaddress 29 or 30: the published
                     -- receive buffer and its word count
-                    v.SrcBuf   := Mem_Rsp_Data(0);
-                    v.SrcWords := to_integer(unsigned(Mem_Rsp_Data(6 downto 1)));
+                    v.SrcBuf := Mem_Rsp_Data(0);
+                    -- The RT writes word counts up to 32; a status word read with a double error may show more
+                    -- (its data job ends with error 10)
+                    v.SrcWords := minimum(32, to_integer(unsigned(Mem_Rsp_Data(6 downto 1))));
                     v.SrcDed   := Mem_Rsp_Ded;
                     v.Job      := DwAccess_s;
                 when TagDwData =>

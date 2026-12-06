@@ -8,6 +8,11 @@ are those of release 0.1.0 (0358bc8): `python run.py -p 2 --xunit-xml results.xm
 tests on the same commit. The checks of the testbench in section 7 ran on 0358bc8: 92 of 92 faults of the first
 table and 21 of 21 faults of the code coverage review detected.
 
+For release 0.4.0 the data job limits the word count of the receive status word to 32 and TC-RT-17 reads that word
+with a set of double error patterns ([#48](https://github.com/open-space-hdl/open1553/issues/48), section 2). The
+regression of the repository on commit 7415082 passes with GHDL 6.1.0 in the CI of the repository (run 47682325587),
+501 of 501 tests, 0 skipped; the fault of that limit (section 7) ran on 165e4c7.
+
 The regression of release 0.3.0 (a2724fb) passes in GHDL, 424 of 424 tests, 0 skipped, and in QuestaSim with code
 coverage and in the optimised run without it, 424 of 424 tests each, 0 skipped. The run with code coverage took
 `o1553_bm_tb` and `o1553_core_tb` on a2724fb and the other testbenches on 42a9d29, which differs from a2724fb only in
@@ -49,6 +54,7 @@ Findings of the verification and their resolution:
 | Record bit 6 (status word sent) was '1' for a message ended during a transmission on a shut-down bus: the codec reported the suppression only with `Tx_Done` | `Tx_Suppressed` is a level (`o1553_codec`, CD-IF-03); bit 6 is sampled when the message ends (TC-RT-11) |
 | `Cfg_LogErrors` and `Tx_Suppressed` were read only inside a procedure of the sequencer, so QuestaSim left them out of the sensitivity of `process (all)` | Both are parameters of the procedure |
 | Five faults of the coverage review passed their new tests at first (section 7) | The checks were strengthened; one of them found the double error of a superseded data job above |
+| Releases 0.1.0 to 0.3.1: the data job converted the word count of the receive status word (bits 6 to 1) into a variable of range 0 to 32 before the double error flag of the read was evaluated, so a status word read with a double error and a word count of 33 to 63 stopped a simulation with a range error ([#48](https://github.com/open-space-hdl/open1553/issues/48)). No effect in hardware. The memory model of the testbench flipped bits 15 and 0 for every double error and never reached the word count; the same conversion in the data block transfer engine of release 0.4.0 showed the defect (`o1553_dbt` verification report, section 2) | The word count is limited to 32 when it is read. The RT writes counts of 1 to 32, and the only use of the count, the time words of subaddress 29 (word index below 5), decides the same for 32 and for 33 to 63, so the limit changes no decision for any word. The memory model applies, besides bits 15 and 0, eight double error patterns of two bits that together flip every bit of a word; TC-RT-17 reads the receive status word of a message of 32 and of 1 words with each of them (word counts read as 0, 7, 25, 33, 38 and 56) |
 
 ## 3. Measured timing
 
@@ -245,6 +251,12 @@ memory latencies:
 Five of these faults (data reads not marked stale, broadcast mode code 8 with a double error, subaddress 0, the
 command after a receive command without data words, the word timer) passed the first version of their tests; the
 checks were strengthened until each fails.
+
+Fault of release 0.4.0:
+
+| Block | Fault | Failing test case |
+| --- | --- | --- |
+| Buffer access | Word count of the receive status word read by the data job without the limit to 32 | TC-RT-17 (range error) |
 
 The recovery branches of the state machines (`when others`) cannot be reached through the ports and are not in the
 table.
