@@ -29,6 +29,13 @@ version for a fix.
 - `run.py --questa` takes QuestaSim from `VUNIT_MODELSIM_PATH` (the directory of `vsim`) or from `vsim` on the
   `PATH` and stops with a message when neither is given; it has no installation path of a particular host.
 
+### Fixed
+
+- `o1553_rt`: a receive status word read by the data job with a double error could carry a word count above 32, and
+  a simulation stopped with a range error at its conversion; the word count is limited to 32 when it is read. No
+  effect in hardware. The memory model of the RT testbench flips every bit of a word in a set of double error
+  patterns (TC-RT-17) ([#48](https://github.com/open-space-hdl/open1553/issues/48)).
+
 ## [0.3.1] - 2026-12-01
 
 ### Fixed

@@ -632,7 +632,9 @@ begin
                     -- Copy of a message of the mode 1 subaddress into the collection (DB-WA-02, DB-TM-02)
                     if r.M1Step = 0 then
                         Word_v := Op_RdData(0);
-                        Wc_v   := to_integer(unsigned(Word_v(6 downto 1)));
+                        -- The RT writes word counts up to 32; a status word read with a double error may show more
+                        -- and is not taken
+                        Wc_v := minimum(32, to_integer(unsigned(Word_v(6 downto 1))));
                         if Op_Ded(0) = '1' then
                             v.Ded    := '1';
                             v.DoneM1 := r.M1C1;
@@ -698,8 +700,9 @@ begin
                     -- Sequence-locked read of the DTD, word 1 of SA 1 or the ATC in one listed read: the status word,
                     -- the words of the buffer it names and the count; the first count is that of the round (DB-WA-02)
                     Word_v := Op_RdData(0);
-                    Wc_v   := to_integer(unsigned(Word_v(6 downto 1)));
-                    W0_v   := Op_RdData(1);
+                    -- Word count limited as in the copy of a mode 1 message
+                    Wc_v := minimum(32, to_integer(unsigned(Word_v(6 downto 1))));
+                    W0_v := Op_RdData(1);
                     if r.RdKind = RdCfg_s then
                         W1_v   := Op_RdData(1);
                         C_v    := Op_RdData(2);

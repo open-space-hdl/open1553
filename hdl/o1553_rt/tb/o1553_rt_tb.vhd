@@ -127,6 +127,8 @@ begin
         variable Seed2_v   : positive := 2027;
         variable Data_v    : TbDataArr_t(0 to 31);
         variable Ref_v     : TbDataArr_t(0 to 31);
+        -- Both receive buffers of a subaddress (TC-RT-17)
+        variable Snap_v    : TbDataArr_t(0 to 63);
         -- Message in progress: bus, log indices of the model and of the RT at its start, words of the model
         variable MsgB_v    : natural;
         variable MsgS0_v   : natural;
@@ -2661,6 +2663,56 @@ begin
                 check_value(TbStatBit(4), '1', ERROR, "double error in the receive status word: BIT bit 4");
                 TbMem_v.setErr(tbDescAddr('0', 8, 1), TbMemOk);
                 pulseBitClr(x"10");
+
+                -- The same after a published message of 32 and of 1 words, with each double error pattern of
+                -- TbDedPatterns_c, which together flip every bit of the status word: the buffer bit, the broadcast flag,
+                -- the bits '0' and the word count (32 read as 33, 38, 56 and 0; 1 read as 0, 7, 25 and 33). Nothing
+                -- written, nothing published, error code 10; the next message received normally
+                for p in TbDedPatterns_c'range loop
+
+                    for m in 0 to 1 loop
+                        N_v   := 32 - 31 * m;
+                        Buf_v := 1 - pubBuf(10);
+                        K_v   := to_integer(unsigned(mem(tbDescAddr('0', 10, 2)))) + 1;
+                        rxMsg(0, 10, N_v);
+                        expectReply(1, st, Resp6_c, "pattern " & to_hstring(TbDedPatterns_c(p)) & ": receive SA 10");
+                        checkReceived(10, N_v, Buf_v, K_v, '0',
+                                      "pattern " & to_hstring(TbDedPatterns_c(p)) & ": receive SA 10");
+
+                        for k in 0 to 63 loop
+                            Snap_v(k) := mem(tbBufAddr('0', 10, k / 32, k mod 32));
+                        end loop;
+
+                        W_v := mem(tbDescAddr('0', 10, 1));
+                        TbMem_v.setDedPattern(TbDedPatterns_c(p));
+                        TbMem_v.setErr(tbDescAddr('0', 10, 1), TbMemDouble);
+                        rxMsg(1, 10, 3);
+                        expectReply(1, st(me => '1'), Resp6_c,
+                                    "pattern " & to_hstring(TbDedPatterns_c(p)) & ", " & to_string(N_v) & " words");
+
+                        for k in 0 to 63 loop
+                            check_value(mem(tbBufAddr('0', 10, k / 32, k mod 32)), Snap_v(k), ERROR,
+                                        "pattern " & to_hstring(TbDedPatterns_c(p)) & ", " & to_string(N_v) &
+                                        " words: buffer " & to_string(k / 32) & " word " & to_string(k mod 32) &
+                                        " not written");
+                        end loop;
+
+                        check_value(mem(tbDescAddr('0', 10, 1)), W_v, ERROR,
+                                    "pattern " & to_hstring(TbDedPatterns_c(p)) & ", " & to_string(N_v) &
+                                    " words: status word kept");
+                        check_value(to_integer(unsigned(mem(tbDescAddr('0', 10, 2)))), K_v, ERROR,
+                                    "pattern " & to_hstring(TbDedPatterns_c(p)) & ", " & to_string(N_v) &
+                                    " words: count kept");
+                        checkLastErr(10, "pattern " & to_hstring(TbDedPatterns_c(p)) & ", " & to_string(N_v) & " words");
+                        check_value(TbStatBit(4), '1', ERROR,
+                                    "pattern " & to_hstring(TbDedPatterns_c(p)) & ", " & to_string(N_v) &
+                                    " words: BIT bit 4");
+                        TbMem_v.setErr(tbDescAddr('0', 10, 1), TbMemOk);
+                        TbMem_v.setDedPattern(TbDedDefault_c);
+                        pulseBitClr(x"10");
+                    end loop;
+
+                end loop;
 
                 -- Double error in the message count read of a publication: no publication, the message is dropped;
                 -- the published buffer, its status word and its count stay those of the message before (D9)
