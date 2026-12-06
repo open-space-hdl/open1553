@@ -405,6 +405,8 @@ begin
                         end if;
                     else
                         TbMem_v.dbtRead(Addr_v, now, D_v, Ded_v, Ok_v);
+                        TbDbRdAddr <= Addr_v;
+                        TbDbRdNum  <= TbDbRdNum + 1;
                         if not Ok_v then
                             alert(ERROR, "o1553_dbt_th: read of DB-1 from address 0x" &
                                          to_hstring(to_unsigned(Addr_v, 16)) & " outside its regions (DB-RG-03)");

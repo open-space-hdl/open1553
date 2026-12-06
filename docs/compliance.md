@@ -170,11 +170,11 @@ is never verified. The interpretations of the standards are listed in section 6 
 | 8.6.1.1a to r | Data distribution, BC | DB-2 | DB-DI-05, DB-WA-05 | TC-DB-02, TC-DB-03, TC-DB-04, TC-DB-09 | Partly verified; planned (phase e) |
 | 8.6.1.2a to f | Data distribution, RT | DB-1 | CORE-DB-01, DB-CF-03, DB-DI-01, DB-DI-02, DB-DI-03, DB-DI-05, DB-DI-08, DB-DI-09, DB-DI-10, DB-EN-01, DB-IF-02, DB-RG-01, DB-RS-01, DB-TM-02, DB-TM-03, DB-WA-01, DB-WA-02, DB-WA-03, DB-WA-05 | TC-CORE-30, TC-DB-01, TC-DB-02, TC-DB-03, TC-DB-04, TC-DB-05, TC-DB-08, TC-DB-09, TC-DB-11 | Verified |
 | 8.6.2.1a to k | Data acquisition, BC | DB-2 | - | - | Planned (phase e) |
-| 8.6.2.2a to d, f to m | Data acquisition, RT | DB-1 | CORE-DB-02, DB-AQ-01, DB-AQ-02, DB-AQ-03, DB-AQ-04, DB-AQ-06, DB-EN-01, DB-IF-02, DB-RS-01, DB-RS-02, DB-RS-03, DB-TM-01, DB-WA-01, DB-WA-05 | TC-CORE-31, TC-DB-01, TC-DB-02, TC-DB-03, TC-DB-04, TC-DB-06, TC-DB-07, TC-DB-08, TC-DB-09, TC-DB-11 | Verified |
+| 8.6.2.2a to d, f to m | Data acquisition, RT | DB-1 | CORE-DB-02, DB-AQ-01, DB-AQ-02, DB-AQ-03, DB-AQ-04, DB-AQ-06, DB-EN-01, DB-IF-02, DB-RS-01, DB-RS-02, DB-RS-03, DB-TM-01, DB-WA-01, DB-WA-05 | TC-CORE-31, TC-DB-01, TC-DB-02, TC-DB-03, TC-DB-04, TC-DB-06, TC-DB-07, TC-DB-08, TC-DB-09, TC-DB-11, TC-DB-12 | Verified |
 | 8.6.2.2e | Consistent acquisition transfer request | RT-4 (D9) | CORE-BO-02, CORE-DB-02, DB-AQ-04, RT-BF-02 | TC-CORE-09, TC-CORE-31, TC-DB-06, TC-DB-07, TC-RT-04, TC-RT-19 | Verified |
 | 8.7.1a to e | RT monitoring | RT-6 (I14) | CORE-RT-03, HI-RF-02, HI-RF-05, RT-SV-05 | TC-CORE-05, TC-CORE-11, TC-CORE-12, TC-HI-03, TC-HI-04, TC-HI-05, TC-RT-15 | Verified |
 | 8.7.2a to d | RT health data word | RT-6 (I3) | HI-RF-04, RT-SV-05 | TC-HI-05, TC-RT-15 | Verified |
-| 8.7.3a to h | Terminal configuration commands | RT-6 (I3, I14) | CORE-DB-02, DB-RS-02, DB-WA-01, DB-WA-04, DB-WA-05, HI-EV-03, RT-SV-05, RT-SV-06 | TC-CORE-31, TC-DB-02, TC-DB-03, TC-DB-04, TC-DB-08, TC-DB-09, TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-15 | Verified |
+| 8.7.3a to h | Terminal configuration commands | RT-6 (I3, I14) | CORE-DB-02, DB-RS-02, DB-WA-01, DB-WA-04, DB-WA-05, HI-EV-03, RT-SV-05, RT-SV-06 | TC-CORE-31, TC-DB-02, TC-DB-03, TC-DB-04, TC-DB-08, TC-DB-09, TC-DB-12, TC-HI-09, TC-HI-10, TC-HI-13, TC-RT-15 | Verified |
 | 8.7.4a, b | Data wrap-around, RT | RT-4 | RT-BF-03 | TC-RT-14 | Verified |
 | 8.7.4c | Data wrap-around, BC | BC-2 | BC-DX-05 | TC-BC-24 | Verified |
 | 9.1a, 9.2a, 9.3a, b | Test and verification of the data bus system | Out of scope (project); the verification of the core follows section 9 | - | - | Out of scope |

@@ -97,6 +97,10 @@ package o1553_dbt_tb_pkg is
     signal TbWaN27    : natural := 0;
     signal TbWaN28    : natural := 0;
     signal TbWaN1     : natural := 0;
+    -- Every read of DB-1 the memory takes: its address and the number of reads (the test sequence waits for the read
+    -- of a chosen word)
+    signal TbDbRdAddr : natural := 0;
+    signal TbDbRdNum  : natural := 0;
 
     -- Memory map (o1553_rt architecture section 4.1)
     function tbDescAddr (
