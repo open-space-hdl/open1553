@@ -1574,6 +1574,54 @@ begin
                     checkRecord(Dtd_v, '0', '0', C_v, "last message, case " & to_string(c));
                 end loop;
 
+                -- Negative: a frame round held until after the next frame synchronization (DB-DI-01, DB-TM-04). The DTD
+                -- of a mode 1 block published while the port is held, so that the frame round finds it still to be
+                -- read; the port held again before the last job of that round, while a mode 1 message of the next
+                -- frame is published and the next frame synchronization comes. The next frame round finds the
+                -- evaluation undecided: the DTD not evaluated, Stat_DbtLate and one event "overflow", no record, the
+                -- DTC that of the RT reset; the message counted by that round copied before the decision and dropped
+                -- with the collection. DB-1 goes on: the block of the following frame delivered
+                doReset(ringSize => 1536, m1En => '1', m1Sa => 11);
+                fillBlock(32, 1064);
+                Dbc_v := tbNextCount(Dbc_v);
+                Dtd_v := dtdOf(64, '0', '1', 11, Dbc_v);
+                frame;
+                sendSeg(11, 32, 0);
+                wait for 200 us;
+                N0_v  := TbNumOvf;
+                setLoad(WordT_c);
+                tbSendDtd(B_c, Rt_c, Dtd_v, Gap_c, Ok_v);
+                -- The port released once DB-1 has the frame synchronization, so that the frame round comes before the
+                -- read of the DTD
+                K_v := TbNumFrame;
+                frameQueued;
+                wait until TbNumFrame /= K_v for 1 ms;
+                check_value(TbNumFrame /= K_v, ERROR, "held frame round: first frame synchronization");
+                setLoad;
+                -- The fourth job of the frame round (the counts of SA 23 to 26): the port held before its last job
+                waitDbRead(tbDescAddr('0', 23, 2), "held frame round");
+                setLoad(WordT_c);
+                sendSeg(11, 32, 0);
+                K_v   := TbNumFrame;
+                frameQueued;
+                wait until TbNumFrame /= K_v for 1 ms;
+                check_value(TbNumFrame /= K_v, ERROR, "held frame round: second frame synchronization");
+                setLoad;
+                wait for 2 ms;
+                check_value(TbStatLate, '1', ERROR, "held frame round: deadline missed");
+                check_value(TbNumOvf, N0_v + 1, ERROR, "held frame round: one event overflow");
+                expectNoRecord("held frame round");
+                expectDtc(tbDtcAfterRtReset, "held frame round: DTC of the RT reset");
+                fillBlock(32, 1065);
+                Dbc_v := tbNextCount(Dbc_v);
+                Dtd_v := dtdOf(64, '0', '1', 11, Dbc_v);
+                sendSeg(11, 32, 0);
+                tbSendDtd(B_c, Rt_c, Dtd_v, Gap_c, Ok_v);
+                evaluate(DiDelivered_c, "after the held frame round");
+                frame;
+                expectDtc(tbDtcOf(Dtd_v, '0', '0'), "after the held frame round");
+                checkRecord(Dtd_v, '0', '0', C_v, "after the held frame round");
+
             elsif run("test_double_errors") then
                 -- TC-DB-10
                 doReset(m1En => '1', m1Sa => 11);
