@@ -2,11 +2,16 @@
 
 ## 1. Test results
 
-Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit b14e136: `python run.py -p 2
---xunit-xml results.xml`, 470 tests of the repository, 470 passed, 0 skipped; the tests of `o1553_dbt_tb` below.
-`python run.py --compile` and `python lint/synth_check.py` (77 configurations, 0 failed) ran on the same commit.
-The faults of section 7 ran on 3edcb04, and those that TC-DB-05 and TC-DB-09 find again on b14e136, whose testbench
-differs from 3edcb04 only in these two test cases.
+Run with GHDL 6.1.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 in the CI of the repository on commit 7415082
+(run 47682325587: six jobs of `python run.py -p 4 --xunit-xml results.xml` that together run the 501 tests of the
+repository): 501 passed, 0 skipped; the tests of `o1553_dbt_tb` below. The synthesis check (`python
+lint/synth_check.py`, 87 configurations, 0 failed) ran in the same CI run. During their development the test cases
+extended for the code coverage of release 0.4.0 (TC-DB-08, TC-DB-09, TC-DB-10, TC-DB-12) also passed with GHDL 6.0.0
+in each of their configurations, TC-DB-09 on 7415082. The faults of the first table of section 7 ran on 3edcb04, and
+those that TC-DB-05 and TC-DB-09 find again on b14e136, whose testbench differs from 3edcb04 only in these two test
+cases; the faults of the second table ran on 165e4c7, the two faults of the held frame round of TC-DB-09 (the copy of
+a message that the frame round counted and the wait for it at the decision) on 7415082, whose testbench differs from
+165e4c7 only in TC-DB-09.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
@@ -38,6 +43,8 @@ Findings of the verification and their resolution:
 | The check of DB-WA-01 counted the reads of a watch round that was in progress at the frame synchronization (TC-DB-09 in `c20_bm`) | The check counts from the first read of the frame round, as the job in progress ends before it (verification plan, TC-DB-09) |
 | Three faults passed every test of the first fault run (3edcb04): the mode 1 copy without the second count of the sequence lock, the frame round that marks no superseded segment of the running evaluation, and a ring space one word too large. In each case another check reached the same result: the load case of TC-DB-09 also missed later messages, no frame round of TC-DB-09 came after a message to a segment not yet taken, and the full ring of TC-DB-05 was 9 words short of the record | TC-DB-09 slows down only the copy of the first mode 1 message, until the second is published, and adds a segment superseded before the frame round of the next frame; TC-DB-05 takes a ring that holds a second record exactly and one that is one word short of it; each of the three faults fails them (section 7) |
 | The lost count saturates at 2^16 - 1 refused blocks (DB-RG-04); a test needs 65535 refused blocks, about 6.6 s of bus time | The saturation rests on design analysis: `o1553_dbt_rt` increments the count only below 0xFFFF; the fault "no saturation" is listed in section 7 as not detected by a test |
+| The code coverage review of release 0.4.0 (QuestaSim, statements and branches) found reachable paths that no test exercised: double errors in the message counts, status words, control words and protocol words read by the rounds, the evaluation, the copy of mode 1 messages, the preparation of an acquisition and the switch of its mode 1 buffer; a mode 1 count that advances by two before a copy; the RT taking a mode 1 transmit buffer before its segment is selected; the refill of a buffer while the RT sends it; a mode 1 message counted by a frame round that finds the evaluation of the frame before still undecided; the end of a collection unknown at the decision; mode code 8 after a copied message; writes of the DTC, the ATR and a segment that wait while the RT sends their buffer | A test for each (TC-DB-08, TC-DB-09, TC-DB-10, TC-DB-12); the faults of the second table of section 7 prove their checks |
+| One of these tests found that a receive status word read with a double error was decoded before its flag was evaluated: its word count (bits 6 to 1) went into a variable of range 0 to 32, and a word count of 33 to 63 stopped the simulation with a range error (TC-DB-10: the status word of a mode 1 message of 32 words, read as 33). No effect in hardware, where such a word is not taken | The word count is limited to 32 when it is read, in the copy of a mode 1 message and in the sequence-locked read of the DTD, the ATC and word 1 of SA 1. A word without a double error carries the count that the RT wrote with its publication, 1 to 32 (`o1553_rt` architecture section 4.1), so the limit changes no decision for it; in the sequence-locked read the word count is only compared with 2 (`= 2`, `>= 2`), which gives the same result for 32 and for 33 to 63. The other conversions of a memory word into an integer in the RTL of the core fit their range or are only compared: in `o1553_dbt_rt` the word count of the status words of the evaluation (compared with the segment size), the subaddress of a DTD (compared) and the message counts (16-bit arithmetic); in `o1553_bc_seq` the start time of a slot (20 bits into a range of 2^20) and the RT address of a command word (index of a vector of 32). `o1553_rt_mem` had the same conversion of the receive status word ([#48](https://github.com/open-space-hdl/open1553/issues/48), corrected in the same release) |
 
 ## 3. Timing checks
 
@@ -150,8 +157,36 @@ test cases listed in `c100` (in the configuration stated); the RTL of the reposi
 | Memory job unit | Words of a sequence-locked read requested before the status word returns | TC-DB-02 |
 | Protocol control | Status words of a job beyond the first not taken | TC-DB-02 |
 
-One fault cannot fail any test:
+Faults of the code coverage review of release 0.4.0, inserted the same way, each failing the test case listed in
+`c100` (in the configuration stated); 21 of 22 detected:
+
+| Block | Fault | Failing test case |
+| --- | --- | --- |
+| Protocol control | Message count of a data subaddress read with a double error taken by the frame round | TC-DB-10 |
+| Protocol control | Message count of SA 28 read with a double error not flagged | TC-DB-10 |
+| Protocol control | Message count of SA 1 read with a double error not flagged | TC-DB-10 |
+| Protocol control | Message count of the mode 1 subaddress read with a double error taken by a watch round | TC-DB-10 |
+| Protocol control | Status word of the mode 1 subaddress read with a double error taken by the copy | TC-DB-10 |
+| Protocol control | Control word read with a double error by the switch of the mode 1 buffer not flagged | TC-DB-10 |
+| Protocol control | Control word read with a double error by the preparation of a segment not flagged | TC-DB-10 |
+| Protocol control | Status word of a segment read with a double error by the evaluation not flagged | TC-DB-10 |
+| Protocol control | Second count of the sequence lock read with a double error not flagged | TC-DB-10 |
+| Protocol control | Segment missed at its sequence lock in a block of QoS '0': record not marked incomplete | TC-DB-10 |
+| Protocol control | The RT takes a mode 1 buffer whose segment is not selected: no deadline missed shown | TC-DB-09 (`c16`) |
+| Protocol control | Refill of a mode 1 buffer without the check that the RT sends it | TC-DB-09 (`c16`) |
+| Protocol control | No copy, after the frame round, of a mode 1 message that the frame round counted (the evaluation waits for ever) | TC-DB-09 (`c16`) |
+| Protocol control | End of the mode 1 collection unknown at the decision: no message counted as missed | TC-DB-10 |
+| Protocol control | Count advanced by two before the copy of a mode 1 message: no deadline missed shown | TC-DB-09 (`c16`) |
+| Protocol control | The reopened collection always takes the count of the frame round as taken | TC-DB-08 |
+| Protocol control | DTC or ATR written without the check that the RT sends the buffer | TC-DB-12 |
+| Protocol control | Segment of an acquisition written without the check that the RT sends the buffer | TC-DB-12 |
+| Protocol control | Word of a DTD, an ATC or a reset services command read with a double error not flagged | TC-DB-10 |
+| Protocol control | Word count of the status word read by the copy of a mode 1 message without the limit to 32 | TC-DB-10 (range error) |
+| Protocol control | Word count of the status word of a sequence-locked read without the limit to 32 | TC-DB-10 (range error) |
+
+Two faults cannot fail any test:
 
 | Block | Fault | Why no test fails |
 | --- | --- | --- |
 | Protocol control | The lost count not saturating at 2^16 - 1 | Needs 65535 refused blocks, about 6.6 s of bus time; the saturation rests on design analysis (section 2) |
+| Protocol control | No wait at the decision for the copy of a mode 1 message that the frame round counted | The copy of a counted message comes before every further job of the frame round (architecture section 6.1), so while the collection is open the round ends with every message it counted copied. The wait matters only when a frame round finds the evaluation of the frame before still undecided (TC-DB-09, held frame round); that round takes the DTD as not evaluated, and the decision drops the collection with the message. Without the wait the decision drops it at once: the ports show the same |

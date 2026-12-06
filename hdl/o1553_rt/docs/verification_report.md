@@ -8,6 +8,11 @@ are those of release 0.1.0 (0358bc8): `python run.py -p 2 --xunit-xml results.xm
 tests on the same commit. The checks of the testbench in section 7 ran on 0358bc8: 92 of 92 faults of the first
 table and 21 of 21 faults of the code coverage review detected.
 
+For release 0.4.0 the data job limits the word count of the receive status word to 32 and TC-RT-17 reads that word
+with a set of double error patterns ([#48](https://github.com/open-space-hdl/open1553/issues/48), section 2). The
+regression of the repository on commit 7415082 passes with GHDL 6.1.0 in the CI of the repository (run 47682325587),
+501 of 501 tests, 0 skipped; the fault of that limit (section 7) ran on 165e4c7.
+
 The regression of release 0.3.0 (a2724fb) passes in GHDL, 424 of 424 tests, 0 skipped, and in QuestaSim with code
 coverage and in the optimised run without it, 424 of 424 tests each, 0 skipped. The run with code coverage took
 `o1553_bm_tb` and `o1553_core_tb` on a2724fb and the other testbenches on 42a9d29, which differs from a2724fb only in
@@ -246,6 +251,12 @@ memory latencies:
 Five of these faults (data reads not marked stale, broadcast mode code 8 with a double error, subaddress 0, the
 command after a receive command without data words, the word timer) passed the first version of their tests; the
 checks were strengthened until each fails.
+
+Fault of release 0.4.0:
+
+| Block | Fault | Failing test case |
+| --- | --- | --- |
+| Buffer access | Word count of the receive status word read by the data job without the limit to 32 | TC-RT-17 (range error) |
 
 The recovery branches of the state machines (`when others`) cannot be reached through the ports and are not in the
 table.
