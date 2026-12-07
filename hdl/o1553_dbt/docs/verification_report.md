@@ -3,14 +3,19 @@
 ## 1. Test results
 
 Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit a5158a0 (2026-12-07, `python run.py -p 1
-"*o1553_dbt_tb*"`): the 47 tests of `o1553_dbt_tb` below, 47 passed, 0 skipped. TC-DB-14 and the case of TC-DB-10
+"*o1553_dbt_tb*"`): the 47 tests of `o1553_dbt_tb` below, 47 passed, 0 skipped. The test cases extended on commit
+9d49ac0 for the conditions of the code coverage review of release 0.4.0 (the testbench differs from a5158a0 only in
+them) passed with GHDL in each of their configurations: TC-DB-04 and TC-DB-14 in `c100`, TC-DB-05, TC-DB-08 and
+TC-DB-10 in `c100`, `c100_l1`, `c100_l8` and `c16_l8`, 14 of 14. On 9d49ac0 the 47 tests also passed with QuestaSim
+(Questa Pro Microchip Edition 2024.3) and code coverage (`python run.py --questa --coverage -p 1 "*o1553_dbt_tb*"`,
+section 6): 47 passed, 0 skipped. TC-DB-14 and the case of TC-DB-10
 added with it (a double error in the second count of a mode 1 copy) fail with the RTL of commit 6e773c4, before the
 fixes of [#51](https://github.com/open-space-hdl/open1553/issues/51) and
 [#52](https://github.com/open-space-hdl/open1553/issues/52). The faults of the first table of section 7 ran on 3edcb04,
 and those that TC-DB-05 and TC-DB-09 find again on b14e136, whose testbench differs from 3edcb04 only in these two test
 cases; the faults of the second table ran on 165e4c7, the two faults of the held frame round of TC-DB-09 (the copy of
 a message that the frame round counted and the wait for it at the decision) on 7415082, whose testbench differs from
-165e4c7 only in TC-DB-09; the faults of the third table ran on a5158a0.
+165e4c7 only in TC-DB-09; the faults of the third table ran on a5158a0, those of the fourth table on 9d49ac0.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
@@ -46,6 +51,7 @@ Findings of the verification and their resolution:
 | One of these tests found that a receive status word read with a double error was decoded before its flag was evaluated: its word count (bits 6 to 1) went into a variable of range 0 to 32, and a word count of 33 to 63 stopped the simulation with a range error (TC-DB-10: the status word of a mode 1 message of 32 words, read as 33). No effect in hardware, where such a word is not taken | The word count is limited to 32 when it is read, in the copy of a mode 1 message and in the sequence-locked read of the DTD, the ATC and word 1 of SA 1. A word without a double error carries the count that the RT wrote with its publication, 1 to 32 (`o1553_rt` architecture section 4.1), so the limit changes no decision for it; in the sequence-locked read the word count is only compared with 2 (`= 2`, `>= 2`), which gives the same result for 32 and for 33 to 63. The other conversions of a memory word into an integer in the RTL of the core fit their range or are only compared: in `o1553_dbt_rt` the word count of the status words of the evaluation (compared with the segment size), the subaddress of a DTD (compared) and the message counts (16-bit arithmetic); in `o1553_bc_seq` the start time of a slot (20 bits into a range of 2^20) and the RT address of a command word (index of a vector of 32). `o1553_rt_mem` had the same conversion of the receive status word ([#48](https://github.com/open-space-hdl/open1553/issues/48), corrected in the same release) |
 | The review of the conditions of the code coverage of release 0.4.0 found that a submit in the idle acquisition state was refused while DB-1 wrote the DTC or the ATR, or while the ATR with the reset flag '0' after a granted reset was still to come, against DB-AQ-01, and that a write of the DTC held back the count of the frames of an outstanding transfer or reset (DB-AQ-06) and the check of the ATC at the end of a frame round (DB-AQ-05): all three took any write of the DTC or the ATR as a write of the ATR ([#51](https://github.com/open-space-hdl/open1553/issues/51)) | A submit is accepted whenever the acquisition is idle; its preparation follows the writes of the DTC and the ATR by priority, so the ATR after a granted reset comes before the segments (architecture section 5.2). The frame count and the ATC check need only the ATR of the request written (architecture section 5.3). TC-DB-14 tests each case with the port of DB-1 held at a chosen request and fails on the earlier RTL |
 | A test of this review found that the copy of a mode 1 message did not set `Stat_DbtDed` for a double error in its second count, against DB-FT-03 ([#52](https://github.com/open-space-hdl/open1553/issues/52)). The next watch round reads the count with the same double error and sets the flag, unless the RT or the host writes the count before it | The copy sets the flag, as every other read of a message count does. TC-DB-10 injects the double error into two check bits (the word unchanged, an option of the memory model) and repairs the word after the read |
+| The review of the conditions and expressions of the same code coverage found terms of `o1553_dbt_rt` that act at the ports but that no test reached: a DTD superseded twice while its sequence-locked read waits, the DTD of the next frame read before the header of the record of the frame before, a frame synchronization while a mode 0 evaluation reads the status words of its segments, mode 1 blocks of QoS '0' with a missed message and of odd SIZE one message short, a mode 1 record without space for its header, the reset services command in broadcast, double errors in word 0 of a DTD and in two check bits of the second count of its sequence-locked read, an ATC with the reset flag '0' and block count 0 while the reset is outstanding, and the saturation of `Stat_DbtFrames` | TC-DB-04, TC-DB-05, TC-DB-08, TC-DB-10 and TC-DB-14 reach each of them (verification plan). 12 of the 13 faults of these terms fail a test; the thirteenth has no effect at the ports within the deadline of DB-TM-03 (section 7) |
 
 ## 3. Timing checks
 
@@ -114,6 +120,14 @@ Every bin of the coverpoints of the verification plan (section 5) is reached, an
 Statement, branch and state machine coverage is collected with QuestaSim for the release and reported in
 [docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss. The recovery branches
 of the state machines are marked as excluded (`coverage off`), since they cannot be reached through the ports.
+
+The test cases extended for the conditions of the review of release 0.4.0 were checked with a run of the 47 tests
+of `o1553_dbt_tb` alone with QuestaSim and code coverage on commit 9d49ac0 (section 1). In `o1553_dbt_rt` it hit
+571 of 571 statements, 284 of 285 branches (the remaining branch is the saturation of the lost count, section 2), 44
+of 44 expression terms and 140 of 174 condition terms. Every term that the review found reachable with an effect at
+the ports is hit. The remaining condition terms cannot be reached or have no effect at the ports. Two of them, and one
+term of `o1553_dbt_mem`, are reached only by the testbenches of the core: a frame synchronization and an RT reset
+while DB-1 is inactive, and a memory response while no read of DB-1 is pending.
 
 ## 7. Checks of the testbench
 
@@ -204,9 +218,28 @@ in `c100`; 12 of 12 detected:
 | Protocol control | Second count of a mode 1 copy read with a double error not flagged | TC-DB-10 |
 | Protocol control | Second count of a mode 1 copy read with a double error taken when its data are unchanged | TC-DB-10 |
 
-Two faults cannot fail any test:
+Faults of the conditions of the code coverage review of release 0.4.0, inserted the same way, each failing the
+test case listed in `c100`; 12 of 13 detected, the thirteenth is in the next table:
+
+| Block | Fault | Failing test case |
+| --- | --- | --- |
+| Protocol control | DTD already read when the next frame round finds the evaluation of the frame before still running: no deadline missed shown | TC-DB-04 |
+| Protocol control | Reset services command in broadcast taken | TC-DB-08 |
+| Protocol control | Double error in word 0 of a DTD or an ATC not seen | TC-DB-10 |
+| Protocol control | Double error in the second count of a sequence-locked read not flagged | TC-DB-10 |
+| Protocol control | Words of a sequence-locked read taken with a double error in the second count | TC-DB-10 |
+| Protocol control | Words of a sequence-locked read taken with a changed second count | TC-DB-04 |
+| Protocol control | ATC without the reset flag ends a transfer while the reset is outstanding | TC-DB-14 |
+| Protocol control | `Stat_DbtFrames` not saturating at 255 | TC-DB-14 |
+| Protocol control | Mode 1 record space checked without the header and the `W` words | TC-DB-05 |
+| Protocol control | Mode 1 block of QoS '0' with a missed message and `W` words collected not marked incomplete | TC-DB-04 |
+| Protocol control | Mode 1 block of odd SIZE with fewer words than `W`: no header after the zero fill | TC-DB-04 |
+| Protocol control | Mode 1 block of odd SIZE with fewer words than `W`: filler copy of the zero word | TC-DB-04 |
+
+Three faults cannot fail any test:
 
 | Block | Fault | Why no test fails |
 | --- | --- | --- |
 | Protocol control | The lost count not saturating at 2^16 - 1 | Needs 65535 refused blocks, about 6.6 s of bus time; the saturation rests on design analysis (section 2) |
 | Protocol control | No wait at the decision for the copy of a mode 1 message that the frame round counted | The copy of a counted message comes before every further job of the frame round (architecture section 6.1), so while the collection is open the round ends with every message it counted copied. The wait matters only when a frame round finds the evaluation of the frame before still undecided (TC-DB-09, held frame round); that round takes the DTD as not evaluated, and the decision drops the collection with the message. Without the wait the decision drops it at once: the ports show the same |
+| Protocol control | The mode 1 collection reopened at a frame round that ends while a mode 0 evaluation reads the status words of its segments | Such a frame round comes only when the status words of a mode 0 evaluation are still being read at the next frame synchronization, after the deadline of DB-TM-03 (TC-DB-04 holds the port of DB-1 to reach it). From that round to the decision no job reads the collection: no watch round runs from a frame synchronization to the decision of its evaluation (architecture section 5.3), and the reopened collection takes the message count that the frame round has just read as done, so no copy of a mode 1 message starts. The decision then reopens the collection behind the record with the same count, which replaces every field the early reopen set: the ports show the same. They differ only when the reads are held over a second frame synchronization as well: its frame round then finds the collection open and copies the messages of the frame before into free words of the ring (memory requests that the RTL does not make), which the decision drops, and a message superseded during such a copy sets `Stat_DbtLate` and gives the event "overflow" |
