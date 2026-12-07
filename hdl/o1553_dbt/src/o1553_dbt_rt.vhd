@@ -366,6 +366,7 @@ begin
         variable FrPath_v  : boolean;
         variable M1Rx_v    : boolean;
         variable Cond_v    : boolean;
+        variable AtrDone_v : boolean;
 
         -- Issue an operation of the memory job unit for task t
         procedure issue (
@@ -507,9 +508,12 @@ begin
         -- From the frame synchronization to the decision of its evaluation (architecture section 5.3)
         FrPath_v := r.FrameReq = '1' or (r.RoundBusy = '1' and r.RoundFrame = '1') or r.EvState = EvWait_s or
                     r.EvState = EvStatus_s;
-        Reset_v  := false;
-        AqRst_v  := false;
-        LostN_v  := 0;
+        -- The ATR last requested is written: no ATR write requested or in progress; a write of the DTC does not
+        -- count (DB-AQ-05, DB-AQ-06, DB-RS-03)
+        AtrDone_v := r.AtrReq = '0' and (r.PwBusy = '0' or r.PwAtr = '0');
+        Reset_v   := false;
+        AqRst_v   := false;
+        LostN_v   := 0;
 
         if Cmd_Clr = '1' then
             v.Lost    := (others => '0');
@@ -602,8 +606,8 @@ begin
                             -- End of a frame round: the collection of the frame ended is closed; the evaluation of
                             -- its DTD and the check of the ATC follow (DB-DI-01, DB-AQ-05, DB-RS-03)
                             v.ColOpen := '0';
-                            if (r.AqState = AqResetOut_c or r.AqState = AqOutst_c) and r.AtrReq = '0' and
-                               r.PwBusy = '0' and v.Cnt28 /= r.Done28 then
+                            if (r.AqState = AqResetOut_c or r.AqState = AqOutst_c) and AtrDone_v and
+                               v.Cnt28 /= r.Done28 then
                                 v.AtcReq := '1';
                             end if;
                             if r.EvState = EvIdle_s then
@@ -663,7 +667,11 @@ begin
                             v.M1Step := 2;
                         end if;
                     else
-                        -- Second count of the sequence lock: the words count only when it is unchanged
+                        -- Second count of the sequence lock: the words count only when it is unchanged; a count read
+                        -- with a double error is not taken (DB-FT-03)
+                        if Op_Ded(0) = '1' then
+                            v.Ded := '1';
+                        end if;
                         if Op_Ded(0) = '0' and Op_RdData(0) = r.M1C1 then
                             v.ColCnt := r.ColCnt + r.M1Wc;
                             if r.M1Ded = '1' then
@@ -970,12 +978,12 @@ begin
         -------------------------------------------------------------------------------------------
         -- Events of the RT and of the host
         -------------------------------------------------------------------------------------------
-        -- Frame synchronization: frame round, count of the frames of an outstanding request (DB-AQ-06)
+        -- Frame synchronization: frame round, count of the frames of an outstanding request once its ATR is written
+        -- (DB-AQ-06)
         if Rt_FrameSync = '1' and r.Init = '0' and r.ActiveR = '1' then
             v.FrameReq := '1';
             v.FrameNum := Rt_SyncData(7 downto 0);
-            if (r.AqState = AqResetOut_c or r.AqState = AqOutst_c) and r.AtrReq = '0' and r.PwBusy = '0' and
-               r.Frames /= 255 then
+            if (r.AqState = AqResetOut_c or r.AqState = AqOutst_c) and AtrDone_v and r.Frames /= 255 then
                 v.Frames := r.Frames + 1;
             end if;
         end if;
@@ -1009,12 +1017,14 @@ begin
             v.RfJ   := 0;
         end if;
 
-        -- Submit of an acquisition (DB-AQ-01)
+        -- Submit of an acquisition (DB-AQ-01). A write of the DTC or the ATR in progress or requested does not refuse
+        -- it: the preparation (priority 7) follows those writes (priority 6), so the ATR after a granted reset is
+        -- written before the segments of the transfer
         if Cmd_AcqSubmit = '1' and Active = '1' then
             -- A supported mode: mode 0 up to 1024 bytes, mode 1 when enabled
             Cond_v := (Cfg_AcqMode = '0' and sizeBytes(Cfg_AcqSize) <= MaxBytes0_c) or
                       (Cfg_AcqMode = '1' and Cfg_M1En = '1');
-            if r.AqState = AqIdle_c and r.AtrReq = '0' and r.PwBusy = '0' and r.Init = '0' and Cond_v then
+            if r.AqState = AqIdle_c and r.Init = '0' and Cond_v then
                 v.AqState    := AqPrepare_c;
                 v.AqSize     := Cfg_AcqSize;
                 v.AqQos      := Cfg_AcqQos;

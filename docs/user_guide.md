@@ -1009,8 +1009,9 @@ The host submits a block for acquisition by the BC:
 1. Write the `W` words of the block into the acquisition buffer at `DBT_ACQ_BASE` through the memory window, the first
    byte in bits 15 to 8 of word 0.
 2. Write `DBT_ACQ_SUBMIT` with SIZE (0 for 4096 bytes), QoS and mode. The write submits the transfer. DB-1 refuses it
-   (`DBT_STATUS.REFUSED`) while a transfer or a reset is outstanding, in mode 1 without `M1_EN`, and in mode 0 above
-   1024 bytes.
+   (`DBT_STATUS.REFUSED`) while a transfer is prepared or outstanding or a reset is outstanding (`DBT_STATUS.ACQ_STATE`
+   other than idle), in mode 1 without `M1_EN`, and in mode 0 above 1024 bytes. In the idle state it accepts it at any
+   time. While DB-1 is inactive the write has no effect, as has `DBT_COMMAND.ACQ_RESET`.
 3. DB-1 writes the segments into the transmit buffers of subaddresses 11 on (mode 0) or the first two into
    `DBT_CONTROL.M1_SA` (mode 1, the next ones as the RT takes the buffers), then the ATR with the next block count
    (`DBT_COUNTS.ABC`, 1 to 255); `DBT_STATUS.ACQ_STATE` = outstanding. The host leaves the acquisition buffer unchanged

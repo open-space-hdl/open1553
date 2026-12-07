@@ -186,7 +186,7 @@ one block only, in the mode of its DTD.
 | State | Meaning | Next |
 | --- | --- | --- |
 | `AqResetOut_s` | ATR with the reset flag written; waits for the ATC with the reset flag (DB-RS-03) | `AqIdle_s` |
-| `AqIdle_s` | No transfer; the ATR has the reset flag '0' | `AqPrepare_s` at an accepted submit |
+| `AqIdle_s` | No transfer; the ATR has the reset flag '0' | `AqPrepare_s` at an accepted submit, also while the DTC or the ATR is written: the preparation (priority 7, section 6.1) follows those writes (priority 6), so the ATR with the reset flag '0' after a granted reset comes before the segments |
 | `AqPrepare_s` | Segments into the transmit buffers (DB-AQ-02, DB-AQ-03), then the ATR | `AqOutstanding_s`; `AqIdle_s` with the result "double error" (DB-FT-04) |
 | `AqOutstanding_s` | Waits for the ATC with the outstanding block count; in mode 1 feeds the segments | `AqIdle_s` with the result; `AqIdle_s` with "reset" when the ATC grants a reset |
 | any | Reset of the acquisition protocol (DB-RS-02) | `AqResetOut_s` once the reset ATR is written |
@@ -200,7 +200,9 @@ segment two ahead. A taken buffer whose segment was already sent means a refill 
 ### 5.3 Frame synchronization and watch rounds
 
 At `Rt_FrameSync` the protocol control orders the frame round (DB-WA-05), then the evaluation of a pending DTD, then
-the ATC check of an outstanding transfer or reset; `Stat_DbtFrames` counts the pulse. The frame round reads the
+the ATC check of an outstanding transfer or reset; `Stat_DbtFrames` counts the pulse. The ATC check and the count
+need the ATR of the transfer or reset written (no ATR write requested or in progress); a write of the DTC does
+not hold them back. The frame round reads the
 message counts of subaddresses 11 to 26, 27, 28 and 1 receive, in jobs of four listed reads (section 6.1). From the
 frame synchronization to the decision of the evaluation (section 5.1) no watch round runs: the frame round has read the
 counts that a watch round reads, and the collection of the next frame opens only at the decision, so no watch round

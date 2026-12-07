@@ -7,7 +7,7 @@
 -- Description
 ---------------------------------------------------------------------------------------------------
 -- Test sequence of the data block transfer engine of the RT (DB-1): the test cases TC-DB-01 to
--- TC-DB-13 of the verification plan. The BC side of the protocol is the protocol model of tb/; the
+-- TC-DB-14 of the verification plan. The BC side of the protocol is the protocol model of tb/; the
 -- records in the ring are checked against the block record of the architecture (section 4.2).
 --
 -- Documentation: hdl/o1553_dbt/docs/verification_plan.md
@@ -100,6 +100,7 @@ architecture sim of o1553_dbt_tb is
     constant DiReset_c     : std_logic_vector(2 downto 0) := "111";
     constant AqResetOut_c  : std_logic_vector(1 downto 0) := "00";
     constant AqIdle_c      : std_logic_vector(1 downto 0) := "01";
+    constant AqPrepare_c   : std_logic_vector(1 downto 0) := "10";
     constant AqOutst_c     : std_logic_vector(1 downto 0) := "11";
     constant ArCompleted_c : std_logic_vector(2 downto 0) := "001";
     constant ArSuccess_c   : std_logic_vector(2 downto 0) := "010";
@@ -615,18 +616,24 @@ begin
             -- A word of the acquisition buffer with a double error, injected after the submit (written as read)
             dedAt  : integer                      := -1;
             -- True: the procedure ends with the ATC sent, before the frame synchronization that checks it
-            atcEnd : boolean                      := false) is
+            atcEnd : boolean                      := false;
+            -- False: the transfer has been submitted before
+            doSub  : boolean                      := true) is
             variable Exp_v : TbPw_t;
             variable N0_v  : natural;
             variable Wn_v  : natural;
             variable R_v   : std_logic_vector(2 downto 0);
             variable E_v   : std_logic_vector(15 downto 0);
         begin
-            submit(bytes, qos, mode);
+            if doSub then
+                submit(bytes, qos, mode);
+            end if;
             if dedAt >= 0 then
                 TbMem_v.setErr(AqBase_v + dedAt, TbMemDouble);
             end if;
-            wait until TbStatAcqState = AqOutst_c for 5 ms;
+            if TbStatAcqState /= AqOutst_c then
+                wait until TbStatAcqState = AqOutst_c for 5 ms;
+            end if;
             check_value(TbStatAcqState, AqOutst_c, ERROR, tag & ": transfer outstanding");
             Abc_v := tbNextCount(Abc_v);
             Exp_v := dtdOf(bytes, qos, mode, sa, Abc_v);
@@ -702,6 +709,60 @@ begin
             C_v := Frame_v;
             wait for 2 ms;
             check_value(TbStatDistResult, expRes, ERROR, tag & ": result of the evaluation");
+        end procedure;
+
+        -- The reset request of the ATR (DB-RS-02)
+        function resetRequest return TbPw_t is
+            variable P_v : TbPw_t;
+        begin
+            P_v       := TbPwZero_c;
+            P_v.Reset := '1';
+            P_v.Sa    := TbSaData0_c;
+            return P_v;
+        end function;
+
+        -- With the port of DB-1 held and the reset of the acquisition protocol requested, before its ATR is written: an
+        -- ATC with the reset flag and a frame synchronization; the frame not counted (DB-AQ-06), the ATC not read at
+        -- it. The port free again: the ATR shows the reset request, and the ATC is read at the next frame
+        -- synchronization (DB-RS-03)
+        procedure resetBeforeAtr (tag : string) is
+            variable N0_v : natural;
+            variable K_v  : natural;
+        begin
+            check_value(TbStatAcqState, AqResetOut_c, ERROR, tag & ": reset outstanding");
+            tbSendAtc(B_c, Rt_c, resetRequest, Gap_c, Ok_v);
+            check_value(Ok_v, ERROR, tag & ": ATC with the reset flag");
+            K_v   := TbNumFrame;
+            frameQueued;
+            wait until TbNumFrame /= K_v for 1 ms;
+            clk(2);
+            check_value(TbStatFrames, x"00", ERROR, tag & ": frame before the reset ATR not counted");
+            tbWaitSent(B_c, 1 ms);
+            N0_v  := TbNumReset;
+            setLoad;
+            wait for 200 us;
+            check_value(TbStatAcqState, AqResetOut_c, ERROR, tag & ": the ATC not read before the reset ATR");
+            check_value(TbNumReset, N0_v, ERROR, tag & ": no event reset before the reset ATR");
+            expectAtr(resetRequest, tag & ": the reset request");
+            frame;
+            wait for 100 us;
+            check_value(TbStatAcqState, AqIdle_c, ERROR, tag & ": the ATC read at the next frame synchronization");
+            check_value(TbNumReset, N0_v + 1, ERROR, tag & ": event reset");
+            Abc_v := 0;
+        end procedure;
+
+        -- The acquired block Got_v against Blk_v
+        procedure checkAcquired (
+            words : natural;
+            tag   : string) is
+        begin
+
+            for i in 0 to words - 1 loop
+                if Got_v(i) /= Blk_v(i) then
+                    check_value(Got_v(i), Blk_v(i), ERROR, tag & ": acquired word " & to_string(i));
+                end if;
+            end loop;
+
         end procedure;
 
     -- Comment for the style checker: subprograms above, statements below
@@ -1926,6 +1987,35 @@ begin
                     end if;
                 end loop;
 
+                -- The second count of the copy of a mode 1 message read with a double error in two check bits, the
+                -- count itself unchanged (the port held while the message is published, the error injected after the
+                -- status word of the copy and repaired after the count): the message missed, the flag, Stat_DbtLate
+                -- and the event "overflow", the block of QoS '0' incomplete with zeros (DB-FT-03)
+                pulse(TbCmdClr);
+                fillBlock(64, 1143);
+                Dbc_v := tbNextCount(Dbc_v);
+                Dtd_v := dtdOf(128, '0', '1', 11, Dbc_v);
+                N0_v  := TbNumOvf;
+                frame;
+                sendSeg(11, 32, 0);
+                wait for 100 us;
+                setLoad(WordT_c);
+                sendSeg(11, 32, 32);
+                setLoad;
+                waitDbRead(tbDescAddr('0', 11, 1), "mode 1, second count with a double error");
+                TbMem_v.setErr(tbDescAddr('0', 11, 2), TbMemDoubleCheck);
+                waitDbRead(tbDescAddr('0', 11, 2), "mode 1, second count with a double error");
+                TbMem_v.hostWrite(tbDescAddr('0', 11, 2), TbMem_v.hostRead(tbDescAddr('0', 11, 2)));
+                wait for 50 us;
+                check_value(TbStatDed, '1', ERROR, "mode 1, second count with a double error: flag");
+                check_value(TbStatLate, '1', ERROR, "mode 1, second count with a double error: deadline");
+                check_value(TbNumOvf - N0_v, 1, ERROR, "mode 1, second count with a double error: overflow");
+                tbSendDtd(B_c, Rt_c, Dtd_v, Gap_c, Ok_v);
+                evaluate(DiIncompl_c, "mode 1, second count with a double error");
+                frame;
+                expectDtc(tbDtcOf(Dtd_v, '0', '0'), "mode 1, second count with a double error");
+                checkRecord(Dtd_v, '1', '0', C_v, "mode 1, second count with a double error", zeroAt => 32);
+
             elsif run("test_disable") then
 
                 -- TC-DB-11: Cfg_DbtEn falls during the evaluation of a mode 0 block of 130 bytes, swept across the frame
@@ -2099,6 +2189,192 @@ begin
                         check_value(Got_v(i), Blk_v(i), ERROR, "mode 1 buffer in use: acquired word " & to_string(i));
                     end if;
                 end loop;
+
+            elsif run("test_acquisition_cases") then
+                -- TC-DB-14. While DB-1 is inactive a submit and a reset of the acquisition protocol have no effect
+                -- (DB-AQ-01, DB-EN-02)
+                doReset(enable => false);
+                TbCfgAcqSize <= std_logic_vector(to_unsigned(64, 12));
+                TbCfgAcqQos  <= '1';
+                TbCfgAcqMode <= '0';
+                pulse(TbCmdAcqSubmit);
+                pulse(TbCmdAcqReset);
+                check_value(TbStatRefused, '0', ERROR, "inactive after the reset: submit not refused");
+                check_value(TbStatAcqState, AqResetOut_c, ERROR, "inactive after the reset: acquisition state");
+                check_value(TbMem_v.dbtRdCount + TbMem_v.dbtWrCount, 0, ERROR, "inactive after the reset: no request");
+                TbCfgEn      <= '1';
+                o1553WaitHigh(TbStatActive, 10 us, "DB-1 active");
+                wait for 300 us;
+                -- A submit at the grant of the reset, the ATC sent in the frame of a block: at the next frame
+                -- synchronization the evaluation of the block, then the ATC, then the DTC write, then the ATR with the
+                -- reset flag '0'. The port of DB-1 held from the grant on, so that the DTC is being written and that ATR
+                -- is still to come: the submit accepted, and a second submit while the transfer is prepared refused
+                -- (DB-AQ-01); the preparation follows the write of that ATR
+                frame;
+                expectAtr(resetRequest, "submit at the grant: reset request");
+                tbSendAtc(B_c, Rt_c, resetRequest, Gap_c, Ok_v);
+                check_value(Ok_v, ERROR, "submit at the grant: ATC with the reset flag");
+                fillBlock(32, 1699);
+                Dbc_v := tbNextCount(Dbc_v);
+                Dtd_v := dtdOf(64, '1', '0', 11, Dbc_v);
+                tbDistribute(B_c, Rt_c, Blk_v, Dtd_v, Gap_c, Ok_v);
+                check_value(Ok_v, ERROR, "submit at the grant: block distributed");
+                fillBlock(32, 1700);
+
+                for i in 0 to 31 loop
+                    TbMem_v.hostWrite(AqBase_v + i, Blk_v(i));
+                end loop;
+
+                frameQueued;
+                C_v  := Frame_v;
+                wait until TbStatAcqState = AqIdle_c for 1 ms;
+                check_value(TbStatAcqState, AqIdle_c, ERROR, "submit at the grant: reset granted");
+                setLoad(WordT_c);
+                N0_v := TbMem_v.dbtWrCount;
+                pulse(TbCmdAcqSubmit);
+                check_value(TbStatRefused, '0', ERROR, "submit at the grant: accepted");
+                check_value(TbStatAcqState, AqPrepare_c, ERROR, "submit at the grant: preparing");
+                pulse(TbCmdAcqSubmit);
+                check_value(TbStatRefused, '1', ERROR, "second submit while the transfer is prepared: refused");
+                pulse(TbCmdClr);
+                tbWaitSent(B_c, 1 ms);
+                setLoad;
+                wait until TbStatAcqState = AqOutst_c for 5 ms;
+                check_value(TbStatAcqState, AqOutst_c, ERROR, "submit at the grant: transfer outstanding");
+                -- The writes of DB-1 from the submit on: the control word of SA 28T (the end of the ATR write) before the
+                -- first word of the segment in SA 11T
+                N1_v := 0;
+                K_v  := 0;
+
+                for i in N0_v to TbMem_v.dbtWrCount - 1 loop
+                    P_v := TbMem_v.dbtWrAddr(i);
+                    if N1_v = 0 and P_v = tbDescAddr('1', 28, 0) then
+                        N1_v := i + 1;
+                    end if;
+                    if K_v = 0 and P_v >= tbBufAddr('1', 11, 0, 0) and P_v < tbBufAddr('1', 12, 0, 0) then
+                        K_v := i + 1;
+                    end if;
+                end loop;
+
+                check_value(N1_v > 0 and K_v > N1_v, ERROR,
+                            "submit at the grant: the ATR written before the segment (writes " & to_string(N1_v) &
+                            " and " & to_string(K_v) & ")");
+                acquire(64, '1', '0', 11, "submit at the grant", doSub => false);
+                expectDtc(tbDtcOf(Dtd_v, '0', '0'), "submit at the grant");
+                fillBlock(32, 1699);
+                checkRecord(Dtd_v, '0', '0', C_v, "submit at the grant");
+                -- A submit while DB-1 writes the DTC after the evaluation of a block, the port held at the read of the
+                -- control word of SA 27T: accepted (DB-AQ-01)
+                fillBlock(32, 1701);
+                Dbc_v := tbNextCount(Dbc_v);
+                Dtd_v := dtdOf(64, '1', '0', 11, Dbc_v);
+                frame;
+                tbDistribute(B_c, Rt_c, Blk_v, Dtd_v, Gap_c, Ok_v);
+                check_value(Ok_v, ERROR, "submit while the DTC is written: block distributed");
+                fillBlock(32, 1702);
+
+                for i in 0 to 31 loop
+                    TbMem_v.hostWrite(AqBase_v + i, Blk_v(i));
+                end loop;
+
+                frameQueued;
+                C_v := Frame_v;
+                waitDbRead(tbDescAddr('1', 27, 0), "submit while the DTC is written");
+                setLoad(WordT_c);
+                pulse(TbCmdAcqSubmit);
+                check_value(TbStatRefused, '0', ERROR, "submit while the DTC is written: accepted");
+                check_value(TbStatAcqState, AqPrepare_c, ERROR, "submit while the DTC is written: preparing");
+                tbWaitSent(B_c, 1 ms);
+                setLoad;
+                wait until TbStatAcqState = AqOutst_c for 5 ms;
+                check_value(TbStatAcqState, AqOutst_c, ERROR, "submit while the DTC is written: transfer outstanding");
+                -- With that transfer outstanding, the next block distributed and its ATC sent after the frame
+                -- synchronization of its evaluation; the next frame synchronization while DB-1 writes the DTC of that
+                -- evaluation (the port held as before): the frame counted (DB-AQ-06), the ATC read at it (DB-AQ-05)
+                Abc_v      := tbNextCount(Abc_v);
+                frame;
+                expectAtr(dtdOf(64, '1', '0', 11, Abc_v), "frame while the DTC is written: ATR");
+                tbAcquire(B_c, Rt_c, Atr_v, Gap_c, Ok_v, Got_v);
+                check_value(Ok_v, ERROR, "frame while the DTC is written: every segment answered");
+                checkAcquired(32, "frame while the DTC is written");
+                fillBlock(32, 1703);
+                Dbc_v      := tbNextCount(Dbc_v);
+                Dtd2_v     := dtdOf(64, '1', '0', 11, Dbc_v);
+                tbDistribute(B_c, Rt_c, Blk_v, Dtd2_v, Gap_c, Ok_v);
+                check_value(Ok_v, ERROR, "frame while the DTC is written: block distributed");
+                frameQueued;
+                N1_v       := Frame_v;
+                waitDbRead(tbDescAddr('1', 27, 0), "frame while the DTC is written");
+                setLoad(WordT_c);
+                tbWaitSent(B_c, 1 ms);
+                Atc_v      := Atr_v;
+                Atc_v.Flag := '0';
+                tbSendAtc(B_c, Rt_c, Atc_v, Gap_c, Ok_v);
+                check_value(Ok_v, ERROR, "frame while the DTC is written: ATC");
+                N0_v       := to_integer(unsigned(TbStatFrames));
+                P_v        := TbNumAcqDone;
+                K_v        := TbNumFrame;
+                frameQueued;
+                wait until TbNumFrame /= K_v for 1 ms;
+                clk(2);
+                check_value(to_integer(unsigned(TbStatFrames)), N0_v + 1, ERROR, "frame while the DTC is written: counted");
+                tbWaitSent(B_c, 1 ms);
+                setLoad;
+                wait for 100 us;
+                check_value(TbNumAcqDone, P_v + 1, ERROR, "frame while the DTC is written: ATC read at it");
+                check_value(TbStatAcqState, AqIdle_c, ERROR, "frame while the DTC is written: acquisition idle");
+                check_value(TbStatAcqResult(2 downto 0), ArSuccess_c, ERROR, "frame while the DTC is written: result");
+                frame;
+                expectDtc(tbDtcOf(Dtd2_v, '0', '0'), "frame while the DTC is written");
+                fillBlock(32, 1701);
+                checkRecord(Dtd_v, '0', '0', C_v, "submit while the DTC is written", last => false);
+                fillBlock(32, 1703);
+                checkRecord(Dtd2_v, '0', '0', N1_v, "frame while the DTC is written");
+                -- A reset of the acquisition protocol while DB-1 writes the DTC (the port held at the read of the
+                -- control word of SA 27T): the reset ATR waits for that write (DB-RS-02, DB-AQ-06, DB-RS-03)
+                fillBlock(32, 1704);
+                Dbc_v := tbNextCount(Dbc_v);
+                Dtd_v := dtdOf(64, '1', '0', 11, Dbc_v);
+                frame;
+                tbDistribute(B_c, Rt_c, Blk_v, Dtd_v, Gap_c, Ok_v);
+                check_value(Ok_v, ERROR, "reset while the DTC is written: block distributed");
+                frameQueued;
+                C_v   := Frame_v;
+                waitDbRead(tbDescAddr('1', 27, 0), "reset while the DTC is written");
+                setLoad(WordT_c);
+                pulse(TbCmdAcqReset);
+                tbWaitSent(B_c, 1 ms);
+                resetBeforeAtr("reset while the DTC is written");
+                frame;
+                expectDtc(tbDtcOf(Dtd_v, '0', '0'), "reset while the DTC is written");
+                checkRecord(Dtd_v, '0', '0', C_v, "reset while the DTC is written");
+                -- The same while DB-1 writes the reset ATR (the port held at the read of the control word of SA 28T)
+                setLoad(WordT_c);
+                pulse(TbCmdAcqReset);
+                setLoad;
+                waitDbRead(tbDescAddr('1', 28, 0), "reset while its ATR is written");
+                setLoad(WordT_c);
+                resetBeforeAtr("reset while its ATR is written");
+                -- A reset of the acquisition protocol while DB-1 writes the ATR of a transfer (the port held at the read
+                -- of the control word of SA 28T): the end of that write leaves the reset outstanding (DB-RS-02)
+                fillBlock(32, 1705);
+                submit(64, '0', '0');
+                waitDbRead(tbDescAddr('1', 28, 0), "reset while the ATR of a transfer is written");
+                setLoad(WordT_c);
+                pulse(TbCmdAcqReset);
+                resetBeforeAtr("reset while the ATR of a transfer is written");
+                -- DB-1 inactive with the acquisition idle: a submit and a reset of the acquisition protocol have no
+                -- effect (DB-AQ-01, DB-EN-02)
+                TbCfgEn <= '0';
+                wait for 50 us;
+                check_value(TbStatActive, '0', ERROR, "inactive: DB-1 inactive");
+                N0_v    := TbMem_v.dbtRdCount + TbMem_v.dbtWrCount;
+                pulse(TbCmdAcqSubmit);
+                pulse(TbCmdAcqReset);
+                wait for 50 us;
+                check_value(TbStatRefused, '0', ERROR, "inactive: submit not refused");
+                check_value(TbStatAcqState, AqIdle_c, ERROR, "inactive: acquisition state");
+                check_value(TbMem_v.dbtRdCount + TbMem_v.dbtWrCount, N0_v, ERROR, "inactive: no request");
 
             elsif run("test_bench_checks") then
                 -- TC-DB-13: each check of the bench fires, as an expected alert
