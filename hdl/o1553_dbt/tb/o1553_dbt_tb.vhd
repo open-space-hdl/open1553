@@ -1068,6 +1068,142 @@ begin
                 frame;
                 checkRecord(Dtd_v, '0', '0', C_v, "mode 1 messages of the frame before");
 
+                -- A DTD superseded twice while its sequence-locked read waits (the port held after the read of its
+                -- status word): a second DTD into the other buffer, then a message of one word to SA 27 into the buffer
+                -- that the status word names. The second count differs from the first: nothing taken; the last message
+                -- has one word: no DTD (DB-WA-02, DB-WA-03)
+                fillBlock(32, 460);
+                Dbc_v  := tbNextCount(Dbc_v);
+                Dtd_v  := dtdOf(64, '1', '0', 11, Dbc_v);
+                frame;
+                N0_v   := to_integer(unsigned(TbStatWrIdx));
+                setLoad(WordT_c);
+                tbSendDtd(B_c, Rt_c, Dtd_v, Gap_c, Ok_v);
+                setLoad;
+                waitDbRead(tbDescAddr('0', 27, 1), "DTD superseded during its read");
+                setLoad(WordT_c);
+                Dtd2_v := dtdOf(64, '1', '0', 11, tbNextCount(Dbc_v));
+                tbSendDtd(B_c, Rt_c, Dtd2_v, Gap_c, Ok_v);
+                sendSeg(27, 1, 0);
+                setLoad;
+                wait for 200 us;
+                check_value(TbStatDtdPending, '0', ERROR, "DTD superseded during its read: no DTD");
+                frame;
+                wait for 2 ms;
+                check_value(to_integer(unsigned(TbStatWrIdx)), N0_v, ERROR, "DTD superseded during its read: no record");
+                -- Mode 1 on SA 11 with QoS '0': two messages published while the port is held, the first missed (the
+                -- count advanced by two) and the second copied, W words collected (64 bytes): delivered with the flag
+                -- incomplete, the words of the second message (DB-DI-07, DB-TM-04)
+                fillBlock(64, 461);
+                Dbc_v := tbNextCount(Dbc_v);
+                Dtd_v := dtdOf(64, '0', '1', 11, Dbc_v);
+                N0_v  := TbNumOvf;
+                frame;
+                setLoad(WordT_c);
+                sendSeg(11, 32, 32);
+                sendSeg(11, 32, 0);
+                setLoad;
+                wait for 200 us;
+                check_value(TbStatLate, '1', ERROR, "W words with a missed message: deadline missed");
+                check_value(TbNumOvf, N0_v + 1, ERROR, "W words with a missed message: event overflow");
+                tbSendDtd(B_c, Rt_c, Dtd_v, Gap_c, Ok_v);
+                evaluate(DiIncompl_c, "W words with a missed message");
+                frame;
+                expectDtc(tbDtcOf(Dtd_v, '0', '0'), "W words with a missed message");
+                checkRecord(Dtd_v, '1', '0', C_v, "W words with a missed message");
+                pulse(TbCmdClr);
+                -- Mode 1 with QoS '0', an odd SIZE (65 bytes, 33 words) and one message of 32 words: delivered
+                -- incomplete, word 32 zero (DB-DI-07, DB-RG-01)
+                fillBlock(64, 462);
+                Dbc_v := tbNextCount(Dbc_v);
+                Dtd_v := dtdOf(65, '0', '1', 11, Dbc_v);
+                frame;
+                sendSeg(11, 32, 0);
+                tbSendDtd(B_c, Rt_c, Dtd_v, Gap_c, Ok_v);
+                evaluate(DiIncompl_c, "mode 1, odd SIZE, one message short");
+                frame;
+                expectDtc(tbDtcOf(Dtd_v, '0', '0'), "mode 1, odd SIZE, one message short");
+                checkRecord(Dtd_v, '1', '0', C_v, "mode 1, odd SIZE, one message short", zeroAt => 32);
+                -- The DTD of the next frame read before the header of the block of the frame before (DB-DI-01): the port
+                -- held during the last chunk of the copy of the block while the DTD is published; the watch round that
+                -- follows counts it, and DB-1 reads it after the second count of the sequence lock, before the header.
+                -- The port held from that read until the next frame synchronization: its frame round finds the
+                -- evaluation of the frame before still running and the DTD read; that DTD not evaluated, Stat_DbtLate
+                -- and one event "overflow"; the block of the frame before delivered
+                doReset(ringSize => 1536);
+                fillBlock(32, 463);
+                Dbc_v  := tbNextCount(Dbc_v);
+                Dtd_v  := dtdOf(64, '1', '0', 11, Dbc_v);
+                frame;
+                tbDistribute(B_c, Rt_c, Blk_v, Dtd_v, Gap_c, Ok_v);
+                frameQueued;
+                C_v    := Frame_v;
+                waitDbRead(tbBufAddr('0', 11, pubOf(11), 24), "DTD read before the header: last chunk");
+                setLoad(WordT_c);
+                Dbc_v  := tbNextCount(Dbc_v);
+                Dtd2_v := dtdOf(64, '1', '0', 11, Dbc_v);
+                tbSendDtd(B_c, Rt_c, Dtd2_v, Gap_c, Ok_v);
+                N0_v   := TbNumOvf;
+                N1_v   := to_integer(unsigned(TbStatWrIdx));
+                setLoad;
+                waitDbRead(tbDescAddr('0', 27, 1), "DTD read before the header");
+                setLoad(WordT_c);
+                check_value(to_integer(unsigned(TbStatWrIdx)), N1_v, ERROR, "DTD read before the header: header to come");
+                K_v    := TbNumFrame;
+                frameQueued;
+                wait until TbNumFrame /= K_v for 1 ms;
+                check_value(TbNumFrame /= K_v, ERROR, "DTD read before the header: frame synchronization");
+                tbWaitSent(B_c, 1 ms);
+                setLoad;
+                wait for 200 us;
+                check_value(TbStatLate, '1', ERROR, "DTD read before the header: deadline missed");
+                check_value(TbNumOvf, N0_v + 1, ERROR, "DTD read before the header: one event overflow");
+                check_value(TbStatDtdPending, '0', ERROR, "DTD read before the header: not evaluated");
+                check_value(TbStatDistResult, DiDelivered_c, ERROR, "DTD read before the header: block before");
+                frame;
+                wait for 2 ms;
+                check_value(TbStatDistResult, DiDelivered_c, ERROR, "DTD read before the header: no evaluation");
+                expectDtc(tbDtcOf(Dtd_v, '0', '0'), "DTD read before the header: DTC of the block before");
+                fillBlock(32, 463);
+                checkRecord(Dtd_v, '0', '0', C_v, "DTD read before the header: block before");
+                pulse(TbCmdClr);
+                -- A frame synchronization while the evaluation of a mode 0 block of 320 bytes reads the status words of
+                -- its segments (the port held after the first of them): the block delivered, no deadline missed; the
+                -- mode 1 block of the next frame (SA 20) delivered behind it (DB-DI-01, DB-WA-05)
+                doReset(ringSize => 1536, m1En => '1', m1Sa => 20);
+                fillBlock(160, 464);
+                Dbc_v  := tbNextCount(Dbc_v);
+                Dtd_v  := dtdOf(320, '1', '0', 11, Dbc_v);
+                frame;
+                tbDistribute(B_c, Rt_c, Blk_v, Dtd_v, Gap_c, Ok_v);
+                frameQueued;
+                N1_v   := Frame_v;
+                waitDbRead(tbDescAddr('0', 11, 1), "frame during the status words");
+                setLoad(WordT_c);
+                tbWaitSent(B_c, 1 ms);
+                K_v    := TbNumFrame;
+                frameQueued;
+                wait until TbNumFrame /= K_v for 1 ms;
+                check_value(TbNumFrame /= K_v, ERROR, "frame during the status words: frame synchronization");
+                tbWaitSent(B_c, 1 ms);
+                setLoad;
+                wait for 1 ms;
+                check_value(TbStatDistResult, DiDelivered_c, ERROR, "frame during the status words: result");
+                check_value(TbStatLate, '0', ERROR, "frame during the status words: no deadline missed");
+                fillBlock(64, 465);
+                Dbc_v  := tbNextCount(Dbc_v);
+                Dtd2_v := dtdOf(128, '1', '1', 20, Dbc_v);
+                sendSeg(20, 32, 0);
+                sendSeg(20, 32, 32);
+                tbSendDtd(B_c, Rt_c, Dtd2_v, Gap_c, Ok_v);
+                evaluate(DiDelivered_c, "frame during the status words: mode 1 block of the next frame");
+                frame;
+                expectDtc(tbDtcOf(Dtd2_v, '0', '0'), "frame during the status words");
+                fillBlock(160, 464);
+                checkRecord(Dtd_v, '0', '0', N1_v, "frame during the status words: mode 0 block", last => false);
+                fillBlock(64, 465);
+                checkRecord(Dtd2_v, '0', '0', C_v, "frame during the status words: mode 1 block");
+
             elsif run("test_ring") then
                 -- TC-DB-05: records across the end of a ring of 100 words (blocks of 36 words)
                 doReset(ringSize => 100);
@@ -1123,6 +1259,21 @@ begin
                 -- The lost count cleared by the host
                 pulse(TbCmdClr);
                 check_value(TbStatLost, x"0000", ERROR, "lost count cleared");
+
+                -- A mode 1 collection of one word whose record (64 bytes: 36 words) does not fit into the free part of
+                -- the ring (27 words, the mode 0 record still unread): refused, counted (DB-DI-08)
+                fillBlock(32, 522);
+                Dbc_v := tbNextCount(Dbc_v);
+                Dtd_v := dtdOf(64, '0', '1', 11, Dbc_v);
+                N0_v  := TbNumOvf;
+                frame;
+                sendSeg(11, 1, 0);
+                tbSendDtd(B_c, Rt_c, Dtd_v, Gap_c, Ok_v);
+                evaluate(DiRingFull_c, "collection that fits, record without space");
+                check_value(TbStatLost, x"0001", ERROR, "collection that fits, record without space: lost count");
+                check_value(TbNumOvf, N0_v + 1, ERROR, "collection that fits, record without space: event overflow");
+                check_value(to_integer(unsigned(TbStatWrIdx)), 36, ERROR,
+                            "collection that fits, record without space: write index");
                 -- A ring of the largest size
                 doReset(ringSize => 8192);
                 fillBlock(32, 530);
@@ -1287,6 +1438,12 @@ begin
                 sendSeg(1, 1, 0);
                 wait for 200 us;
                 check_value(TbStatAcqState, AqIdle_c, ERROR, "no reset services command: idle");
+                -- The reset services command in broadcast: not taken (I29)
+                Blk_v(0) := x"0000";
+                Blk_v(1) := x"0001";
+                sendSeg(1, 2, 0, rt => 31);
+                wait for 200 us;
+                check_value(TbStatAcqState, AqIdle_c, ERROR, "reset services command in broadcast: idle");
                 -- Mode code 8 after a mode 1 message of the frame has been copied: the collection discarded and that
                 -- message not taken again; the block of the messages after the reset delivered (DB-RS-01)
                 doReset(m1En => '1', m1Sa => 11);
@@ -1687,8 +1844,9 @@ begin
                 -- TC-DB-10
                 doReset(m1En => '1', m1Sa => 11);
 
-                -- A word of the DTD, the message count and the status word of SA 27: not acted on (DB-FT-03)
-                for e in 0 to 2 loop
+                -- Word 1 of the DTD, the message count, the status word of SA 27 and word 0 of the DTD: not acted on
+                -- (DB-FT-03)
+                for e in 0 to 3 loop
                     fillBlock(32, 1100 + e);
                     Dbc_v := tbNextCount(Dbc_v);
                     Dtd_v := dtdOf(64, '1', '0', 11, Dbc_v);
@@ -1700,8 +1858,10 @@ begin
                         TbMem_v.setErr(tbBufAddr('0', 27, pubOf(27), 1), TbMemDouble);
                     elsif e = 1 then
                         TbMem_v.setErr(tbDescAddr('0', 27, 2), TbMemDouble);
-                    else
+                    elsif e = 2 then
                         TbMem_v.setErr(tbDescAddr('0', 27, 1), TbMemDouble);
+                    else
+                        TbMem_v.setErr(tbBufAddr('0', 27, pubOf(27), 0), TbMemDouble);
                     end if;
                     setLoad;
                     wait for 100 us;
@@ -1715,8 +1875,11 @@ begin
                                           TbMem_v.hostRead(tbBufAddr('0', 27, pubOf(27), 1)));
                     elsif e = 1 then
                         TbMem_v.hostWrite(tbDescAddr('0', 27, 2), TbMem_v.hostRead(tbDescAddr('0', 27, 2)));
-                    else
+                    elsif e = 2 then
                         TbMem_v.hostWrite(tbDescAddr('0', 27, 1), TbMem_v.hostRead(tbDescAddr('0', 27, 1)));
+                    else
+                        TbMem_v.hostWrite(tbBufAddr('0', 27, pubOf(27), 0),
+                                          TbMem_v.hostRead(tbBufAddr('0', 27, pubOf(27), 0)));
                     end if;
                     if e = 1 then
                         evaluate(DiDelivered_c, "repaired message count");
@@ -1729,6 +1892,29 @@ begin
                         expectNoRecord("double error " & to_string(e) & " of SA 27");
                     end if;
                 end loop;
+
+                -- The second count of the sequence-locked read of a DTD read with a double error in two check bits, the
+                -- count itself unchanged (the error injected after the status word of the read and repaired after the
+                -- count): not acted on, the flag (DB-FT-03)
+                fillBlock(32, 1104);
+                Dbc_v := tbNextCount(Dbc_v);
+                Dtd_v := dtdOf(64, '1', '0', 11, Dbc_v);
+                frame;
+                sendSeg(11, 32, 0);
+                setLoad(WordT_c);
+                tbSendDtd(B_c, Rt_c, Dtd_v, Gap_c, Ok_v);
+                setLoad;
+                waitDbRead(tbDescAddr('0', 27, 1), "second count of the DTD read");
+                TbMem_v.setErr(tbDescAddr('0', 27, 2), TbMemDoubleCheck);
+                waitDbRead(tbDescAddr('0', 27, 2), "second count of the DTD read");
+                TbMem_v.hostWrite(tbDescAddr('0', 27, 2), TbMem_v.hostRead(tbDescAddr('0', 27, 2)));
+                wait for 100 us;
+                check_value(TbStatDed, '1', ERROR, "second count of the DTD read with a double error: flag");
+                check_value(TbStatDtdPending, '0', ERROR, "second count of the DTD read with a double error: no DTD");
+                pulse(TbCmdClr);
+                frame;
+                wait for 2 ms;
+                expectNoRecord("second count of the DTD read with a double error");
 
                 -- A word of a mode 0 segment and of a mode 1 message: written as read, the record marked
                 for m in 0 to 1 loop
@@ -2363,6 +2549,36 @@ begin
                 setLoad(WordT_c);
                 pulse(TbCmdAcqReset);
                 resetBeforeAtr("reset while the ATR of a transfer is written");
+                -- An ATC with the reset flag '0' and block count 0 while the reset is outstanding: ignored (DB-RS-03)
+                pulse(TbCmdAcqReset);
+                wait for 200 us;
+                Atc_v    := TbPwZero_c;
+                Atc_v.Sa := TbSaData0_c;
+                N0_v     := TbNumAcqDone;
+                N1_v     := TbNumReset;
+                tbSendAtc(B_c, Rt_c, Atc_v, Gap_c, Ok_v);
+                check_value(Ok_v, ERROR, "ATC without the reset flag while the reset is outstanding: answered");
+                frame;
+                wait for 100 us;
+                check_value(TbStatAcqState, AqResetOut_c, ERROR,
+                            "ATC without the reset flag while the reset is outstanding: reset outstanding");
+                check_value(TbNumAcqDone, N0_v, ERROR, "ATC without the reset flag: no event acquisition done");
+                check_value(TbNumReset, N1_v, ERROR, "ATC without the reset flag: no event reset");
+                acqStart("after the ATC without the reset flag");
+                -- Stat_DbtFrames saturates at 255 (DB-AQ-06): a transfer outstanding over 256 frame synchronizations
+                fillBlock(1, 1707);
+                submit(2, '0', '0');
+                wait until TbStatAcqState = AqOutst_c for 5 ms;
+
+                for f in 1 to 256 loop
+                    frame;
+                    if f >= 254 then
+                        check_value(to_integer(unsigned(TbStatFrames)), minimum(f, 255), ERROR,
+                                    "frames since the ATR after " & to_string(f) & " frame synchronizations");
+                    end if;
+                end loop;
+
+                acquire(2, '0', '0', 11, "after 256 frame synchronizations", doSub => false);
                 -- DB-1 inactive with the acquisition idle: a submit and a reset of the acquisition protocol have no
                 -- effect (DB-AQ-01, DB-EN-02)
                 TbCfgEn <= '0';
