@@ -1009,8 +1009,9 @@ The host submits a block for acquisition by the BC:
 1. Write the `W` words of the block into the acquisition buffer at `DBT_ACQ_BASE` through the memory window, the first
    byte in bits 15 to 8 of word 0.
 2. Write `DBT_ACQ_SUBMIT` with SIZE (0 for 4096 bytes), QoS and mode. The write submits the transfer. DB-1 refuses it
-   (`DBT_STATUS.REFUSED`) while a transfer or a reset is outstanding, in mode 1 without `M1_EN`, and in mode 0 above
-   1024 bytes.
+   (`DBT_STATUS.REFUSED`) while a transfer is prepared or outstanding or a reset is outstanding (`DBT_STATUS.ACQ_STATE`
+   other than idle), in mode 1 without `M1_EN`, and in mode 0 above 1024 bytes. In the idle state it accepts it at any
+   time. While DB-1 is inactive the write has no effect, as has `DBT_COMMAND.ACQ_RESET`.
 3. DB-1 writes the segments into the transmit buffers of subaddresses 11 on (mode 0) or the first two into
    `DBT_CONTROL.M1_SA` (mode 1, the next ones as the RT takes the buffers), then the ATR with the next block count
    (`DBT_COUNTS.ABC`, 1 to 255); `DBT_STATUS.ACQ_STATE` = outstanding. The host leaves the acquisition buffer unchanged
@@ -1034,7 +1035,7 @@ outstanding ends it with the result "reset".
 | --- | --- | --- |
 | `DBT_STATUS.LATE`, event `DBT_OVERFLOW` | A deadline of DB-1 was missed: a message to a data block subaddress superseded before DB-1 took its words, a mode 1 transmit buffer taken by the RT before its segment was written, or a DTD whose frame synchronization came while the evaluation of the frame before still ran (not evaluated). It does not happen within the integration constraints of section 9 | Check the bus profile against section 9; clear with `DBT_COMMAND.CLR` |
 | `DBT_LOST`, event `DBT_OVERFLOW` | A block did not fit into the ring (saturating count) | Read the ring faster or enlarge it; clear with `DBT_COMMAND.CLR` |
-| `DBT_STATUS.DED` | DB-1 read a word with a double error: a DTD or ATC word, word 1 of subaddress 1, a message count or a receive status word (not acted on), a word of a block (written as read, the record flag "double error"), a word of the acquisition buffer (before the ATR: the transfer ends with the result "double error"; after it: written as read, `ACQ_RESULT` bit 11), or a control word (written with the new selection and its other bits '0': the host enables the event record and the interrupt of that subaddress again). The EDAC monitor counts every such read in `ECC_PROTOCOL` (section 7) | Clear with `DBT_COMMAND.CLR` |
+| `DBT_STATUS.DED` | DB-1 read a protocol word with a double error: a DTD or ATC word, word 1 of subaddress 1, a message count or a receive status word (not acted on), or a control word (written with the new selection and its other bits '0': the host enables the event record and the interrupt of that subaddress again). A word of a block read with a double error is written as read and gives the record flag "double error" (section 6.20); a word of the acquisition buffer gives the result "double error" before the ATR (the transfer ends) and `ACQ_RESULT` bit 11 after it (written as read); neither sets `DED`. The EDAC monitor counts every read with a double error in `ECC_PROTOCOL` (section 7) | Clear with `DBT_COMMAND.CLR` |
 | `DBT_STATUS.REFUSED` | A submit was refused (section 6.21) | Clear with `DBT_COMMAND.CLR` |
 
 ## 7. Protection scope

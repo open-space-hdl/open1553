@@ -2,20 +2,19 @@
 
 ## 1. Test results
 
-Run with GHDL 6.1.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 in the CI of the repository on commit 7415082
-(run 47682325587: six jobs of `python run.py -p 4 --xunit-xml results.xml` that together run the 501 tests of the
-repository): 501 passed, 0 skipped; the tests of `o1553_dbt_tb` below. The synthesis check (`python
-lint/synth_check.py`, 87 configurations, 0 failed) ran in the same CI run. During their development the test cases
-extended for the code coverage of release 0.4.0 (TC-DB-08, TC-DB-09, TC-DB-10, TC-DB-12) also passed with GHDL 6.0.0
-in each of their configurations, TC-DB-09 on 7415082. The faults of the first table of section 7 ran on 3edcb04, and
-those that TC-DB-05 and TC-DB-09 find again on b14e136, whose testbench differs from 3edcb04 only in these two test
+Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit a5158a0 (2026-12-07, `python run.py -p 1
+"*o1553_dbt_tb*"`): the 47 tests of `o1553_dbt_tb` below, 47 passed, 0 skipped. TC-DB-14 and the case of TC-DB-10
+added with it (a double error in the second count of a mode 1 copy) fail with the RTL of commit 6e773c4, before the
+fixes of [#51](https://github.com/open-space-hdl/open1553/issues/51) and
+[#52](https://github.com/open-space-hdl/open1553/issues/52). The faults of the first table of section 7 ran on 3edcb04,
+and those that TC-DB-05 and TC-DB-09 find again on b14e136, whose testbench differs from 3edcb04 only in these two test
 cases; the faults of the second table ran on 165e4c7, the two faults of the held frame round of TC-DB-09 (the copy of
 a message that the frame round counted and the wait for it at the decision) on 7415082, whose testbench differs from
-165e4c7 only in TC-DB-09.
+165e4c7 only in TC-DB-09; the faults of the third table ran on a5158a0.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
-| `o1553_dbt_tb` | 46 (13 test cases in `c100`; TC-DB-01, TC-DB-02 and TC-DB-06 also in `c16`, `c20_bm`, `c400`, `c100_l1`, `c100_l8`, `c16_l8` and `c20_bm_l8`; TC-DB-05, TC-DB-08 and TC-DB-10 also in `c100_l1`, `c100_l8` and `c16_l8`; TC-DB-09 in `c16`, `c20_bm`, `c16_l8` and `c20_bm_l8` only) | 46 |
+| `o1553_dbt_tb` | 47 (14 test cases in `c100`; TC-DB-01, TC-DB-02 and TC-DB-06 also in `c16`, `c20_bm`, `c400`, `c100_l1`, `c100_l8`, `c16_l8` and `c20_bm_l8`; TC-DB-05, TC-DB-08 and TC-DB-10 also in `c100_l1`, `c100_l8` and `c16_l8`; TC-DB-09 in `c16`, `c20_bm`, `c16_l8` and `c20_bm_l8` only) | 47 |
 
 Every test runs under the VUnit watchdog of 2000 ms of simulated time.
 
@@ -45,6 +44,8 @@ Findings of the verification and their resolution:
 | The lost count saturates at 2^16 - 1 refused blocks (DB-RG-04); a test needs 65535 refused blocks, about 6.6 s of bus time | The saturation rests on design analysis: `o1553_dbt_rt` increments the count only below 0xFFFF; the fault "no saturation" is listed in section 7 as not detected by a test |
 | The code coverage review of release 0.4.0 (QuestaSim, statements and branches) found reachable paths that no test exercised: double errors in the message counts, status words, control words and protocol words read by the rounds, the evaluation, the copy of mode 1 messages, the preparation of an acquisition and the switch of its mode 1 buffer; a mode 1 count that advances by two before a copy; the RT taking a mode 1 transmit buffer before its segment is selected; the refill of a buffer while the RT sends it; a mode 1 message counted by a frame round that finds the evaluation of the frame before still undecided; the end of a collection unknown at the decision; mode code 8 after a copied message; writes of the DTC, the ATR and a segment that wait while the RT sends their buffer | A test for each (TC-DB-08, TC-DB-09, TC-DB-10, TC-DB-12); the faults of the second table of section 7 prove their checks |
 | One of these tests found that a receive status word read with a double error was decoded before its flag was evaluated: its word count (bits 6 to 1) went into a variable of range 0 to 32, and a word count of 33 to 63 stopped the simulation with a range error (TC-DB-10: the status word of a mode 1 message of 32 words, read as 33). No effect in hardware, where such a word is not taken | The word count is limited to 32 when it is read, in the copy of a mode 1 message and in the sequence-locked read of the DTD, the ATC and word 1 of SA 1. A word without a double error carries the count that the RT wrote with its publication, 1 to 32 (`o1553_rt` architecture section 4.1), so the limit changes no decision for it; in the sequence-locked read the word count is only compared with 2 (`= 2`, `>= 2`), which gives the same result for 32 and for 33 to 63. The other conversions of a memory word into an integer in the RTL of the core fit their range or are only compared: in `o1553_dbt_rt` the word count of the status words of the evaluation (compared with the segment size), the subaddress of a DTD (compared) and the message counts (16-bit arithmetic); in `o1553_bc_seq` the start time of a slot (20 bits into a range of 2^20) and the RT address of a command word (index of a vector of 32). `o1553_rt_mem` had the same conversion of the receive status word ([#48](https://github.com/open-space-hdl/open1553/issues/48), corrected in the same release) |
+| The review of the conditions of the code coverage of release 0.4.0 found that a submit in the idle acquisition state was refused while DB-1 wrote the DTC or the ATR, or while the ATR with the reset flag '0' after a granted reset was still to come, against DB-AQ-01, and that a write of the DTC held back the count of the frames of an outstanding transfer or reset (DB-AQ-06) and the check of the ATC at the end of a frame round (DB-AQ-05): all three took any write of the DTC or the ATR as a write of the ATR ([#51](https://github.com/open-space-hdl/open1553/issues/51)) | A submit is accepted whenever the acquisition is idle; its preparation follows the writes of the DTC and the ATR by priority, so the ATR after a granted reset comes before the segments (architecture section 5.2). The frame count and the ATC check need only the ATR of the request written (architecture section 5.3). TC-DB-14 tests each case with the port of DB-1 held at a chosen request and fails on the earlier RTL |
+| A test of this review found that the copy of a mode 1 message did not set `Stat_DbtDed` for a double error in its second count, against DB-FT-03 ([#52](https://github.com/open-space-hdl/open1553/issues/52)). The next watch round reads the count with the same double error and sets the flag, unless the RT or the host writes the count before it | The copy sets the flag, as every other read of a message count does. TC-DB-10 injects the double error into two check bits (the word unchanged, an option of the memory model) and repairs the word after the read |
 
 ## 3. Timing checks
 
@@ -183,6 +184,25 @@ Faults of the code coverage review of release 0.4.0, inserted the same way, each
 | Protocol control | Word of a DTD, an ATC or a reset services command read with a double error not flagged | TC-DB-10 |
 | Protocol control | Word count of the status word read by the copy of a mode 1 message without the limit to 32 | TC-DB-10 (range error) |
 | Protocol control | Word count of the status word of a sequence-locked read without the limit to 32 | TC-DB-10 (range error) |
+
+Faults of the fixes of [#51](https://github.com/open-space-hdl/open1553/issues/51) and
+[#52](https://github.com/open-space-hdl/open1553/issues/52), inserted the same way, each failing the test case listed
+in `c100`; 12 of 12 detected:
+
+| Block | Fault | Failing test case |
+| --- | --- | --- |
+| Protocol control | Submit refused while an ATR write is requested | TC-DB-14 |
+| Protocol control | Submit refused while a write of the DTC or the ATR is in progress | TC-DB-14 |
+| Protocol control | Frame synchronization not counted while the DTC is written | TC-DB-14 |
+| Protocol control | ATC not read at a frame round that ends while the DTC is written | TC-DB-14 |
+| Protocol control | ATR taken as written while its write is only requested | TC-DB-14 |
+| Protocol control | ATR taken as written while it is being written | TC-DB-14 |
+| Protocol control | End of the ATR write of a transfer makes it outstanding after a reset of the acquisition protocol | TC-DB-14 |
+| Protocol control | Submit acts while DB-1 is inactive | TC-DB-14 |
+| Protocol control | Reset command of the host acts while DB-1 is inactive | TC-DB-14 |
+| Protocol control | Submit accepted while a transfer is prepared | TC-DB-14 |
+| Protocol control | Second count of a mode 1 copy read with a double error not flagged | TC-DB-10 |
+| Protocol control | Second count of a mode 1 copy read with a double error taken when its data are unchanged | TC-DB-10 |
 
 Two faults cannot fail any test:
 

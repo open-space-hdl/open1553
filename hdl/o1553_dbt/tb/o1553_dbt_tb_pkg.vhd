@@ -119,8 +119,9 @@ package o1553_dbt_tb_pkg is
         addr : natural;
         seed : natural) return std_logic_vector;
 
-    -- Error injection of the memory model
-    type TbMemErr_t is (TbMemOk, TbMemSingle, TbMemDouble);
+    -- Error injection of the memory model: a double error returns the word with bits 1 and 0 inverted, a double
+    -- error in two check bits the word unchanged, both with the double error flag
+    type TbMemErr_t is (TbMemOk, TbMemSingle, TbMemDouble, TbMemDoubleCheck);
 
     constant TbMemWords_c : positive := 8192;
     constant TbMemLog_c   : positive := 16384;
@@ -321,6 +322,8 @@ package body o1553_dbt_tb_pkg is
             if Err_v(addr) = TbMemDouble then
                 data := Mem_v(addr) xor x"0003";
                 ded  := '1';
+            elsif Err_v(addr) = TbMemDoubleCheck then
+                ded := '1';
             end if;
         end procedure;
 

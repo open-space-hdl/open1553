@@ -90,7 +90,7 @@ Terms used below:
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |
-| DB-AQ-01 | The command `Cmd_DbtAcqSubmit` with `Cfg_DbtAcqSize`, `Cfg_DbtAcqQos` and `Cfg_DbtAcqMode` shall start an acquisition transfer of the `W` words at `Cfg_DbtAcqBase` when no transfer and no reset is outstanding, the mode is supported (mode 1 only with `Cfg_DbtM1En` = '1') and in mode 0 `B` is at most 1024. Otherwise it shall be refused: no memory request, `Stat_DbtRefused` set. | ECSS 8.6.2.2b, f |
+| DB-AQ-01 | While DB-1 is active, the command `Cmd_DbtAcqSubmit` with `Cfg_DbtAcqSize`, `Cfg_DbtAcqQos` and `Cfg_DbtAcqMode` shall start an acquisition transfer of the `W` words at `Cfg_DbtAcqBase` when no transfer is being prepared or outstanding and no reset is outstanding, the mode is supported (mode 1 only with `Cfg_DbtM1En` = '1') and in mode 0 `B` is at most 1024; a write of the DTC or the ATR in progress or still to come shall not refuse it, and the transfer starts once that write has ended. Otherwise it shall be refused: no memory request, `Stat_DbtRefused` set. While DB-1 is not active, `Cmd_DbtAcqSubmit` and `Cmd_DbtAcqReset` shall have no effect (DB-EN-02): no memory request, the state and `Stat_DbtRefused` unchanged. | ECSS 8.6.2.2b, f |
 | DB-AQ-02 | In mode 0 DB-1 shall write segment `k` into a transmit buffer of subaddress 11 + `k` and select it, for every segment, before it writes the ATR (buffer switch of D9). | ECSS 8.6.2.2b, g, h, i |
 | DB-AQ-03 | In mode 1 DB-1 shall write the first segment into a transmit buffer of the mode 1 subaddress and select it, and the second segment into its other buffer, before it writes the ATR. When the RT has taken the selected buffer for a transmit message of the subaddress (`Stat_TxInUsePend` = '0'), DB-1 shall select the buffer with the next segment; when that message has ended, it shall write the segment after the next one into the buffer that the RT took. | ECSS 8.6.2.2b, j, k, l |
 | DB-AQ-04 | DB-1 shall then write the ATR into subaddress 28 transmit with the buffer switch of D9 (consistent pair): reset flag '0', QoS and mode of the transfer, SA 11 in mode 0 or the mode 1 subaddress in mode 1, SIZE, and the next acquisition block count: 1 after a reset, otherwise the count before plus 1, 1 after 255. The transfer is then outstanding. | ECSS 8.6.2.2c, d, e |
@@ -211,7 +211,7 @@ consistent only as DB-1 writes them (D32).
 | Block of QoS '0' with missing bytes | Correctly received bytes against SIZE | Delivered with the flag "incomplete" |
 | Ring full | Free words against the record length | Not delivered, DTC kept, lost count, event "overflow" |
 | Deadline missed | Buffer taken before its segment, receive count advanced by two | `Stat_DbtLate`, event "overflow" |
-| Submit while a transfer or a reset is outstanding, or of an unsupported mode | State and configuration | Refused, `Stat_DbtRefused` |
+| Submit while a transfer is being prepared or outstanding or a reset is outstanding, or of an unsupported mode | State and configuration | Refused, `Stat_DbtRefused` |
 | ATC with another block count | Block count | Ignored |
 | Double error in a protocol word, count or status word | ECC flag of the read | Not acted on, `Stat_DbtDed` |
 | Double error in a block word | ECC flag of the read | Written as read, flag "double error" |
