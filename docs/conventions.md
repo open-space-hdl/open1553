@@ -43,7 +43,7 @@ document. This page lists the rules and the few Open1553-specific additions.
 - The design must be synthesizable in a technology-independent way: `python lint/synth_check.py` elaborates the core
   top level with the synthesis of GHDL (after `python run.py --compile`) at the generic values of the verification
   report of the core and fails on errors and inferred latches; inconsistent configurations must stop with the
-  message of the core. It runs in CI after the regression once the core top level exists.
+  message of the core. It runs in CI beside the regression.
 - Generic ranges are verified: every value of a generic that changes the structure is simulated, the ends of every
   numeric range are at least synthesised, other values are excluded by an assertion or listed as unverified; the
   verification report of the core has the table. `to_01` and other simulation-only functions are not used in RTL.

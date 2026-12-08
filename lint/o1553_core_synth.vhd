@@ -33,7 +33,8 @@ entity o1553_core_synth is
         EccPipeline_g      : natural  := 1;
         IncludeBc_g        : boolean  := false;
         AllowOpenProfile_g : boolean  := false;
-        IncludeBm_g        : boolean  := false
+        IncludeBm_g        : boolean  := false;
+        IncludeDbt_g       : boolean  := false
     );
     port (
         Clk               : in    std_logic;
@@ -96,7 +97,8 @@ begin
             EccPipeline_g      => EccPipeline_g,
             IncludeBc_g        => IncludeBc_g,
             AllowOpenProfile_g => AllowOpenProfile_g,
-            IncludeBm_g        => IncludeBm_g
+            IncludeBm_g        => IncludeBm_g,
+            IncludeDbt_g       => IncludeDbt_g
         )
         port map (
             Clk               => Clk,

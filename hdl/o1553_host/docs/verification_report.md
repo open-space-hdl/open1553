@@ -2,30 +2,33 @@
 
 ## 1. Test results
 
-Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit a94fd09 (register map 0.3, the memory
-port of the BM): `python run.py -p 1 --xunit-xml results.xml "*.o1553_host_tb.*"`, the 54 tests of `o1553_host_tb`
-below, 54 passed, 0 skipped. `python run.py --compile` and `python lint/synth_check.py` (69 configurations, 0 failed)
-ran on the same commit.
+Run with GHDL 6.0.0 (mcode), VUnit 5.0.0.dev7 and UVVM 2026.03.20 on commit 24133a6 (register map 0.4, the memory
+port of DB-1): `python run.py -p 2 --xunit-xml results.xml`, 501 tests of the repository, 501 passed,
+0 skipped; the 62 tests of `o1553_host_tb` below. `python run.py --compile` and `python lint/synth_check.py` (87
+configurations, 0 failed) ran on the same commit.
 
-The regression of release 0.3.0 (a2724fb, register map 0.3) passes in GHDL, 424 of 424 tests, 0 skipped, and in
-QuestaSim with code coverage and in the optimised run without it, 424 of 424 tests each, 0 skipped. The run with code
-coverage took `o1553_bm_tb` and `o1553_core_tb` on a2724fb and the other testbenches on 42a9d29, which differs from
-a2724fb only in `hdl/o1553_bm` ([coverage](../../../docs/coverage.md), section 2); section 6 gives the code coverage.
+The regression of release 0.4.0 (8fc166f, register map 0.4) passes in GHDL 6.0.0, 502 of 502 tests, 0 skipped, in the CI
+of the repository (run 47884597635 on 16b5f4d, whose files are those of 8fc166f), and in QuestaSim with code coverage on
+8fc166f, 502 of 502 tests, 0 skipped (2026-12-07 to 2026-12-08, [coverage](../../../docs/coverage.md), section 2);
+section 6 gives the code coverage.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
-| `o1553_host_tb` | 54 (16 test cases in `c100`; 7 of them also in `c16`, `c400`, `l2`, `l7` and `p1`; `test_scrub_pacer` in `p1`; `test_bc_registers` also in `c100_bc`, `test_bm_registers` also in `c100_bm`) | 54 |
+| `o1553_host_tb` | 62 (18 test cases in `c100`; 8 of them also in `c16`, `c400`, `l2`, `l7` and `p1`; `test_scrub_pacer` in `p1`; `test_bc_registers` also in `c100_bc`, `test_bm_registers` also in `c100_bm`, `test_dbt_registers` also in `c100_dbt`) | 62 |
 
 ## 2. Summary
 
-All test cases pass; every one of the 54 requirements of the specification is covered by a test case
+All test cases pass; every one of the 63 requirements of the specification is covered by a test case
 ([compliance matrix](../../../docs/compliance.md)). In every test the requester model checks that each request of
 the protocol engine is accepted within one cycle and each read response comes `MemLatency` cycles after its
 acceptance with the data and the double error flag of the reference model, and in TC-HI-14 the requester model of
 the BC port checks the same for the BC: a request of the BC is accepted at once or after one cycle in which the RT
 makes no request, and every response comes on the port of its read. In TC-HI-16 the requester model of the BM port
 checks the same for the BM: no request of the BM is accepted in a cycle with a request of the RT or the BC, none
-waits two consecutive cycles without such a request, and every response comes on the port of its read. VSG reports
+waits two consecutive cycles without such a request, and every response comes on the port of its read. In TC-HI-18
+the requester model of the port of DB-1 checks the same for DB-1, the engine of the lowest priority: no request of
+DB-1 is accepted in a cycle with a request of the RT or the BM, none waits in a cycle in which neither the host access,
+the RT nor the BM takes the memory, and every response comes on the port of its read. VSG reports
 no errors and no warnings. The host interface synthesises with `ghdl --synth` without latches in the configurations
 of section 5.
 
@@ -60,6 +63,9 @@ Measured at the ports in the test cases, in clock cycles:
 | Read response to the BC | `MemLatency` cycles after the acceptance, on its own port (HI-MEM-05) | every response in that cycle, none on the other port, none for a withdrawn request (requester models, all configurations) |
 | Wait of a request of the RT while the BM requests in every cycle | at most one cycle (HI-MEM-02, HI-MEM-07) | 1404 to 1927 requests of the RT per configuration in TC-HI-16, longest wait 1 cycle |
 | Wait of a request of the BM | accepted in the first cycle in which neither the host access nor the RT takes the memory (HI-MEM-07) | 7886 to 9564 requests of the BM per configuration, 690 to 720 of them withdrawn while waiting; none accepted in a cycle with a request of the RT or the BC, none waited two cycles without one; runs of up to 11 reads and up to 86 writes accepted without a pause of the requests |
+| Wait of a request of the RT while DB-1 requests in every cycle | at most one cycle (HI-MEM-02, HI-MEM-08) | 1618 to 2144 requests of the RT per configuration in TC-HI-18, longest wait 1 cycle |
+| Wait of a request of DB-1 | accepted in the first cycle in which neither the host access, the RT, the BC nor the BM takes the memory (HI-MEM-08) | 5050 to 6873 requests of DB-1 per configuration, 794 to 825 of them withdrawn while waiting |
+| Read response to DB-1 | `MemLatency` cycles after the acceptance, on its own port (HI-MEM-08) | every response in that cycle, none on another port, none for a withdrawn request (requester models, all configurations) |
 | Read response to the BM | `MemLatency` cycles after the acceptance, on its own port (HI-MEM-07) | every response in that cycle, none on another port, none for a withdrawn request (requester models, all configurations) |
 
 ## 4. Functional coverage
@@ -75,7 +81,7 @@ cycle of the clear" of three interrupt flags (justified below the table):
 | `FLAG` | Every flag set and cleared (TC-HI-08, TC-HI-09, TC-HI-10, TC-HI-13, TC-HI-15); set in the cycle of the clear for `RECORD`, `LOG_OVF`, `TIME_SYNC`, `FRAME_SYNC`, `RESET_REQ`, `SELF_TEST`, `BIT` (TC-HI-10), the ten flags of the BC (TC-HI-15) and the three flags of the BM (TC-HI-17) |
 | `LATENCY` | `MemLatency` 2 (`l2`), 3 (`c100`, `c16`, `c400`, `p1`), 7 (`l7`) |
 | `WAIT` | Protocol requests accepted at once and after one wait cycle (TC-HI-07) |
-| `ENGINES` | RT and BC request in one cycle, the BC behind the host access and behind the RT, responses of the RT and the BC in consecutive cycles while a host read of the memory window is in flight, a withdrawn request of the BC, responses of the BC after its withdrawn request (TC-HI-14, all configurations); the BM behind the host access, behind the RT and behind the BC, responses of the RT and the BM in consecutive cycles, a withdrawn request of the BM, responses of the BM after its withdrawn request (TC-HI-16, all configurations); each checked by the testbench |
+| `ENGINES` | RT and BC request in one cycle, the BC behind the host access and behind the RT, responses of the RT and the BC in consecutive cycles while a host read of the memory window is in flight, a withdrawn request of the BC, responses of the BC after its withdrawn request (TC-HI-14, all configurations); the BM behind the host access, behind the RT and behind the BC, responses of the RT and the BM in consecutive cycles, a withdrawn request of the BM, responses of the BM after its withdrawn request (TC-HI-16, all configurations); DB-1 behind the host access, behind the RT and behind the BM, responses of the RT and DB-1 in consecutive cycles, a withdrawn request of DB-1, responses of DB-1 after its withdrawn request (TC-HI-18, all configurations); each checked by the testbench |
 
 The bin "set in the cycle of the clear" of `ECC_SEC`, `ECC_DED` and `SCRUB_OVR` is not aligned with a write by the
 testbench: their events come from the EDAC monitor and the scrubber, not from a port. All ten flags are updated by one
@@ -92,10 +98,11 @@ fault "clear wins over an event" fails TC-HI-10 (section 7).
 | `ScrubPeriod_g` | 0.0 or at least 1 ms | 0.0, 1 ms | 0.0, 1 ms; 999 us stops with the message of HI-CF-03 |
 | `IncludeBc_g`, `AllowOpenProfile_g` | false, true | false, true (`c100_bc`) | in the synthesis of `o1553_core` |
 | `IncludeBm_g` | false, true | false, true (`c100_bm`) | in the synthesis of `o1553_core` |
+| `IncludeDbt_g` | false, true | false, true (`c100_dbt`) | in the synthesis of `o1553_core` |
 
 ## 6. Code coverage
 
-Statement, branch and state machine coverage of release 0.3.0 is collected with QuestaSim and reported in
+Statement, branch and state machine coverage of release 0.4.0 is collected with QuestaSim and reported in
 [docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss.
 
 ## 7. Checks of the testbench
@@ -109,7 +116,8 @@ of TC-HI-05 it fails, and so do the held `Cfg_AddrCheck` and `Cfg_HealthSet` add
 map 0.2 and the memory port of the BC the 62 faults ran again on f498f9e (62 of 62), together with 13 faults of
 the BC paths (12 of 13; the last one is equivalent, see the note after the table). With register map 0.3 and the
 memory port of the BM, 12 faults of the BM paths ran on a94fd09: 11 of 12; the twelfth, the writes of the BM marked
-as reads in the owner register, is equivalent (note after the table).
+as reads in the owner register, is equivalent (note after the table). With register map 0.4 and the memory port of
+DB-1, 10 faults of the paths of DB-1 ran on 8f2917c: 10 of 10.
 
 | Block | Fault | Failing test case |
 | --- | --- | --- |
@@ -198,6 +206,16 @@ as reads in the owner register, is equivalent (note after the table).
 | Register file | BM_LEVEL set by the overflow event | TC-HI-17 |
 | Register file | CORE_STATUS.BM_INCLUDED constant '0' | TC-HI-17 (c100_bm) |
 | Register file | BM_STATUS.ACTIVE not shown | TC-HI-17 |
+| Buffer memory | DB-1 above the BM in the arbiter | TC-HI-18 |
+| Buffer memory | Reads of DB-1 answered on the port of the BM | TC-HI-18 |
+| Buffer memory | Errors of the reads of DB-1 not counted as protocol reads | TC-HI-18 |
+| Buffer memory | Double error flag not passed to DB-1 | TC-HI-18 |
+| Register file | DBT_CONTROL.M1_EN not writable | TC-HI-19 |
+| Register file | No submit at a write of DBT_ACQ_SUBMIT | TC-HI-19 |
+| Register file | QoS and mode of the submit swapped | TC-HI-19 |
+| Register file | DBT_STATUS.LATE not shown | TC-HI-19 |
+| Register file | DBT_OVERFLOW set by the event of a block | TC-HI-19 |
+| Register file | CORE_STATUS.DBT_INCLUDED constant '0' | TC-HI-19 (c100_dbt) |
 
 A write of the BC or the BM marked as a read in the owner register passes every test, since no behaviour depends on
 it: the owner bits act only together with the read valid of the RAM for the same access, and a write gives none, so

@@ -115,6 +115,15 @@ package o1553_rt_tb_pkg is
     -- Error injection of the memory model
     type TbMemErr_t is (TbMemOk, TbMemSingle, TbMemDouble);
 
+    -- Bits that a double error flips in the data returned with it: the default, and a set of patterns that together
+    -- flip every bit of a word (in a receive status word: buffer, word count, broadcast flag and the bits '0')
+    constant TbDedDefault_c : std_logic_vector(15 downto 0) := x"8001";
+
+    type TbDedPatterns_t is array (0 to 7) of std_logic_vector(15 downto 0);
+
+    constant TbDedPatterns_c : TbDedPatterns_t := (x"0003", x"000C", x"0030", x"00C0", x"0300", x"0C00", x"3000",
+                                                   x"C000");
+
     -- Wait cycles of the memory port: none, 0 or 1 at random, 1 for every request
     type TbMemWait_t is (TbWaitNone, TbWaitRandom, TbWaitAlways);
 
@@ -150,6 +159,9 @@ package o1553_rt_tb_pkg is
         procedure setErr (
             addr : natural;
             err  : TbMemErr_t);
+
+        -- The bits that every double error flips from now on (TbDedDefault_c after clear)
+        procedure setDedPattern (pattern : std_logic_vector(15 downto 0));
 
         procedure setWait (mode : TbMemWait_t);
 
@@ -288,6 +300,7 @@ package body o1553_rt_tb_pkg is
         variable RdTime_v : TbTimeLog_t;
         -- Status word of a descriptor written since its last count write (index T/R x 32 + subaddress)
         variable StWr_v   : TbBoolArr64_t;
+        variable DedPat_v : std_logic_vector(15 downto 0) := TbDedDefault_c;
 
         procedure clear (seed : natural) is
         begin
@@ -305,10 +318,11 @@ package body o1553_rt_tb_pkg is
                 Mem_v(a) := x"FFFF";
             end loop;
 
-            Wait_v  := TbWaitNone;
-            StWr_v  := (others => false);
-            WrCnt_v := 0;
-            RdCnt_v := 0;
+            Wait_v   := TbWaitNone;
+            StWr_v   := (others => false);
+            DedPat_v := TbDedDefault_c;
+            WrCnt_v  := 0;
+            RdCnt_v  := 0;
         end procedure;
 
         procedure hostWrite (
@@ -328,6 +342,11 @@ package body o1553_rt_tb_pkg is
             err  : TbMemErr_t) is
         begin
             Err_v(addr) := err;
+        end procedure;
+
+        procedure setDedPattern (pattern : std_logic_vector(15 downto 0)) is
+        begin
+            DedPat_v := pattern;
         end procedure;
 
         procedure setWait (mode : TbMemWait_t) is
@@ -354,7 +373,7 @@ package body o1553_rt_tb_pkg is
                 -- The decoder corrects the word
                 sec := '1';
             elsif Err_v(addr) = TbMemDouble then
-                data := Mem_v(addr) xor x"8001";
+                data := Mem_v(addr) xor DedPat_v;
                 ded  := '1';
             end if;
             if RdCnt_v < TbMemLog_c then

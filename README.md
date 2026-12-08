@@ -12,24 +12,27 @@ with scrubbing).
 ## Status
 
 **Technology readiness level: TRL 3** (fully verified by simulation) for the remote terminal (phase a), the bus
-controller (phase b) and the bus monitor (phase c): the bus interface `o1553_codec`, the remote terminal `o1553_rt`,
-the bus controller `o1553_bc`, the bus monitor `o1553_bm`, the host interface `o1553_host` and the core top level
-`o1553_core`, each with its specification, architecture, verification plan and verification report. The 424 tests of
-the testbenches pass in GHDL and in QuestaSim, with and without code coverage. They run the RT protocol on both buses
-against bus models written from the standards (the mode codes, the response and time-out timing, RT to RT transfers,
-superseding commands, invalid words and gaps, shut-down transmitters), the BC with its communication frames, time
-synchronization, message lists and every message format against a remote terminal model, with no-response, late and
-invalid responses, and the BM on the traffic of both buses with deviations of the words and their timing, its filter
-table and its ring, each record checked word by word against the words on the bus; the role change between RT and BC
-with an injected role error; the programming sequences of the user guide on the host port; and single and double bit
-errors injected into the buffer memory. Code coverage is closed or every remaining miss is justified
-([coverage](docs/coverage.md)). The [compliance matrix](docs/compliance.md) assigns every clause of both standards to
-a building block of the architecture or marks it out of scope, and traces every clause in the scope of the remote
-terminal, the bus controller and the bus monitor to its requirements and test cases. The core has not been tested on
-hardware and has no flight heritage; see [what the levels mean](https://openspacehdl.org/trl/) and the steps to the
-next level in the [roadmap](docs/roadmap.md#technology-readiness). The [user guide](docs/user_guide.md) describes the
-integration, the programming sequences of the host and the conformance. The data block transfer engines follow in
-phase d.
+controller (phase b), the bus monitor (phase c) and the data block transfer engine of the RT (phase d): the bus
+interface `o1553_codec`, the remote terminal `o1553_rt`, the bus controller `o1553_bc`, the bus monitor `o1553_bm`, the
+data block transfer engine `o1553_dbt`, the host interface `o1553_host` and the core top level `o1553_core`, each with
+its specification, architecture, verification plan and verification report. The 502 tests of the testbenches pass in
+GHDL and in QuestaSim. They run the RT protocol on both buses against bus models written from the standards (the mode
+codes, the response and time-out timing, RT to RT transfers, superseding commands, invalid words and gaps, shut-down
+transmitters), the BC with its communication frames, time synchronization, message lists and every message format
+against a remote terminal model, with no-response, late and invalid responses, and the BM on the traffic of both buses
+with deviations of the words and their timing, its filter table and its ring, each record checked word by word against
+the words on the bus; the data block transfer engine of the RT against a model of the BC side of the protocol, with
+blocks of mode 0 and mode 1 distributed and acquired at the rates and deadlines of the standard under the memory load of
+the configuration, the resets of the protocol and double errors in its words; the role change between RT and BC with an
+injected role error; the programming sequences of the user guide on the host port; and single and double bit errors
+injected into the buffer memory. Code coverage is closed or every remaining miss is justified
+([coverage](docs/coverage.md)). The [compliance matrix](docs/compliance.md) assigns every clause of both standards to a
+building block of the architecture or marks it out of scope, and traces every clause in the scope of the remote
+terminal, the bus controller, the bus monitor and the data block transfer engine of the RT to its requirements and test
+cases. The core has not been tested on hardware and has no flight heritage; see [what the levels
+mean](https://openspacehdl.org/trl/) and the steps to the next level in the
+[roadmap](docs/roadmap.md#technology-readiness). The [user guide](docs/user_guide.md) describes the integration, the
+programming sequences of the host and the conformance. The data block transfer engine of the BC follows in phase e.
 
 ## Documentation
 
@@ -64,7 +67,7 @@ open1553/
 ## Running the tests
 
 Prerequisites: Python 3, [GHDL](https://github.com/ghdl/ghdl) on the `PATH` and the Python packages of
-`requirements.txt`.
+`requirements.txt`; for QuestaSim, `vsim` on the `PATH` or `VUNIT_MODELSIM_PATH` set to its directory.
 
 ```shell
 git submodule update --init
@@ -83,6 +86,7 @@ Checks besides the regression:
 ```shell
 python lint/lint.py                 # VSG, no errors and no warnings
 python run.py --compile-order       # compile_order.txt; the CI fails when the file changes
+python tools/ci_shard.py --check    # every test in exactly one of the shards of the CI regression
 python -m mkdocs build -f tools/docs/mkdocs.yml  # documentation website, fails on broken links
 ```
 

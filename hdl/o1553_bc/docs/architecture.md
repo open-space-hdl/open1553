@@ -159,7 +159,7 @@ Example: 100 descriptors with 16 data words each take 1600 + 3200 words; with li
 | 1 | host | Command word 1 (the receive command of an RT to RT transfer) |
 | 2 | host | Command word 2 of an RT to RT transfer (the transmit command), or the data word of a receive mode command |
 | 3 | host | 12 to 0: word address of the data buffers |
-| 4 to 7 | host | Reserved, '0' (data block transfer, phase d) |
+| 4 to 7 | host | Reserved, '0' (data block transfer, phase e) |
 | 8: result | BC | 3 to 0: result code (section 4.7); 4: bus used ('1' = B); 5: exception (BC-RV-04); 6: buffer (receive: published, transmit: sent); 12 to 7: data words transferred, 0 to 32; 13: started late; 14: not sent; 15: '0' |
 | 9 | BC | Status word of the RT of command word 1, or of the transmitting RT of an RT to RT transfer; 0 when none was received |
 | 10 | BC | Status word of the receiving RT of an RT to RT transfer, otherwise 0 |

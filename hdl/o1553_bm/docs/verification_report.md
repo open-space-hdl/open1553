@@ -16,10 +16,10 @@ section 7 ran on f60a69d and a50268b.
 | --- | --- | --- |
 | `o1553_bm_tb` | 48 (17 test cases in `c100`; TC-BM-01, TC-BM-02, TC-BM-03 and TC-BM-10 also in `c16`, `c16_s4`, `c400`, `c100_l1`, `c100_l8` and `c16_l8`; TC-BM-11 also in `c100_l1`, `c100_l8` and `c16_l8`; TC-BM-15 also in `c100_l1`, `c100_l8`, `c16` and `c16_l8`) | 48 |
 
-The regression of release 0.3.0 (a2724fb) passes in GHDL, 424 of 424 tests, 0 skipped, and in QuestaSim with code
-coverage and in the optimised run without it, 424 of 424 tests each, 0 skipped. The run with code coverage took
-`o1553_bm_tb` and `o1553_core_tb` on a2724fb and the other testbenches on 42a9d29, which differs from a2724fb only in
-`hdl/o1553_bm` ([coverage](../../../docs/coverage.md), section 2); section 6 gives the code coverage.
+The regression of release 0.4.0 (8fc166f) passes in GHDL 6.0.0, 502 of 502 tests, 0 skipped, in the CI of the repository
+(run 47884597635 on 16b5f4d, whose files are those of 8fc166f), and in QuestaSim with code coverage on 8fc166f, 502 of
+502 tests, 0 skipped (2026-12-07 to 2026-12-08, [coverage](../../../docs/coverage.md), section 2); section 6 gives the
+code coverage.
 
 ## 2. Summary
 
@@ -87,7 +87,7 @@ Every bin of the coverpoints of the verification plan (section 5) is reached, an
 
 ## 6. Code coverage
 
-Statement, branch and state machine coverage of release 0.3.0 is collected with QuestaSim and reported in
+Statement, branch and state machine coverage of release 0.4.0 is collected with QuestaSim and reported in
 [docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss. The recovery branches
 of the state machines are marked as excluded (`coverage off`), since they cannot be reached through the ports.
 

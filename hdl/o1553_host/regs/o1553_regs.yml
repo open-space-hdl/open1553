@@ -16,14 +16,14 @@
 #   RC   read only; the read clears the counters
 # A reset value written as text depends on generics; status fields have none.
 
-id: 0x15530003
+id: 0x15530004
 
 registers:
   - name: ID
     offset: 0x0000
     description: Identification of the core and version of the register map
     fields:
-      - {name: VERSION, bits: "15:0", access: RO, reset: 0x0003, description: "Version of the register map: 0.3"}
+      - {name: VERSION, bits: "15:0", access: RO, reset: 0x0004, description: "Version of the register map: 0.4"}
       - {name: IDENT, bits: "31:16", access: RO, reset: 0x1553, description: Identification of Open1553}
 
   - name: CONTROL
@@ -137,6 +137,7 @@ registers:
       - {name: BC_INCLUDED, bits: "1", access: RO, description: "The core includes the BC (IncludeBc_g)"}
       - {name: OPEN_PROFILE, bits: "2", access: RO, description: "The open profile of the BC can be selected (AllowOpenProfile_g)"}
       - {name: BM_INCLUDED, bits: "3", access: RO, description: "The core includes the BM (IncludeBm_g)"}
+      - {name: DBT_INCLUDED, bits: "4", access: RO, description: "The core includes the data block transfer engine (IncludeDbt_g)"}
 
   - name: TIME_TAG
     offset: 0x003C
@@ -183,12 +184,17 @@ registers:
       - {name: BM_RECORD, bits: "20", access: W1C, reset: 0, description: "BM: a record with its interrupt bit was written (Ev_BmRecord)"}
       - {name: BM_OVERFLOW, bits: "21", access: W1C, reset: 0, description: "BM: a record was lost (Ev_BmOverflow)"}
       - {name: BM_LEVEL, bits: "22", access: W1C, reset: 0, description: "BM: the unread words of the ring reached BM_IRQ_LEVEL (Ev_BmLevel)"}
+      - {name: DBT_BLOCK, bits: "23", access: W1C, reset: 0, description: "DB-1: a block was delivered into the ring (Ev_DbtBlock)"}
+      - {name: DBT_LENGTH_ERROR, bits: "24", access: W1C, reset: 0, description: "DB-1: a block of QoS 1 was not delivered for its length (Ev_DbtLengthError)"}
+      - {name: DBT_ACQ_DONE, bits: "25", access: W1C, reset: 0, description: "DB-1: an acquisition transfer ended, result in DBT_STATUS (Ev_DbtAcqDone)"}
+      - {name: DBT_RESET, bits: "26", access: W1C, reset: 0, description: "DB-1: a DTD with the reset flag was evaluated, or the BC granted the acquisition reset (Ev_DbtReset)"}
+      - {name: DBT_OVERFLOW, bits: "27", access: W1C, reset: 0, description: "DB-1: a block did not fit into the ring, or a deadline was missed (Ev_DbtOverflow)"}
 
   - name: IRQ_ENABLE
     offset: 0x004C
     description: Interrupt enables, one per flag of IRQ_FLAGS
     fields:
-      - {name: ENABLE, bits: "22:0", access: RW, reset: 0, description: Enable of the flag with the same bit}
+      - {name: ENABLE, bits: "27:0", access: RW, reset: 0, description: Enable of the flag with the same bit}
 
   - name: SYNC_DATA
     offset: 0x0050
@@ -384,3 +390,83 @@ registers:
     description: Records lost by the BM
     fields:
       - {name: LOST, bits: "15:0", access: RO, description: "Lost count, saturating (Stat_BmLost)"}
+
+  - name: DBT_CONTROL
+    offset: 0x00C8
+    description: Configuration of DB-1, the data block transfer engine of the RT; M1_EN and M1_SA taken at activation
+    fields:
+      - {name: EN, bits: "0", access: RW, reset: 0, description: "DB-1 enabled (Cfg_DbtEn)"}
+      - {name: M1_EN, bits: "1", access: RW, reset: 0, description: "Mode 1 supported (Cfg_DbtM1En)"}
+      - {name: M1_SA, bits: "12:8", access: RW, reset: 11, description: "The mode 1 subaddress, 11 to 26 (Cfg_DbtM1Sa)"}
+
+  - name: DBT_COMMAND
+    offset: 0x00CC
+    description: Commands of DB-1
+    fields:
+      - {name: ACQ_RESET, bits: "0", access: W1, reset: 0, description: "Reset the acquisition protocol (Cmd_DbtAcqReset)"}
+      - {name: CLR, bits: "1", access: W1, reset: 0, description: "Clear DBT_LOST and DBT_STATUS.LATE, DED and REFUSED (Cmd_DbtClr)"}
+
+  - name: DBT_RING_BASE
+    offset: 0x00D0
+    description: First memory word of the ring of DB-1, taken at the activation
+    fields:
+      - {name: BASE, bits: "12:0", access: RW, reset: 0x0200, description: "Word address (Cfg_DbtRingBase)"}
+
+  - name: DBT_RING_SIZE
+    offset: 0x00D4
+    description: Size of the ring of DB-1 in words, taken at the activation
+    fields:
+      - {name: SIZE, bits: "13:0", access: RW, reset: 1024, description: "Ring size (Cfg_DbtRingSize), bounded to 64 to 8192"}
+
+  - name: DBT_READ_INDEX
+    offset: 0x00D8
+    description: Read index of the ring of DB-1, kept by the host, in ring words from the base
+    fields:
+      - {name: RD_IDX, bits: "12:0", access: RW, reset: 0, description: "Read index (Cfg_DbtRdIdx)"}
+
+  - name: DBT_ACQ_BASE
+    offset: 0x00DC
+    description: First memory word of the acquisition buffer, taken at the activation
+    fields:
+      - {name: BASE, bits: "12:0", access: RW, reset: 0x0600, description: "Word address (Cfg_DbtAcqBase)"}
+
+  - name: DBT_ACQ_SUBMIT
+    offset: 0x00E0
+    description: Acquisition transfer to submit; a write submits it (Cmd_DbtAcqSubmit) with the fields written
+    fields:
+      - {name: SIZE, bits: "11:0", access: RW, reset: 0, description: "Number of bytes, 0 for 4096 (Cfg_DbtAcqSize)"}
+      - {name: QOS, bits: "12", access: RW, reset: 0, description: "Quality of service (Cfg_DbtAcqQos)"}
+      - {name: MODE, bits: "13", access: RW, reset: 0, description: "Mode: 0 flat, 1 deep (Cfg_DbtAcqMode)"}
+
+  - name: DBT_STATUS
+    offset: 0x00E4
+    description: State of DB-1
+    fields:
+      - {name: ACTIVE, bits: "0", access: RO, description: "DB-1 is active (Stat_DbtActive)"}
+      - {name: DTD_PENDING, bits: "1", access: RO, description: "A DTD waits for the frame synchronization (Stat_DbtDtdPending)"}
+      - {name: DIST_RESULT, bits: "4:2", access: RO, description: "Result of the last evaluation: 0 none, 1 delivered, 2 delivered incomplete, 3 length error, 4 ring full, 5 no new data, 6 unsupported, 7 reset (Stat_DbtDistResult)"}
+      - {name: ACQ_STATE, bits: "6:5", access: RO, description: "Acquisition: 0 reset outstanding, 1 idle, 2 preparing, 3 outstanding (Stat_DbtAcqState)"}
+      - {name: ACQ_RESULT, bits: "11:8", access: RO, description: "Bits 10 to 8 the result of the last transfer: 0 none, 1 completed, 2 successful, 3 unsuccessful, 4 reset, 5 double error; bit 11 a double error after the ATR (Stat_DbtAcqResult)"}
+      - {name: LATE, bits: "12", access: RO, description: "A deadline was missed; until DBT_COMMAND.CLR (Stat_DbtLate)"}
+      - {name: DED, bits: "13", access: RO, description: "A double error was read; until DBT_COMMAND.CLR (Stat_DbtDed)"}
+      - {name: REFUSED, bits: "14", access: RO, description: "A submit was refused; until DBT_COMMAND.CLR (Stat_DbtRefused)"}
+
+  - name: DBT_COUNTS
+    offset: 0x00E8
+    description: Block counts of DB-1
+    fields:
+      - {name: DTC_COUNT, bits: "7:0", access: RO, description: "Block count of the DTC (Stat_DbtDtcCount)"}
+      - {name: ABC, bits: "15:8", access: RO, description: "Block count of the ATR (Stat_DbtAbc)"}
+      - {name: FRAMES, bits: "23:16", access: RO, description: "Frame synchronizations since the ATR of the outstanding transfer or reset, saturating (Stat_DbtFrames)"}
+
+  - name: DBT_WRITE_INDEX
+    offset: 0x00EC
+    description: Write index of the ring of DB-1, in ring words from the base
+    fields:
+      - {name: WR_IDX, bits: "12:0", access: RO, description: "Write index (Stat_DbtWrIdx)"}
+
+  - name: DBT_LOST
+    offset: 0x00F0
+    description: Blocks of DB-1 that did not fit into the ring
+    fields:
+      - {name: LOST, bits: "15:0", access: RO, description: "Lost count, saturating (Stat_DbtLost)"}

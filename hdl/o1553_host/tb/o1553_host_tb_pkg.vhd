@@ -239,6 +239,49 @@ package o1553_host_tb_pkg is
     signal TbCovEngBmWdr  : boolean := false;
     signal TbCovEngBmTail : boolean := false;
 
+    -- Requester model of the memory port of DB-1 (harness): generated traffic in the word addresses Lo to Hi
+    -- Shapes: the jobs of o1553_dbt (1 to 4 listed reads in consecutive cycles, the copy of 8 words with up to 4
+    --         reads ahead of the writes, 2 to 8 writes, the read and write of a control word), each followed by 0 to
+    --         12 free cycles
+    -- Hog: a read or a write in every cycle without end
+    -- With TbDbtWithdraw, a request that waits is withdrawn in one of four cases, as DB-1 does when it becomes
+    -- inactive, and the model then makes no request for MemLatency + 4 cycles while its reads in flight return
+    type TbDbtMode_t is (TbDbtOff, TbDbtShapes, TbDbtHog);
+
+    signal TbDbtMode       : TbDbtMode_t := TbDbtOff;
+    signal TbDbtLo         : natural     := 0;
+    signal TbDbtHi         : natural     := TbMemWords_c - 1;
+    signal TbDbtWithdraw   : boolean     := false;
+    -- Requests accepted, responses received, responses outstanding, requests withdrawn; generation idle
+    signal TbDbtAcc        : natural := 0;
+    signal TbDbtRsp        : natural := 0;
+    signal TbDbtOut        : natural := 0;
+    signal TbDbtWdr        : natural := 0;
+    signal TbDbtIdle       : boolean := true;
+    -- Longest run of reads and of writes accepted while the request stayed valid, most reads in flight
+    signal TbDbtRunMax     : natural := 0;
+    signal TbDbtWrRunMax   : natural := 0;
+    signal TbDbtOutMax     : natural := 0;
+    -- Directed request of the test sequence to the port of DB-1 (toggle TbDbtDirReq; the model toggles TbDbtDirAck)
+    signal TbDbtDirReq     : boolean                       := false;
+    signal TbDbtDirAddr    : natural                       := 0;
+    signal TbDbtDirWrite   : std_logic                     := '0';
+    signal TbDbtDirData    : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbDbtDirAck     : boolean                       := false;
+    signal TbDbtDirRspData : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbDbtDirRspDed  : std_logic                     := '0';
+    signal TbDbtDed        : natural                       := 0;
+
+    -- Coverpoint ENGINES of DB-1: DB-1 waiting behind the host access (no request of the RT, the BC or the BM),
+    -- behind the RT, behind the BM, responses of the RT and DB-1 in consecutive cycles, a request of DB-1 withdrawn,
+    -- a response of DB-1 after its withdrawn request
+    signal TbCovEngDbtHost : boolean := false;
+    signal TbCovEngDbtRt   : boolean := false;
+    signal TbCovEngDbtBm   : boolean := false;
+    signal TbCovEngDbtRsp  : boolean := false;
+    signal TbCovEngDbtWdr  : boolean := false;
+    signal TbCovEngDbtTail : boolean := false;
+
     -- Configuration and command outputs of the BC registers
     signal TbCfgBcProfile     : std_logic_vector(1 downto 0);
     signal TbCfgBcTimeSync    : std_logic;
@@ -293,6 +336,40 @@ package o1553_host_tb_pkg is
     signal TbStatBmLost   : std_logic_vector(15 downto 0) := (others => '0');
     signal TbStatBmSeq    : std_logic_vector(15 downto 0) := (others => '0');
     signal TbEvBm         : std_logic_vector(2 downto 0)  := (others => '0');
+
+    -- Configuration and command outputs of the registers of DB-1; command pulses counted by the harness (bit 0
+    -- submit, 1 reset of the acquisition protocol, 2 clear: cycles active, rising edges); the fields of
+    -- DBT_ACQ_SUBMIT (SIZE, QOS, MODE) as the configuration outputs drive them in the cycle of the submit pulse
+    signal TbCfgDbtEn       : std_logic;
+    signal TbCfgDbtM1En     : std_logic;
+    signal TbCfgDbtM1Sa     : std_logic_vector(4 downto 0);
+    signal TbCfgDbtRingBase : std_logic_vector(12 downto 0);
+    signal TbCfgDbtRingSize : std_logic_vector(13 downto 0);
+    signal TbCfgDbtRdIdx    : std_logic_vector(12 downto 0);
+    signal TbCfgDbtAcqBase  : std_logic_vector(12 downto 0);
+    signal TbCfgDbtAcqSize  : std_logic_vector(11 downto 0);
+    signal TbCfgDbtAcqQos   : std_logic;
+    signal TbCfgDbtAcqMode  : std_logic;
+    signal TbCmdDbt         : std_logic_vector(2 downto 0);
+    signal TbCmdDbtCyc      : TbNatArr_t(0 to 2)            := (others => 0);
+    signal TbCmdDbtPls      : TbNatArr_t(0 to 2)            := (others => 0);
+    signal TbDbtSubmitted   : std_logic_vector(13 downto 0) := (others => '0');
+
+    -- State inputs and events of DB-1, driven by the test sequence (events: bit i sets the flag of IRQ bit 23 + i)
+    signal TbStatDbtActive    : std_logic                     := '0';
+    signal TbStatDbtDtdPend   : std_logic                     := '0';
+    signal TbStatDbtDistRes   : std_logic_vector(2 downto 0)  := (others => '0');
+    signal TbStatDbtAcqState  : std_logic_vector(1 downto 0)  := (others => '0');
+    signal TbStatDbtAcqResult : std_logic_vector(3 downto 0)  := (others => '0');
+    signal TbStatDbtLate      : std_logic                     := '0';
+    signal TbStatDbtDed       : std_logic                     := '0';
+    signal TbStatDbtRefused   : std_logic                     := '0';
+    signal TbStatDbtDtcCount  : std_logic_vector(7 downto 0)  := (others => '0');
+    signal TbStatDbtAbc       : std_logic_vector(7 downto 0)  := (others => '0');
+    signal TbStatDbtFrames    : std_logic_vector(7 downto 0)  := (others => '0');
+    signal TbStatDbtWrIdx     : std_logic_vector(12 downto 0) := (others => '0');
+    signal TbStatDbtLost      : std_logic_vector(15 downto 0) := (others => '0');
+    signal TbEvDbt            : std_logic_vector(4 downto 0)  := (others => '0');
 
     -- Default word of the illegal command tables at word address 0x0100 to 0x01FF (specification section 6)
     function tbTableDefault (addr : natural) return std_logic_vector;

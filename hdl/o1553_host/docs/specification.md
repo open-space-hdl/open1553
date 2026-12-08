@@ -20,7 +20,8 @@ and the time base of the core.
 The module connects to the AXI4-Lite master of the host, to `o1553_rt` (memory port, event log, time tag,
 configuration, state and indications), to `o1553_bc` (memory port, event log, time tag, configuration, commands,
 state and events; register map 0.2), to `o1553_bm` (memory port, time tag, configuration, command, state and events;
-register map 0.3) and to `o1553_codec` (bus configuration and bus state). All blocks run
+register map 0.3), to `o1553_dbt` (memory port, configuration, commands, state and events; register map 0.4) and to
+`o1553_codec` (bus configuration and bus state). All blocks run
 in `Clk`; only the reset input is asynchronous. Clause references: MIL = MIL-STD-1553B (Notice 2), ECSS =
 ECSS-E-ST-50-13C. The architecture decisions (D) and interpretations (I) are those of the core
 [architecture](../../../docs/architecture.md), section 6; the memory map is that of `o1553_rt` (architecture section
@@ -28,8 +29,8 @@ ECSS-E-ST-50-13C. The architecture decisions (D) and interpretations (I) are tho
 
 Terms used below:
 
-- Protocol engine: a block that accesses the buffer memory for the bus protocol: the RT, the BC and the BM, each
-  through a memory port of its own (D8, D20, D30).
+- Protocol engine: a block that accesses the buffer memory for the bus protocol: the RT, the BC, the BM and the data
+  block transfer engine of the RT (DB-1 of `o1553_dbt`), each through a memory port of its own (D8, D20, D30, D31).
 - Memory window: the upper half of the address space of the host port, one 16-bit memory word per 32-bit location.
 - Record: one entry of the event log of `o1553_rt` (8 words in the buffer memory).
 
@@ -51,6 +52,8 @@ Terms used below:
 | HI-IF-10 | The host interface shall drive the configuration and command inputs of `o1553_bc` from its registers and take its state outputs and events. | (D20) |
 | HI-IF-11 | The host interface shall provide a third memory port, that of the BM (`BmMem_*`), with the stream, the responses and the latency of HI-IF-02. | (D8, D30) |
 | HI-IF-12 | The host interface shall drive the configuration and command inputs of `o1553_bm` from its registers and take its state outputs and events. | (D27, D30) |
+| HI-IF-13 | The host interface shall provide a fourth memory port, that of DB-1 (`DbtMem_*`), with the stream, the responses and the latency of HI-IF-02. | (D8, D31) |
+| HI-IF-14 | The host interface shall drive the configuration and command inputs of `o1553_dbt` from its registers and take its state outputs and events. | (D31 to D35) |
 
 ### 2.2 Host port
 
@@ -73,6 +76,7 @@ Terms used below:
 | HI-MEM-05 | The host interface shall carry the owner of every read (host, RT or BC) to its response and deliver the response only to that owner, also when the owner presents no further request or another port is granted in the cycle of the response. | (D20) |
 | HI-MEM-06 | The memory port of the BC shall have the priority below the RT and above the initialisation. A request of the RT shall still be accepted within one wait cycle (HI-MEM-02) whatever the BC requests; a request of the BC shall be accepted in the cycle in which it is presented or in the next cycle while the RT makes no request. A request that the BC withdraws before it is accepted shall make no access. | (D8, D20) |
 | HI-MEM-07 | The memory port of the BM shall have the priority below the BC and above the initialisation, and the response of every read of the BM shall go to the BM only, as HI-MEM-05 states. A request of the RT shall still be accepted within one wait cycle (HI-MEM-02) whatever the BM requests; a request of the BM shall be accepted in the first cycle in which neither the host access, the RT nor the BC takes the memory. A request that the BM withdraws before it is accepted shall make no access. | (D8, D30) |
+| HI-MEM-08 | The memory port of DB-1 shall have the priority below the BM and above the initialisation, and the response of every read of DB-1 shall go to DB-1 only, as HI-MEM-05 states. A request of the RT shall still be accepted within one wait cycle (HI-MEM-02) whatever DB-1 requests; a request of DB-1 shall be accepted in the first cycle in which neither the host access, the RT, the BC nor the BM takes the memory. A request that DB-1 withdraws before it is accepted shall make no access. | (D8, D31) |
 
 ### 2.4 Register file
 
@@ -89,6 +93,9 @@ Terms used below:
 | HI-RF-09 | The BM configuration fields (`BM_CONTROL`, `BM_TIMEOUT`, `BM_RING_BASE`, `BM_RING_SIZE`, `BM_FILTER_BASE`, `BM_READ_INDEX`, `BM_IRQ_LEVEL`) shall drive the configuration inputs of `o1553_bm` with the reset values of the architecture (section 3.3); `BM_TIMEOUT` shall reset to 18.0 us in clock cycles. | (D27, D29, D30) |
 | HI-RF-10 | A write of '1' to `BM_COMMAND.LOST_CLR` shall give a one-cycle pulse on `Cmd_BmLostClr` of `o1553_bm`. | (D29) |
 | HI-RF-11 | `BM_STATUS`, `BM_WRITE_INDEX` and `BM_LOST` shall show the state outputs of `o1553_bm`: active, sequence number, write index, lost count. `CORE_STATUS.BM_INCLUDED` shall show the generic `IncludeBm_g`. | (D27, D29) |
+| HI-RF-12 | The configuration fields of DB-1 (`DBT_CONTROL`, `DBT_RING_BASE`, `DBT_RING_SIZE`, `DBT_READ_INDEX`, `DBT_ACQ_BASE`, `DBT_ACQ_SUBMIT`) shall drive the configuration inputs of `o1553_dbt` with the reset values of the architecture (section 3.3). | (D31, D34, D35) |
+| HI-RF-13 | A write of '1' to a field of `DBT_COMMAND` shall give a one-cycle pulse on its command input of `o1553_dbt`: reset of the acquisition protocol, clear. Every write of `DBT_ACQ_SUBMIT` shall give one one-cycle pulse on `Cmd_DbtAcqSubmit`, in the cycle after the written fields drive `Cfg_DbtAcqSize`, `Cfg_DbtAcqQos` and `Cfg_DbtAcqMode`. | (D35) |
+| HI-RF-14 | `DBT_STATUS`, `DBT_COUNTS`, `DBT_WRITE_INDEX` and `DBT_LOST` shall show the state outputs of `o1553_dbt`. `CORE_STATUS.DBT_INCLUDED` shall show the generic `IncludeDbt_g`. | (D31, D34) |
 
 ### 2.5 Event log and interrupts
 
@@ -101,6 +108,7 @@ Terms used below:
 | HI-EV-05 | The data word of the last frame synchronisation (`Rt_SyncData` at `Rt_FrameSync`) shall be kept in `SYNC_DATA`. | ECSS 8.3.1.2a, 8.3.2.2a |
 | HI-EV-06 | The interrupt flags of the BC shall be set by its events (BC-EV-03) as HI-EV-03 states, with their enables in `IRQ_ENABLE`: `BC_FRAME`, `BC_BUSY`, `BC_NOT_SENT`, `BC_LATE`, `BC_TICK_MISSING`, `BC_TICK_EARLY`, `BC_LIST_END`, `BC_STOPPED`, `BC_START_REFUSED`, `BC_ROLE_ERR`. | ECSS 7.2.1a (D20, D22) |
 | HI-EV-07 | The interrupt flags of the BM shall be set by its events (BM-EV-01) as HI-EV-03 states, with their enables in `IRQ_ENABLE`: `BM_RECORD`, `BM_OVERFLOW`, `BM_LEVEL`. | (D30) |
+| HI-EV-08 | The interrupt flags of DB-1 shall be set by its events (DB-EV-01) as HI-EV-03 states, with their enables in `IRQ_ENABLE`: `DBT_BLOCK`, `DBT_LENGTH_ERROR`, `DBT_ACQ_DONE`, `DBT_RESET`, `DBT_OVERFLOW`. | ECSS 7.5.1a (D35) |
 
 ### 2.6 EDAC monitor
 
@@ -110,6 +118,7 @@ Terms used below:
 | HI-ECC-02 | Every double error shall set `ECC_DED` and give a one-cycle pulse on `Ecc_DedEvent` (BIT word bit 4 of the RT); every single error shall set `ECC_SEC`. | MIL 4.3.3.5.3.11 (D14) |
 | HI-ECC-03 | The reads of the BC shall count as protocol reads (`ECC_PROTOCOL`) and set `ECC_SEC`, `ECC_DED` and `Ecc_DedEvent` as those of the RT. | (D14, D20) |
 | HI-ECC-04 | The reads of the BM shall count as protocol reads (`ECC_PROTOCOL`) and set `ECC_SEC`, `ECC_DED` and `Ecc_DedEvent` as those of the RT. | (D14, D30) |
+| HI-ECC-05 | The reads of DB-1 shall count as protocol reads (`ECC_PROTOCOL`) and set `ECC_SEC`, `ECC_DED` and `Ecc_DedEvent` as those of the RT. | (D14, D31) |
 
 ### 2.7 Reset and time base
 
@@ -128,6 +137,7 @@ Terms used below:
 | HI-CF-03 | `ScrubPeriod_g` shall be 0.0 (free-running scrubber) or at least 1 ms. | none |
 | HI-CF-04 | `IncludeBc_g` and `AllowOpenProfile_g` shall change nothing but the two fields of HI-RF-08: the BC registers exist in every configuration, and without the BC (`IncludeBc_g` = false) the core leaves their outputs unused and holds the BC state and event inputs at '0'. | (D20, D25) |
 | HI-CF-05 | `IncludeBm_g` shall change nothing but the field `CORE_STATUS.BM_INCLUDED`: the BM registers exist in every configuration, and without the BM (`IncludeBm_g` = false) the core leaves their outputs unused and holds the BM state and event inputs and the memory requests of the BM at '0'. | (D27) |
+| HI-CF-06 | `IncludeDbt_g` shall change nothing but the field `CORE_STATUS.DBT_INCLUDED`: the registers of DB-1 exist in every configuration, and without DB-1 (`IncludeDbt_g` = false) the core leaves their outputs unused and holds the state and event inputs and the memory requests of DB-1 at '0'. | (D31) |
 
 ## 3. Partner behaviour
 
@@ -173,6 +183,14 @@ Terms used below:
 | Responses after the end of the activity | Reads in flight when the BM becomes inactive return to its port and are dropped there (BM-EN-03) | HI-MEM-07 |
 | Command, state and events | `Cmd_BmLostClr` taken as a one-cycle pulse; state outputs are levels, events one-cycle pulses | HI-RF-10, HI-RF-11, HI-EV-07 |
 
+### 3.6 Data block transfer engine of the RT
+
+| Property | Behaviour | Handling |
+| --- | --- | --- |
+| Memory requests | Listed reads of up to 4 words in consecutive cycles (the reads after a status word wait for its response), copies of up to 8 words with at most 4 reads ahead of the writes, writes of up to 8 words, the read and write of a control word (`o1553_dbt` architecture section 6.1); a request is held until it is accepted, except that DB-1 withdraws it in the cycle in which it becomes inactive (DB-EN-03); waits are allowed at every request | Accepted when no port of higher priority takes the memory (HI-MEM-08) |
+| Responses after the end of the activity | Reads in flight when DB-1 becomes inactive return to its port and are dropped there (DB-EN-03) | HI-MEM-08 |
+| Commands, state and events | Commands taken as one-cycle pulses, `Cfg_DbtAcqSize`, `Cfg_DbtAcqQos` and `Cfg_DbtAcqMode` taken with `Cmd_DbtAcqSubmit`; state outputs are levels, events one-cycle pulses | HI-RF-13, HI-RF-14, HI-EV-08 |
+
 ## 4. Error conditions
 
 | Condition | Detection | Response |
@@ -188,6 +206,8 @@ Terms used below:
 | Response of a read of the BC that returns after the BC became inactive | Owner of the read (HI-MEM-05) | Delivered to the port of the BC only, which drops it (BC-RO-02) |
 | Double error in a read of the BM (filter table) | Double error flag of the memory | Passed to the BM, which takes the bit as '1' (BM-FI-04), counted as a protocol read, `ECC_DED`, `Ecc_DedEvent` (HI-ECC-04) |
 | Response of a read of the BM that returns after the BM became inactive | Owner of the read (HI-MEM-05) | Delivered to the port of the BM only, which drops it (BM-EN-03) |
+| Double error in a read of DB-1 | Double error flag of the memory | Passed to DB-1 (DB-FT-03 to DB-FT-05), counted as a protocol read, `ECC_DED`, `Ecc_DedEvent` (HI-ECC-05) |
+| Response of a read of DB-1 that returns after DB-1 became inactive | Owner of the read (HI-MEM-05) | Delivered to the port of DB-1 only, which drops it (DB-EN-03) |
 
 ## 5. Configuration parameters
 
@@ -200,9 +220,10 @@ Terms used below:
 | `IncludeBc_g` | `boolean` | false | | The core includes the BC: shown in `CORE_STATUS.BC_INCLUDED` (HI-CF-04) |
 | `AllowOpenProfile_g` | `boolean` | false | | The open profile of the BC can be selected: shown in `CORE_STATUS.OPEN_PROFILE` (HI-CF-04) |
 | `IncludeBm_g` | `boolean` | false | | The core includes the BM: shown in `CORE_STATUS.BM_INCLUDED` (HI-CF-05) |
+| `IncludeDbt_g` | `boolean` | false | | The core includes DB-1: shown in `CORE_STATUS.DBT_INCLUDED` (HI-CF-06) |
 
 `MemLatency` = `RamRdLatency_g` + `EccPipeline_g` + 1 lies in 2 to 7 and is given by `o1553_host_pkg.memLatency` for the
-`MemLatency_g` of the RT, the BC and the BM.
+`MemLatency_g` of the RT, the BC, the BM and DB-1.
 
 ## 6. Default illegal command tables
 

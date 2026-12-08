@@ -25,7 +25,7 @@ package o1553_regs_pkg is
     -----------------------------------------------------------------------------------------------
     -- Identification
     -----------------------------------------------------------------------------------------------
-    constant RegMapId_c : std_logic_vector(31 downto 0) := x"15530003";
+    constant RegMapId_c : std_logic_vector(31 downto 0) := x"15530004";
 
     -----------------------------------------------------------------------------------------------
     -- Register addresses (byte addresses)
@@ -80,6 +80,17 @@ package o1553_regs_pkg is
     constant RegBmStatus_c      : natural := 16#00BC#;
     constant RegBmWriteIndex_c  : natural := 16#00C0#;
     constant RegBmLost_c        : natural := 16#00C4#;
+    constant RegDbtControl_c    : natural := 16#00C8#;
+    constant RegDbtCommand_c    : natural := 16#00CC#;
+    constant RegDbtRingBase_c   : natural := 16#00D0#;
+    constant RegDbtRingSize_c   : natural := 16#00D4#;
+    constant RegDbtReadIndex_c  : natural := 16#00D8#;
+    constant RegDbtAcqBase_c    : natural := 16#00DC#;
+    constant RegDbtAcqSubmit_c  : natural := 16#00E0#;
+    constant RegDbtStatus_c     : natural := 16#00E4#;
+    constant RegDbtCounts_c     : natural := 16#00E8#;
+    constant RegDbtWriteIndex_c : natural := 16#00EC#;
+    constant RegDbtLost_c       : natural := 16#00F0#;
 
     -----------------------------------------------------------------------------------------------
     -- Fields: bit of a one-bit field, lowest and highest bit of a wider field
@@ -159,6 +170,7 @@ package o1553_regs_pkg is
     constant CoreStatusBcIncluded_c  : natural := 1;
     constant CoreStatusOpenProfile_c : natural := 2;
     constant CoreStatusBmIncluded_c  : natural := 3;
+    constant CoreStatusDbtIncluded_c : natural := 4;
 
     constant TimeTagTimeTagLo_c : natural := 0;
     constant TimeTagTimeTagHi_c : natural := 31;
@@ -192,9 +204,14 @@ package o1553_regs_pkg is
     constant IrqFlagsBmRecord_c       : natural := 20;
     constant IrqFlagsBmOverflow_c     : natural := 21;
     constant IrqFlagsBmLevel_c        : natural := 22;
+    constant IrqFlagsDbtBlock_c       : natural := 23;
+    constant IrqFlagsDbtLengthError_c : natural := 24;
+    constant IrqFlagsDbtAcqDone_c     : natural := 25;
+    constant IrqFlagsDbtReset_c       : natural := 26;
+    constant IrqFlagsDbtOverflow_c    : natural := 27;
 
     constant IrqEnableEnableLo_c : natural := 0;
-    constant IrqEnableEnableHi_c : natural := 22;
+    constant IrqEnableEnableHi_c : natural := 27;
 
     constant SyncDataSyncDataLo_c : natural := 0;
     constant SyncDataSyncDataHi_c : natural := 15;
@@ -304,6 +321,56 @@ package o1553_regs_pkg is
     constant BmLostLostLo_c : natural := 0;
     constant BmLostLostHi_c : natural := 15;
 
+    constant DbtControlEn_c     : natural := 0;
+    constant DbtControlM1En_c   : natural := 1;
+    constant DbtControlM1SaLo_c : natural := 8;
+    constant DbtControlM1SaHi_c : natural := 12;
+
+    constant DbtCommandAcqReset_c : natural := 0;
+    constant DbtCommandClr_c      : natural := 1;
+
+    constant DbtRingBaseBaseLo_c : natural := 0;
+    constant DbtRingBaseBaseHi_c : natural := 12;
+
+    constant DbtRingSizeSizeLo_c : natural := 0;
+    constant DbtRingSizeSizeHi_c : natural := 13;
+
+    constant DbtReadIndexRdIdxLo_c : natural := 0;
+    constant DbtReadIndexRdIdxHi_c : natural := 12;
+
+    constant DbtAcqBaseBaseLo_c : natural := 0;
+    constant DbtAcqBaseBaseHi_c : natural := 12;
+
+    constant DbtAcqSubmitSizeLo_c : natural := 0;
+    constant DbtAcqSubmitSizeHi_c : natural := 11;
+    constant DbtAcqSubmitQos_c    : natural := 12;
+    constant DbtAcqSubmitMode_c   : natural := 13;
+
+    constant DbtStatusActive_c       : natural := 0;
+    constant DbtStatusDtdPending_c   : natural := 1;
+    constant DbtStatusDistResultLo_c : natural := 2;
+    constant DbtStatusDistResultHi_c : natural := 4;
+    constant DbtStatusAcqStateLo_c   : natural := 5;
+    constant DbtStatusAcqStateHi_c   : natural := 6;
+    constant DbtStatusAcqResultLo_c  : natural := 8;
+    constant DbtStatusAcqResultHi_c  : natural := 11;
+    constant DbtStatusLate_c         : natural := 12;
+    constant DbtStatusDed_c          : natural := 13;
+    constant DbtStatusRefused_c      : natural := 14;
+
+    constant DbtCountsDtcCountLo_c : natural := 0;
+    constant DbtCountsDtcCountHi_c : natural := 7;
+    constant DbtCountsAbcLo_c      : natural := 8;
+    constant DbtCountsAbcHi_c      : natural := 15;
+    constant DbtCountsFramesLo_c   : natural := 16;
+    constant DbtCountsFramesHi_c   : natural := 23;
+
+    constant DbtWriteIndexWrIdxLo_c : natural := 0;
+    constant DbtWriteIndexWrIdxHi_c : natural := 12;
+
+    constant DbtLostLostLo_c : natural := 0;
+    constant DbtLostLostHi_c : natural := 15;
+
     -----------------------------------------------------------------------------------------------
     -- Reset values of the registers whose fields all have a fixed reset value
     -----------------------------------------------------------------------------------------------
@@ -331,5 +398,12 @@ package o1553_regs_pkg is
     constant RegBmFilterBaseReset_c  : std_logic_vector(31 downto 0) := x"00000200";
     constant RegBmReadIndexReset_c   : std_logic_vector(31 downto 0) := x"00000000";
     constant RegBmIrqLevelReset_c    : std_logic_vector(31 downto 0) := x"00000280";
+    constant RegDbtControlReset_c    : std_logic_vector(31 downto 0) := x"00000B00";
+    constant RegDbtCommandReset_c    : std_logic_vector(31 downto 0) := x"00000000";
+    constant RegDbtRingBaseReset_c   : std_logic_vector(31 downto 0) := x"00000200";
+    constant RegDbtRingSizeReset_c   : std_logic_vector(31 downto 0) := x"00000400";
+    constant RegDbtReadIndexReset_c  : std_logic_vector(31 downto 0) := x"00000000";
+    constant RegDbtAcqBaseReset_c    : std_logic_vector(31 downto 0) := x"00000600";
+    constant RegDbtAcqSubmitReset_c  : std_logic_vector(31 downto 0) := x"00000000";
 
 end package;

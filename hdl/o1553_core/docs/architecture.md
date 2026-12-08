@@ -3,14 +3,15 @@
 ## 1. Block diagram
 
 ![o1553_core: the host interface o1553_host with the host port, the buffer memory with a port for each protocol engine
-and the reset synchroniser, the remote terminal o1553_rt with the address straps and the indications, the bus controller
-o1553_bc with the tick input and the frame start outputs, the bus monitor o1553_bm with its memory port, the role
-o1553_core_role between the protocol engines and the encoder, and the bus interface o1553_codec with the transceiver
-signals of both buses](img/o1553_core_arch.drawio.svg)
+and the reset synchroniser, the remote terminal o1553_rt with the address straps and the indications, the data block
+transfer engine o1553_dbt with its memory port and the frame synchronization, the reset request and the transmit buffer
+in use of the RT, the bus controller o1553_bc with the tick input and the frame start outputs, the bus monitor o1553_bm
+with its memory port, the role o1553_core_role between the protocol engines and the encoder, and the bus interface
+o1553_codec with the transceiver signals of both buses](img/o1553_core_arch.drawio.svg)
 
 | Entity | Content |
 | --- | --- |
-| `o1553_core` | Top level (`struct`): `o1553_host`, `o1553_rt`, `o1553_bc` (with `IncludeBc_g`), `o1553_bm` (with `IncludeBm_g`), `o1553_core_role` and `o1553_codec` and their connections; no logic of its own |
+| `o1553_core` | Top level (`struct`): `o1553_host`, `o1553_rt`, `o1553_bc` (with `IncludeBc_g`), `o1553_bm` (with `IncludeBm_g`), `o1553_dbt` (with `IncludeDbt_g`), `o1553_core_role` and `o1553_codec` and their connections; no logic of its own |
 | `o1553_core_role` | The role of D20 (section 3.1): the encoder stream and the fail-safe release of the active engine, the result of a transmission to the engine that started it, the transmission abort and the record events of both engines, the RT held disabled in the BC role, the start condition of the BC with the BM (D27); one register (the owner of the transmission in progress) |
 
 The top level has no register and no process: every function is in a module or in `o1553_core_role`, and the top level
@@ -30,10 +31,16 @@ only connects them (CORE-ST-01). The internal interfaces are those of the core a
 | `IncludeBc_g` | `boolean` | false | | instance of `o1553_bc`; `o1553_host` (`CORE_STATUS.BC_INCLUDED`) |
 | `AllowOpenProfile_g` | `boolean` | false | | `o1553_bc`, `o1553_host` (`CORE_STATUS.OPEN_PROFILE`) |
 | `IncludeBm_g` | `boolean` | false | | instance of `o1553_bm`; `o1553_host` (`CORE_STATUS.BM_INCLUDED`) |
+| `IncludeDbt_g` | `boolean` | false | | instance of `o1553_dbt`; `o1553_host` (`CORE_STATUS.DBT_INCLUDED`) |
 
-`o1553_rt`, `o1553_bc` and `o1553_bm` get `MemLatency_g` = `RamRdLatency_g` + `EccPipeline_g` + 1
+`o1553_rt`, `o1553_bc`, `o1553_bm` and `o1553_dbt` get `MemLatency_g` = `RamRdLatency_g` + `EccPipeline_g` + 1
 (`o1553_host_pkg.memLatency`, 2 to 7). The checks of the generics are those of the modules: `ClkFreq_g` in
-`o1553_codec`, `o1553_rt`, `o1553_bc`, `o1553_bm` and `o1553_host` (`checkClkFreq`), `ScrubPeriod_g` in `o1553_host`.
+`o1553_codec`, `o1553_rt`, `o1553_bc`, `o1553_bm`, `o1553_dbt` and `o1553_host` (`checkClkFreq`), `ScrubPeriod_g` in
+`o1553_host`. The core adds one check of its own: with `IncludeBm_g` and `IncludeDbt_g` and a `ClkFreq_g` below 20 MHz
+a constant of the top level reports a warning at the elaboration (CORE-DB-07): the receive deadlines of DB-1 beside the
+BM at its load limit hold from 20 MHz (`o1553_dbt` DB-TM-02, architecture section 7), an integration constraint of the
+user guide (section 9). A warning, not a failure: a BM that monitors a quiet bus leaves DB-1 its budget, and the user
+guide states the constraint.
 
 ### 2.2 Ports
 
@@ -62,7 +69,7 @@ only connects them (CORE-ST-01). The internal interfaces are those of the core a
 
 | Signals | From | To | Content |
 | --- | --- | --- | --- |
-| `Rst` (synchronised) | `o1553_host` | `o1553_codec`, `o1553_rt`, `o1553_bc`, `o1553_bm`, `o1553_core_role` | Reset of the modules; `o1553_host` resets itself with it |
+| `Rst` (synchronised) | `o1553_host` | `o1553_codec`, `o1553_rt`, `o1553_bc`, `o1553_bm`, `o1553_dbt`, `o1553_core_role` | Reset of the modules; `o1553_host` resets itself with it |
 | `Rx_Valid`, `Rx_Sync`, `Rx_Data`, `Rx_Error`, `Rx_Contig`, `Rx_Gap`, `Rx_Own`, `Rx_Active` | `o1553_codec` | `o1553_rt`, `o1553_bc`, `o1553_bm` (without `Rx_Active`) | Word events and line activity of both buses |
 | `Rx_NoWord`, `Rx_NoWordLen` | `o1553_codec` | `o1553_bm` | Line activity without a word and its duration (`o1553_codec` CD-DE-14) |
 | `Tx_Valid`, `Tx_Sync`, `Tx_Data`, `Tx_Last`, `Tx_Bus`, `Tx_Abort` / `Tx_Ready`, `Tx_Done`, `Tx_Result`, `Tx_Suppressed` | `o1553_rt`, `o1553_bc` / `o1553_codec` | `o1553_core_role` | Transmit word streams of both engines and the result (section 3.1) |
@@ -72,29 +79,36 @@ only connects them (CORE-ST-01). The internal interfaces are those of the core a
 | `Stat_FailSafe`, `Mon_Error` | `o1553_codec` | `o1553_rt`, `o1553_host` (`Stat_FailSafe`) | Fail-safe state and loopback errors |
 | `Stat_TxEn`, `Stat_Shutdown` | `o1553_codec` | `o1553_host`, `o1553_bc` (`Stat_TxEn`) | Transmitter state of both buses |
 | `Cfg_BusEn`, `Cfg_MonEn` | `o1553_host` | `o1553_codec` | Bus enables, loopback monitor |
-| `Mem_Req_*`, `Mem_Rsp_*`, `Mem_InitDone` | `o1553_rt` / `o1553_host` | `o1553_host` / `o1553_rt`, `o1553_bc`, `o1553_bm` (`Mem_InitDone`) | Memory port of the RT |
+| `Mem_Req_*`, `Mem_Rsp_*`, `Mem_InitDone` | `o1553_rt` / `o1553_host` | `o1553_host` / `o1553_rt`, `o1553_bc`, `o1553_bm`, `o1553_dbt` (`Mem_InitDone`) | Memory port of the RT |
 | `BcMem_Req_*`, `BcMem_Rsp_*` | `o1553_bc` / `o1553_host` | `o1553_host` / `o1553_bc` | Memory port of the BC (`Mem_Req_*`, `Mem_Rsp_*` of `o1553_bc`) |
 | `BmMem_Req_*`, `BmMem_Rsp_*` | `o1553_bm` / `o1553_host` | `o1553_host` / `o1553_bm` | Memory port of the BM (`Mem_Req_*`, `Mem_Rsp_*` of `o1553_bm`) |
+| `DbtMem_Req_*`, `DbtMem_Rsp_*` | `o1553_dbt` / `o1553_host` | `o1553_host` / `o1553_dbt` | Memory port of DB-1 (`Mem_Req_*`, `Mem_Rsp_*` of `o1553_dbt`) |
 | `Log_WrIdx`, `Time_Tag` | `o1553_host` | `o1553_rt`, `o1553_bc`, `o1553_bm` (`Time_Tag`) | Event log index, time tag |
 | `Log_Push`, `Log_Irq` | `o1553_rt`, `o1553_bc` | `o1553_core_role`, then `o1553_host` | Record events of both engines |
 | `Cfg_*` (RT), `Ecc_DedEvent` | `o1553_host` | `o1553_rt` (`Cfg_RtEn` through `o1553_core_role`) | Configuration of the RT, double error event |
 | `Cfg_*`, `Cmd_*` (BC) | `o1553_host` | `o1553_bc` | Configuration and commands of the BC; `Cfg_RtEn` and `Cfg_LogErrors` of the BC are those of the host register |
-| `Stat_*` (RT) | `o1553_rt` | `o1553_host`, `o1553_core_role` (`Stat_MsgActive`) | State of the RT |
-| `Stat_*`, `Ev_*` (BC) | `o1553_bc` | `o1553_host`, `o1553_core_role` and `o1553_bm` (`Stat_BcActive`) | State and events of the BC |
+| `Stat_*` (RT) | `o1553_rt` | `o1553_host`, `o1553_core_role` (`Stat_MsgActive`), `o1553_dbt` (`Stat_TxInUse`, `Stat_TxInUseSa`, `Stat_TxInUsePend`, `Stat_TxInUseBuf`) | State of the RT |
+| `Stat_*`, `Ev_*` (BC) | `o1553_bc` | `o1553_host`, `o1553_core_role`, `o1553_bm` and `o1553_dbt` (`Stat_BcActive`) | State and events of the BC |
 | `Cfg_Bm*`, `Cmd_BmLostClr` | `o1553_host` | `o1553_bm`, `o1553_core_role` (`Cfg_BmEn`) | Configuration and command of the BM |
 | `Stat_Bm*`, `Ev_Bm*` | `o1553_bm` | `o1553_host`, `o1553_core_role` (`Stat_BmActive`) | State and events of the BM |
+| `Cfg_Dbt*`, `Cmd_Dbt*` | `o1553_host` | `o1553_dbt` | Configuration and commands of DB-1 |
+| `Stat_Dbt*`, `Ev_Dbt*` | `o1553_dbt` | `o1553_host` | State and events of DB-1 |
 | `Bc_StartBlock` | `o1553_core_role` | `o1553_bc` (`Rt_MsgActive`) | Start condition of the BC: a message of the RT in progress, or the BM enabled or active (section 3.1) |
-| `Rt_TimeSync`, `Rt_FrameSync`, `Rt_SyncData`, `Rt_ResetReq`, `Rt_SelfTestReq` | `o1553_rt` | `o1553_host` and the ports | Indications |
+| `Rt_TimeSync`, `Rt_FrameSync`, `Rt_SyncData`, `Rt_ResetReq`, `Rt_SelfTestReq` | `o1553_rt` | `o1553_host` and the ports; `o1553_dbt` (`Rt_FrameSync`, `Rt_SyncData`, `Rt_ResetReq`) | Indications |
 | `Bc_TimeTick`, `ErrInj_RoleFlip` / `Bc_FrameSync`, `Bc_FrameNum` | the ports / `o1553_bc` | `o1553_bc` / the ports | Tick, role injection, frame start |
 | `ErrInj_BmBitFlip`, `ErrInj_BmValid` | the ports | `o1553_bm` | Error injection of the message buffers |
 
 With `IncludeBc_g` = false there is no `o1553_bc`: its outputs into the core are constant inactive (`Stat_BcActive`,
-`Stat_*`, `Ev_*`, `Tx_Valid`, `Tx_Abort`, `Fs_Clr`, `Log_Push`, `BcMem_Req_Valid` '0'), `Bc_FrameSync` and
-`Bc_FrameNum` are '0', and `Bc_TimeTick` and `ErrInj_RoleFlip` stay unused; `o1553_core_role` then passes the RT
-through (CORE-RL-06). With `IncludeBm_g` = false there is no `o1553_bm`: its outputs into the core are constant
-inactive (`Stat_Bm*`, `Ev_Bm*`, `BmMem_Req_Valid` '0'), `o1553_core_role` gets '0' for the enable and the activity of
-the BM, and `ErrInj_BmBitFlip`, `ErrInj_BmValid`, `Rx_NoWord` and `Rx_NoWordLen` stay unused (CORE-BM-07). Every
-other output of a module has a user; every input of a module is driven (CORE-ST-03).
+`Stat_*`, `Ev_*`, `Tx_Valid`, `Tx_Abort`, `Fs_Clr`, `Log_Push`, `BcMem_Req_Valid` '0'), `Bc_FrameSync` and `Bc_FrameNum`
+are '0', and `Bc_TimeTick` and `ErrInj_RoleFlip` stay unused; `o1553_core_role` then passes the RT through (CORE-RL-06).
+With `IncludeBm_g` = false there is no `o1553_bm`: its outputs into the core are constant inactive (`Stat_Bm*`,
+`Ev_Bm*`, `BmMem_Req_Valid` '0'), `o1553_core_role` gets '0' for the enable and the activity of the BM, and
+`ErrInj_BmBitFlip`, `ErrInj_BmValid`, `Rx_NoWord` and `Rx_NoWordLen` stay unused (CORE-BM-07). With `IncludeDbt_g` =
+false there is no `o1553_dbt`: its outputs into the core are constant inactive (`Stat_Dbt*`, `Ev_Dbt*`,
+`DbtMem_Req_Valid` '0', CORE-DB-06). DB-1 needs no path through the role: it never transmits, has no output to the RT,
+the codec or another engine (DB-IF-02), takes `Stat_BcActive` itself and is inactive while the BC is active (DB-EN-01);
+a start of the BC needs no condition on it, since it stops at once and its memory port has the lowest priority of the
+engines. Every other output of a module has a user; every input of a module is driven (CORE-ST-03).
 
 ### 3.1 Role (`o1553_core_role`)
 

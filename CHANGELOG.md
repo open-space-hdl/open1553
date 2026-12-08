@@ -4,6 +4,71 @@ The notable changes of Open1553. The versions follow semantic versioning: 0.y.z 
 version for an incompatible change of ports, generics or the register map, a minor version for a feature and a patch
 version for a fix.
 
+## [0.4.0] - 2026-12-08
+
+The data block transfer engine of the RT: with `IncludeDbt_g`, `o1553_dbt` (DB-1) runs the RT side of the data
+block transfer service of ECSS-E-ST-50-13C 8.6 in hardware: the distribution of blocks with the DTD and the DTC in
+mode 0 and, on one subaddress, in mode 1, into a ring in the buffer memory, and the acquisition of the blocks that
+the host submits with the ATR and the ATC, with quality of service, block counts and the reset of the acquisition
+protocol (8.7.3h). TRL 3 for the remote terminal, the bus controller, the bus monitor and the data block transfer
+engine of the RT: verified by simulation (GHDL and QuestaSim, code coverage). The data block transfer engine of the
+BC follows in phase e.
+
+### Added
+
+- `o1553_dbt`: the data block transfer engine of the RT (DB-1), the RT side of the data block transfer service of
+  ECSS-E-ST-50-13C 8.6 and the reset of the acquisition protocol of 8.7.3h: evaluation of the DTD at the frame
+  synchronization, the blocks of mode 0 and of mode 1 on one subaddress in a ring in the buffer memory, the DTC,
+  acquisition of the blocks that the host submits with the ATR and the ATC, quality of service, block counts, resets;
+  its timing budget in clock cycles (`tools/dbt_budget.py`). The protocol model of the BC side of the service in `tb/`.
+- `o1553_core`: generic `IncludeDbt_g` with `o1553_dbt` in the RT role; a warning at the elaboration for `IncludeBm_g`
+  and `IncludeDbt_g` below 20 MHz.
+- Register map 0.4 (`ID` 0x15530004): the registers of DB-1 0x00C8 to 0x00F0, the flags `DBT_BLOCK` to `DBT_OVERFLOW`
+  of `IRQ_FLAGS` (bits 23 to 27, `IRQ_ENABLE` widened to 28 bits), `CORE_STATUS` bit `DBT_INCLUDED`; a fourth memory
+  port of the buffer memory for DB-1, served after the RT, the BC and the BM.
+- User guide: the data block transfer engine of the RT (sections 6.19 to 6.22, 8.7), its conformance.
+
+### Changed
+
+- CI: the GHDL regression in six parallel jobs (`tools/ci_shard.py`, a guard that every test is in exactly one of
+  them), the synthesis check as its own job, `simulation-ghdl` as the result of all of them; it also runs on every
+  push to `develop` and `main`, and a new head of a pull request cancels the run before. The documentation website is
+  deployed with GitHub Pages from `main` only, at every push to it.
+- `run.py --questa` takes QuestaSim from `VUNIT_MODELSIM_PATH` (the directory of `vsim`) or from `vsim` on the
+  `PATH` and stops with a message when neither is given; it has no installation path of a particular host.
+
+### Fixed
+
+- `o1553_rt`: a receive status word read by the data job with a double error could carry a word count above 32, and
+  a simulation stopped with a range error at its conversion; the word count is limited to 32 when it is read. No
+  effect in hardware. The memory model of the RT testbench flips every bit of a word in a set of double error
+  patterns (TC-RT-17) ([#48](https://github.com/open-space-hdl/open1553/issues/48)).
+
+Found in `o1553_dbt` by the code coverage review before this release (no released version contains `o1553_dbt`):
+
+- `o1553_dbt`: the same range error for a receive status word read with a double error by the copy of a mode 1
+  message or by the sequence-locked read of the DTD, the ATC or subaddress 1; the word count is limited to 32 when it
+  is read
+  ([#48](https://github.com/open-space-hdl/open1553/issues/48)).
+- `o1553_dbt`: a submit in the idle acquisition state was refused while a write of the DTC or the ATR was in progress
+  or the ATR after a granted reset was still to come (DB-AQ-01); a frame synchronization during a write of the DTC was
+  not counted (`Stat_DbtFrames`, DB-AQ-06), and the ATC was read one frame late when a frame round ended during such a
+  write (DB-AQ-05). The submit is accepted whenever the acquisition is idle, and the frame count and the check of the
+  ATC need only the ATR of the request written. DB-AQ-01 states that a submit and `Cmd_DbtAcqReset` have no effect
+  while DB-1 is inactive ([#51](https://github.com/open-space-hdl/open1553/issues/51)).
+- `o1553_dbt`: a double error in the second message count of the copy of a mode 1 message did not set
+  `Stat_DbtDed` (DB-FT-03); the copy now sets it ([#52](https://github.com/open-space-hdl/open1553/issues/52)).
+- User guide section 6.22: the row of `DBT_STATUS.DED` follows DB-FT-03 to DB-FT-05 (protocol words, message counts,
+  receive status words and control words; a word of a block gives the record flag, a word of the acquisition buffer
+  the result flag).
+
+### Verification
+
+- Code coverage of release 0.4.0 (QuestaSim, the full regression of 502 tests): every statement, branch and condition
+  of `o1553_dbt` that the ports can reach with an effect is covered by a test, and every remaining miss is justified
+  ([coverage](docs/coverage.md)). TC-DB-14 is new; TC-DB-04, TC-DB-05, TC-DB-08, TC-DB-09, TC-DB-10 and TC-DB-12 are
+  extended, and a fault of every new check fails its test case (`o1553_dbt` verification report, section 7).
+
 ## [0.3.1] - 2026-12-01
 
 ### Fixed

@@ -33,7 +33,8 @@ entity o1553_host_regs is
         ClkFreq_g          : real;
         IncludeBc_g        : boolean := false;
         AllowOpenProfile_g : boolean := false;
-        IncludeBm_g        : boolean := false
+        IncludeBm_g        : boolean := false;
+        IncludeDbt_g       : boolean := false
     );
     port (
         Clk               : in    std_logic;
@@ -159,7 +160,40 @@ entity o1553_host_regs is
         Stat_BmSeq        : in    std_logic_vector(15 downto 0);
         Ev_BmRecord       : in    std_logic;
         Ev_BmOverflow     : in    std_logic;
-        Ev_BmLevel        : in    std_logic
+        Ev_BmLevel        : in    std_logic;
+        -- Configuration and commands of DB-1 (o1553_dbt architecture sections 3.1 and 3.2)
+        Cfg_DbtEn         : out   std_logic;
+        Cfg_DbtM1En       : out   std_logic;
+        Cfg_DbtM1Sa       : out   std_logic_vector(4 downto 0);
+        Cfg_DbtRingBase   : out   std_logic_vector(12 downto 0);
+        Cfg_DbtRingSize   : out   std_logic_vector(13 downto 0);
+        Cfg_DbtRdIdx      : out   std_logic_vector(12 downto 0);
+        Cfg_DbtAcqBase    : out   std_logic_vector(12 downto 0);
+        Cfg_DbtAcqSize    : out   std_logic_vector(11 downto 0);
+        Cfg_DbtAcqQos     : out   std_logic;
+        Cfg_DbtAcqMode    : out   std_logic;
+        Cmd_DbtAcqSubmit  : out   std_logic;
+        Cmd_DbtAcqReset   : out   std_logic;
+        Cmd_DbtClr        : out   std_logic;
+        -- State and events of DB-1 (o1553_dbt architecture section 3.3)
+        Stat_DbtActive    : in    std_logic;
+        Stat_DbtDtdPend   : in    std_logic;
+        Stat_DbtDistRes   : in    std_logic_vector(2 downto 0);
+        Stat_DbtAcqState  : in    std_logic_vector(1 downto 0);
+        Stat_DbtAcqResult : in    std_logic_vector(3 downto 0);
+        Stat_DbtLate      : in    std_logic;
+        Stat_DbtDed       : in    std_logic;
+        Stat_DbtRefused   : in    std_logic;
+        Stat_DbtDtcCount  : in    std_logic_vector(7 downto 0);
+        Stat_DbtAbc       : in    std_logic_vector(7 downto 0);
+        Stat_DbtFrames    : in    std_logic_vector(7 downto 0);
+        Stat_DbtWrIdx     : in    std_logic_vector(12 downto 0);
+        Stat_DbtLost      : in    std_logic_vector(15 downto 0);
+        Ev_DbtBlock       : in    std_logic;
+        Ev_DbtLengthError : in    std_logic;
+        Ev_DbtAcqDone     : in    std_logic;
+        Ev_DbtReset       : in    std_logic;
+        Ev_DbtOverflow    : in    std_logic
     );
 end entity;
 
@@ -168,11 +202,12 @@ end entity;
 ---------------------------------------------------------------------------------------------------
 architecture rtl of o1553_host_regs is
 
-    -- Writable bits of CONTROL
-    constant ControlMask_c : std_logic_vector(31 downto 0) := x"000F033F";
+    -- Writable bits of CONTROL and DBT_CONTROL
+    constant ControlMask_c    : std_logic_vector(31 downto 0) := x"000F033F";
+    constant DbtControlMask_c : std_logic_vector(12 downto 0) := "1111100000011";
 
     -- Interrupt flags
-    constant Flags_c : positive := IrqFlagsBmLevel_c + 1;
+    constant Flags_c : positive := IrqFlagsDbtOverflow_c + 1;
 
     type TwoProcess_r is record
         -- Configuration
@@ -212,6 +247,16 @@ architecture rtl of o1553_host_regs is
         BmRdIdx       : std_logic_vector(12 downto 0);
         BmIrqLevel    : std_logic_vector(12 downto 0);
         BmLostClr     : std_logic;
+        -- Configuration and command pulses of DB-1
+        DbtControl    : std_logic_vector(12 downto 0);
+        DbtRingBase   : std_logic_vector(12 downto 0);
+        DbtRingSize   : std_logic_vector(13 downto 0);
+        DbtRdIdx      : std_logic_vector(12 downto 0);
+        DbtAcqBase    : std_logic_vector(12 downto 0);
+        DbtAcqSubmit  : std_logic_vector(13 downto 0);
+        DbtSubmit     : std_logic;
+        DbtAcqReset   : std_logic;
+        DbtClr        : std_logic;
         -- Event log and interrupts
         WrIdx         : unsigned(7 downto 0);
         RdIdx         : std_logic_vector(7 downto 0);
@@ -269,17 +314,20 @@ begin
         variable Set_v   : std_logic_vector(Flags_c - 1 downto 0);
         variable Clear_v : std_logic_vector(Flags_c - 1 downto 0);
     begin
-        v           := r;
-        v.AddrCheck := '0';
-        v.EccClr    := '0';
-        v.BitClr    := (others => '0');
-        v.HealthSet := (others => '0');
-        v.BcStart   := '0';
-        v.BcStop    := '0';
-        v.BcTick    := '0';
-        v.BcFsClr   := (others => '0');
-        v.BmLostClr := '0';
-        v.RdValid   := '0';
+        v             := r;
+        v.AddrCheck   := '0';
+        v.EccClr      := '0';
+        v.BitClr      := (others => '0');
+        v.HealthSet   := (others => '0');
+        v.BcStart     := '0';
+        v.BcStop      := '0';
+        v.BcTick      := '0';
+        v.BcFsClr     := (others => '0');
+        v.BmLostClr   := '0';
+        v.DbtSubmit   := '0';
+        v.DbtAcqReset := '0';
+        v.DbtClr      := '0';
+        v.RdValid     := '0';
 
         Addr_v  := to_integer(unsigned(Reg_Addr(14 downto 2) & "00"));
         Mask_v  := byteMask(Reg_ByteEna);
@@ -435,6 +483,43 @@ begin
                     Img_v        := (Img_v and not Mask_v) or Ones_v;
                     v.BmIrqLevel := Img_v(BmIrqLevelLevelHi_c downto BmIrqLevelLevelLo_c);
 
+                -- DB-1 (HI-RF-12, HI-RF-13)
+                when RegDbtControl_c =>
+                    Img_v        := (31 downto 13 => '0') & r.DbtControl;
+                    Img_v        := (Img_v and not Mask_v) or Ones_v;
+                    v.DbtControl := Img_v(12 downto 0) and DbtControlMask_c;
+
+                when RegDbtCommand_c =>
+                    v.DbtAcqReset := Ones_v(DbtCommandAcqReset_c);
+                    v.DbtClr      := Ones_v(DbtCommandClr_c);
+
+                when RegDbtRingBase_c =>
+                    Img_v         := (31 downto 13 => '0') & r.DbtRingBase;
+                    Img_v         := (Img_v and not Mask_v) or Ones_v;
+                    v.DbtRingBase := Img_v(DbtRingBaseBaseHi_c downto DbtRingBaseBaseLo_c);
+
+                when RegDbtRingSize_c =>
+                    Img_v         := (31 downto 14 => '0') & r.DbtRingSize;
+                    Img_v         := (Img_v and not Mask_v) or Ones_v;
+                    v.DbtRingSize := Img_v(DbtRingSizeSizeHi_c downto DbtRingSizeSizeLo_c);
+
+                when RegDbtReadIndex_c =>
+                    Img_v      := (31 downto 13 => '0') & r.DbtRdIdx;
+                    Img_v      := (Img_v and not Mask_v) or Ones_v;
+                    v.DbtRdIdx := Img_v(DbtReadIndexRdIdxHi_c downto DbtReadIndexRdIdxLo_c);
+
+                when RegDbtAcqBase_c =>
+                    Img_v        := (31 downto 13 => '0') & r.DbtAcqBase;
+                    Img_v        := (Img_v and not Mask_v) or Ones_v;
+                    v.DbtAcqBase := Img_v(DbtAcqBaseBaseHi_c downto DbtAcqBaseBaseLo_c);
+
+                when RegDbtAcqSubmit_c =>
+                    -- The write submits the transfer with the fields as written (HI-RF-13)
+                    Img_v          := (31 downto 14 => '0') & r.DbtAcqSubmit;
+                    Img_v          := (Img_v and not Mask_v) or Ones_v;
+                    v.DbtAcqSubmit := Img_v(DbtAcqSubmitMode_c downto DbtAcqSubmitSizeLo_c);
+                    v.DbtSubmit    := '1';
+
                 when others =>
                     null;
 
@@ -476,8 +561,14 @@ begin
         Set_v(IrqFlagsBmRecord_c)   := Ev_BmRecord;
         Set_v(IrqFlagsBmOverflow_c) := Ev_BmOverflow;
         Set_v(IrqFlagsBmLevel_c)    := Ev_BmLevel;
-        v.Flags                     := (r.Flags and not Clear_v) or Set_v;
-        v.BitLast                   := Stat_Bit(7 downto 0);
+        -- Events of DB-1 (HI-EV-08)
+        Set_v(IrqFlagsDbtBlock_c)       := Ev_DbtBlock;
+        Set_v(IrqFlagsDbtLengthError_c) := Ev_DbtLengthError;
+        Set_v(IrqFlagsDbtAcqDone_c)     := Ev_DbtAcqDone;
+        Set_v(IrqFlagsDbtReset_c)       := Ev_DbtReset;
+        Set_v(IrqFlagsDbtOverflow_c)    := Ev_DbtOverflow;
+        v.Flags                         := (r.Flags and not Clear_v) or Set_v;
+        v.BitLast                       := Stat_Bit(7 downto 0);
 
         -- Interrupt output (HI-EV-04)
         v.Irq := toSl((v.Flags and v.Enable) /= (Flags_c - 1 downto 0 => '0'));
@@ -553,6 +644,7 @@ begin
                 Rd_v(CoreStatusBcIncluded_c)  := toSl(IncludeBc_g);
                 Rd_v(CoreStatusOpenProfile_c) := toSl(AllowOpenProfile_g);
                 Rd_v(CoreStatusBmIncluded_c)  := toSl(IncludeBm_g);
+                Rd_v(CoreStatusDbtIncluded_c) := toSl(IncludeDbt_g);
 
             when RegTimeTag_c =>
                 Rd_v := Time_Tag;
@@ -661,6 +753,46 @@ begin
             when RegBmLost_c =>
                 Rd_v(BmLostLostHi_c downto BmLostLostLo_c) := Stat_BmLost;
 
+            when RegDbtControl_c =>
+                Rd_v(12 downto 0) := r.DbtControl;
+
+            when RegDbtRingBase_c =>
+                Rd_v(DbtRingBaseBaseHi_c downto DbtRingBaseBaseLo_c) := r.DbtRingBase;
+
+            when RegDbtRingSize_c =>
+                Rd_v(DbtRingSizeSizeHi_c downto DbtRingSizeSizeLo_c) := r.DbtRingSize;
+
+            when RegDbtReadIndex_c =>
+                Rd_v(DbtReadIndexRdIdxHi_c downto DbtReadIndexRdIdxLo_c) := r.DbtRdIdx;
+
+            when RegDbtAcqBase_c =>
+                Rd_v(DbtAcqBaseBaseHi_c downto DbtAcqBaseBaseLo_c) := r.DbtAcqBase;
+
+            when RegDbtAcqSubmit_c =>
+                Rd_v(DbtAcqSubmitMode_c downto DbtAcqSubmitSizeLo_c) := r.DbtAcqSubmit;
+
+            -- State of DB-1 (HI-RF-14)
+            when RegDbtStatus_c =>
+                Rd_v(DbtStatusActive_c)                                      := Stat_DbtActive;
+                Rd_v(DbtStatusDtdPending_c)                                  := Stat_DbtDtdPend;
+                Rd_v(DbtStatusDistResultHi_c downto DbtStatusDistResultLo_c) := Stat_DbtDistRes;
+                Rd_v(DbtStatusAcqStateHi_c downto DbtStatusAcqStateLo_c)     := Stat_DbtAcqState;
+                Rd_v(DbtStatusAcqResultHi_c downto DbtStatusAcqResultLo_c)   := Stat_DbtAcqResult;
+                Rd_v(DbtStatusLate_c)                                        := Stat_DbtLate;
+                Rd_v(DbtStatusDed_c)                                         := Stat_DbtDed;
+                Rd_v(DbtStatusRefused_c)                                     := Stat_DbtRefused;
+
+            when RegDbtCounts_c =>
+                Rd_v(DbtCountsDtcCountHi_c downto DbtCountsDtcCountLo_c) := Stat_DbtDtcCount;
+                Rd_v(DbtCountsAbcHi_c downto DbtCountsAbcLo_c)           := Stat_DbtAbc;
+                Rd_v(DbtCountsFramesHi_c downto DbtCountsFramesLo_c)     := Stat_DbtFrames;
+
+            when RegDbtWriteIndex_c =>
+                Rd_v(DbtWriteIndexWrIdxHi_c downto DbtWriteIndexWrIdxLo_c) := Stat_DbtWrIdx;
+
+            when RegDbtLost_c =>
+                Rd_v(DbtLostLostHi_c downto DbtLostLostLo_c) := Stat_DbtLost;
+
             when others =>
                 null;
 
@@ -736,6 +868,20 @@ begin
     Cfg_BmRdIdx      <= r.BmRdIdx;
     Cfg_BmIrqLevel   <= r.BmIrqLevel;
     Cmd_BmLostClr    <= r.BmLostClr;
+    -- DB-1
+    Cfg_DbtEn        <= r.DbtControl(DbtControlEn_c);
+    Cfg_DbtM1En      <= r.DbtControl(DbtControlM1En_c);
+    Cfg_DbtM1Sa      <= r.DbtControl(DbtControlM1SaHi_c downto DbtControlM1SaLo_c);
+    Cfg_DbtRingBase  <= r.DbtRingBase;
+    Cfg_DbtRingSize  <= r.DbtRingSize;
+    Cfg_DbtRdIdx     <= r.DbtRdIdx;
+    Cfg_DbtAcqBase   <= r.DbtAcqBase;
+    Cfg_DbtAcqSize   <= r.DbtAcqSubmit(DbtAcqSubmitSizeHi_c downto DbtAcqSubmitSizeLo_c);
+    Cfg_DbtAcqQos    <= r.DbtAcqSubmit(DbtAcqSubmitQos_c);
+    Cfg_DbtAcqMode   <= r.DbtAcqSubmit(DbtAcqSubmitMode_c);
+    Cmd_DbtAcqSubmit <= r.DbtSubmit;
+    Cmd_DbtAcqReset  <= r.DbtAcqReset;
+    Cmd_DbtClr       <= r.DbtClr;
 
     p_seq : process (Clk) is
     begin
@@ -775,6 +921,15 @@ begin
                 r.BmRdIdx       <= RegBmReadIndexReset_c(BmReadIndexRdIdxHi_c downto BmReadIndexRdIdxLo_c);
                 r.BmIrqLevel    <= RegBmIrqLevelReset_c(BmIrqLevelLevelHi_c downto BmIrqLevelLevelLo_c);
                 r.BmLostClr     <= '0';
+                r.DbtControl    <= RegDbtControlReset_c(12 downto 0);
+                r.DbtRingBase   <= RegDbtRingBaseReset_c(DbtRingBaseBaseHi_c downto DbtRingBaseBaseLo_c);
+                r.DbtRingSize   <= RegDbtRingSizeReset_c(DbtRingSizeSizeHi_c downto DbtRingSizeSizeLo_c);
+                r.DbtRdIdx      <= RegDbtReadIndexReset_c(DbtReadIndexRdIdxHi_c downto DbtReadIndexRdIdxLo_c);
+                r.DbtAcqBase    <= RegDbtAcqBaseReset_c(DbtAcqBaseBaseHi_c downto DbtAcqBaseBaseLo_c);
+                r.DbtAcqSubmit  <= RegDbtAcqSubmitReset_c(DbtAcqSubmitMode_c downto DbtAcqSubmitSizeLo_c);
+                r.DbtSubmit     <= '0';
+                r.DbtAcqReset   <= '0';
+                r.DbtClr        <= '0';
                 r.WrIdx         <= (others => '0');
                 r.RdIdx         <= (others => '0');
                 r.Flags         <= (others => '0');

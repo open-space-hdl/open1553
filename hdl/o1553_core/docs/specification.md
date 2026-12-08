@@ -3,9 +3,10 @@
 ## 1. Overview
 
 `o1553_core` is the top level of Open1553: a MIL-STD-1553B remote terminal on a dual-redundant bus with the ECSS RT
-services and, with `IncludeBc_g`, a bus controller and, with `IncludeBm_g`, a bus monitor, programmed by the host
-through one AXI4-Lite port. It connects the bus interface (`o1553_codec`), the remote terminal (`o1553_rt`), the bus
-controller (`o1553_bc`), the bus monitor (`o1553_bm`) and the host interface (`o1553_host`) in one clock domain. Its one
+services and, with `IncludeBc_g`, a bus controller, with `IncludeBm_g`, a bus monitor and, with `IncludeDbt_g`, the
+data block transfer engine of the RT, programmed by the host through one AXI4-Lite port. It connects the bus interface
+(`o1553_codec`), the remote terminal (`o1553_rt`), the bus controller (`o1553_bc`), the bus monitor (`o1553_bm`), the
+data block transfer engine (`o1553_dbt`) and the host interface (`o1553_host`) in one clock domain. Its one
 function of its own is the role of D20 (`o1553_core_role`): which engine drives the encoder and the fail-safe release,
 the RT held disabled in the BC role, the record events of both engines into the event log and, with the BM, the start
 condition of the BC (D27). Every other function is specified in the specification of the module that implements it. This
@@ -21,6 +22,9 @@ Terms used below:
   the testbench.
 - BC role: the core as the bus controller (`o1553_bc` active, `BC_STATUS.ACTIVE` = '1'); RT role: every other time.
 - BM active: `o1553_bm` active (`BM_STATUS.ACTIVE` = '1', `o1553_bm` BM-EN-01), in the RT role only.
+- DB-1 active: the data block transfer engine of the RT active (`DBT_STATUS.ACTIVE` = '1', `o1553_dbt` DB-EN-01), in
+  the RT role only.
+- Protocol model: the BC side of the data block transfer service of ECSS 8.6 and 8.7.3 (`tb/o1553_tb_dbt_pkg.vhd`).
 - Host sequence: an access sequence of the host to the buffer memory as the user guide states it (D9).
 
 ## 2. Requirements
@@ -33,6 +37,7 @@ Terms used below:
 | CORE-IF-02 | The host port shall give access to the registers of `o1553_host` (register map of `o1553_regs.yml`) and to the buffer memory with the memory map of `o1553_rt` (architecture section 7.7). | (D7) |
 | CORE-IF-03 | The core shall provide the interfaces of the BC: the tick input `Bc_TimeTick`, the frame start outputs `Bc_FrameSync` and `Bc_FrameNum` and the role injection `ErrInj_RoleFlip`, and the generics `IncludeBc_g` and `AllowOpenProfile_g`. | ECSS 8.2.2.1c, 8.3.1.1i (D20, D22, D25) |
 | CORE-IF-04 | The core shall provide the generic `IncludeBm_g` and the error injection of the message buffers of the BM, `ErrInj_BmBitFlip` (2 x 22 bits, bus b in bits 22b + 21 to 22b) and `ErrInj_BmValid` (2), inactive by default. | (D27, D29) |
+| CORE-IF-05 | The core shall provide the generic `IncludeDbt_g`; the data block transfer engine adds no port to the core. | (D31) |
 
 ### 2.2 Structure
 
@@ -43,6 +48,7 @@ Terms used below:
 | CORE-ST-03 | Each output of a module shall drive the input of the module that the architecture names for it, and the inputs of the modules that the core does not use shall have their inactive value; no module output that the architecture names shall stay unconnected. | none |
 | CORE-ST-04 | The core shall also contain `o1553_core_role` between the protocol engines and the codec and, with `IncludeBc_g` = true, `o1553_bc`, both reset by the synchronised reset. `o1553_bc` shall get `ClkFreq_g`, the `SyncStages_g` of the codec, `MemLatency_g` = `RamRdLatency_g` + `EccPipeline_g` + 1 and `AllowOpenProfile_g`; `o1553_host` shall get `IncludeBc_g` and `AllowOpenProfile_g`. | (D20) |
 | CORE-ST-05 | With `IncludeBm_g` = true the core shall also contain `o1553_bm`, reset by the synchronised reset, with `ClkFreq_g`, the `SyncStages_g` of the codec and `MemLatency_g` = `RamRdLatency_g` + `EccPipeline_g` + 1; `o1553_host` shall get `IncludeBm_g`. | (D27) |
+| CORE-ST-06 | With `IncludeDbt_g` = true the core shall also contain `o1553_dbt`, reset by the synchronised reset, with `ClkFreq_g` and `MemLatency_g` = `RamRdLatency_g` + `EccPipeline_g` + 1, on the memory port of DB-1 of `o1553_host`; it shall take the frame synchronization, the reset request and the transmit buffer in use of `o1553_rt` and the state of the BC; `o1553_host` shall get `IncludeDbt_g`. | (D8, D31, D32) |
 
 ### 2.3 Function of the terminal
 
@@ -102,7 +108,19 @@ Terms used below:
 | CORE-BM-06 | A double error in a word of the filter table read by the BM shall be taken as BM-FI-04 states (the record written, with the flag "filter error"), counted in `ECC_PROTOCOL` and set `ECC_DED` and BIT word bit 4 as CORE-FT-02 states; a single error shall be corrected and counted. A single error injected through `ErrInj_BmBitFlip` into a word of a message buffer shall be corrected in the record, a double error shall mark the record as BM-FT-03 states. | (D14) |
 | CORE-BM-07 | With `IncludeBm_g` = false the BM registers shall have no effect: no memory access of a BM, `BM_STATUS`, `BM_WRITE_INDEX` and `BM_LOST` shall read 0, no BM flag shall be set, `BM_CONTROL.EN` shall not refuse a start of the BC, and `ErrInj_BmBitFlip` and `ErrInj_BmValid` shall have no effect; `CORE_STATUS.BM_INCLUDED` shall be '0'. | (D27) |
 
-### 2.9 Configuration
+### 2.9 Data block transfer
+
+| ID | Requirement | Clauses |
+| --- | --- | --- |
+| CORE-DB-01 | With `IncludeDbt_g` = true and `DBT_CONTROL.EN` = '1' in the RT role, a BC that distributes blocks to the RT address of the core as ECSS 8.6.1.1 states (a frame synchronization message at the start of every frame, the segments in mode 0 from SA 11 on and in mode 1 on `DBT_CONTROL.M1_SA`, the DTD, the DTC read in a later frame) shall read the DTC and the host find the records in the ring at `DBT_RING_BASE` and `DBT_RING_SIZE` as the `o1553_dbt` specification states. The host shall read the records through the memory window, follow `DBT_WRITE_INDEX`, keep its read index in `DBT_READ_INDEX`, and see `DBT_STATUS`, `DBT_COUNTS`, `DBT_LOST` and the DBT flags of `IRQ_FLAGS` with `Irq`. | ECSS 8.6.1.2 (D31 to D34) |
+| CORE-DB-02 | A block that the host writes into the acquisition buffer at `DBT_ACQ_BASE` through the memory window and submits with a write of `DBT_ACQ_SUBMIT` shall be acquired by a BC that polls the ATR on SA 28 and reads the segments (mode 0 from SA 11 on, mode 1 on `DBT_CONTROL.M1_SA`); the ATC of the BC shall end the transfer with the result in `DBT_STATUS` and the flag `DBT_ACQ_DONE`. The reset services command of SA 1, mode code 8 and `DBT_COMMAND.ACQ_RESET` shall reset the acquisition protocol as the `o1553_dbt` specification states. | ECSS 8.6.2.2, 8.7.3h (D35) |
+| CORE-DB-03 | With `IncludeBm_g` and `IncludeDbt_g` = true at 20 MHz, with the BM and DB-1 active, a mode 1 distribution at the shortest intermessage gap shall be delivered without a missed deadline (`DBT_STATUS.LATE` = '0'), and the BM shall record every message of it (`BM_LOST` unchanged, sequence numbers without a gap). | (D8, D31) |
+| CORE-DB-04 | While the BC is active DB-1 shall be inactive (`DBT_STATUS.ACTIVE` = '0') and make no memory access, whatever `DBT_CONTROL.EN`; `DBT_CONTROL.EN` shall not refuse a start of the BC. With `DBT_CONTROL.EN` = '1' DB-1 shall become active again when the BC has become inactive, with the RT reset of the activation (DB-RS-01). | (D20, D31) |
+| CORE-DB-05 | A double error in a word that DB-1 reads shall be taken as DB-FT-03 states (a DTD word: not acted on, `DBT_STATUS.DED`), counted in `ECC_PROTOCOL` and set `ECC_DED` and BIT word bit 4 as CORE-FT-02 states. | (D14) |
+| CORE-DB-06 | With `IncludeDbt_g` = false the registers of DB-1 shall have no effect: no memory access of DB-1, `DBT_STATUS`, `DBT_COUNTS`, `DBT_WRITE_INDEX` and `DBT_LOST` shall read 0, no DBT flag shall be set; `CORE_STATUS.DBT_INCLUDED` shall be '0'. | (D31) |
+| CORE-DB-07 | With `IncludeBm_g` and `IncludeDbt_g` = true and a `ClkFreq_g` below 20 MHz the core shall give a warning at the elaboration that names the integration constraint of the user guide (section 9); from 20 MHz it shall give none. | (D31); `o1553_dbt` DB-TM-02 |
+
+### 2.10 Configuration
 
 | ID | Requirement | Clauses |
 | --- | --- | --- |
@@ -110,6 +128,7 @@ Terms used below:
 | CORE-CF-02 | The core shall synthesise with GHDL without inferred latches at the ends of the ranges of its generics. | none |
 | CORE-CF-03 | The core shall synthesise with GHDL without inferred latches with `IncludeBc_g` = true at the ends of the ranges of the other generics, and with `AllowOpenProfile_g` = true. | none |
 | CORE-CF-04 | The core shall synthesise with GHDL without inferred latches with `IncludeBm_g` = true, alone and with `IncludeBc_g` = true, at the ends of the ranges of the other generics. | none |
+| CORE-CF-05 | The core shall synthesise with GHDL without inferred latches with `IncludeDbt_g` = true, alone, with `IncludeBc_g` = true and with `IncludeBm_g` = true, at the ends of the ranges of the other generics. | none |
 
 ## 3. Partner behaviour
 
@@ -121,6 +140,7 @@ Terms used below:
 | Transceiver | Comparator outputs of the receivers with the delay of the transceiver; the own transmission returns on the receiver of the transmitting bus | `o1553_codec` (CD-1, CD-5); response time measured at the ports (I11) |
 | Remote terminals (BC role) | Status words and data words after a response time of 4.0 to 12.0 us, on the bus of the command; no response, late responses, invalid words and word count errors; busy and the other status bits | `o1553_bc` (BC-RV-01 to BC-RV-07, BC-TM-02); the RT model of the repository in the tests |
 | Bus traffic (BM) | Messages of every format between other terminals on either bus, also back to back and superseded on the other bus, words outside a message, line activity without a word, missing, late and invalid responses | `o1553_bm` (BM-MR-01 to BM-MR-12, BM-RC-01 to BM-RC-03); the bus model and the RT model of the repository in the tests |
+| Data block transfer (DB-1) | A BC that runs the service of ECSS 8.6 and 8.7.3: frame synchronization messages, distributions with their DTD, reads of the DTC and the ATR, acquisitions and their ATC, resets, at the timing of `o1553_dbt` specification section 4.1 | `o1553_dbt` (DB-WA-01 to DB-RS-03); the protocol model of the repository in the tests |
 
 ### 3.2 Host
 
@@ -133,7 +153,8 @@ Terms used below:
 
 The error conditions of the core are those of its modules; CORE-FT-01 and CORE-FT-02 state the containment of double
 errors at the core ports, CORE-FT-04 the repair of a descriptor word that only the RT writes, CORE-BC-03 the double
-errors of the bus profile, CORE-BM-06 the errors in the words that the BM reads. A role error (CORE-RL-03) and a
+errors of the bus profile, CORE-BM-06 the errors in the words that the BM reads, CORE-DB-05 those in the words that DB-1
+reads. A role error (CORE-RL-03) and a
 coincidence of the record events of both engines (CORE-RL-05, an assertion in simulation) are the conditions of the
 role; a start of the BC while the BM is enabled is refused (CORE-BM-04).
 
@@ -149,6 +170,7 @@ role; a start of the BC while the BM is enabled is refused (CORE-BM-04).
 | `IncludeBc_g` | `boolean` | false | | Include the bus controller (D20) |
 | `AllowOpenProfile_g` | `boolean` | false | | The open profile of the BC can be selected (D25) |
 | `IncludeBm_g` | `boolean` | false | | Include the bus monitor (D27) |
+| `IncludeDbt_g` | `boolean` | false | | Include the data block transfer engine of the RT (D31); beside the BM `ClkFreq_g` at least 20 MHz (CORE-DB-07) |
 
 `SyncStages_g`, `RamRdLatency_g` and `EccPipeline_g` adapt the core to the timing of the target technology; the
 behaviour at the ports is the same for every value within the response time range (the shortest response time

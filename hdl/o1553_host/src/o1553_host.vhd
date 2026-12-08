@@ -38,7 +38,8 @@ entity o1553_host is
         ScrubPeriod_g      : real                  := 0.0;
         IncludeBc_g        : boolean               := false;
         AllowOpenProfile_g : boolean               := false;
-        IncludeBm_g        : boolean               := false
+        IncludeBm_g        : boolean               := false;
+        IncludeDbt_g       : boolean               := false
     );
     port (
         Clk               : in    std_logic;
@@ -94,6 +95,15 @@ entity o1553_host is
         BmMem_Rsp_Valid   : out   std_logic;
         BmMem_Rsp_Data    : out   std_logic_vector(15 downto 0);
         BmMem_Rsp_Ded     : out   std_logic;
+        -- Memory port of DB-1
+        DbtMem_Req_Valid  : in    std_logic                                           := '0';
+        DbtMem_Req_Ready  : out   std_logic;
+        DbtMem_Req_Addr   : in    std_logic_vector(12 downto 0)                       := (others => '0');
+        DbtMem_Req_Write  : in    std_logic                                           := '0';
+        DbtMem_Req_WrData : in    std_logic_vector(15 downto 0)                       := (others => '0');
+        DbtMem_Rsp_Valid  : out   std_logic;
+        DbtMem_Rsp_Data   : out   std_logic_vector(15 downto 0);
+        DbtMem_Rsp_Ded    : out   std_logic;
         -- Event log, time base and double errors
         Log_WrIdx         : out   std_logic_vector(7 downto 0);
         Log_Push          : in    std_logic;
@@ -199,7 +209,40 @@ entity o1553_host is
         Stat_BmSeq        : in    std_logic_vector(15 downto 0)                       := (others => '0');
         Ev_BmRecord       : in    std_logic                                           := '0';
         Ev_BmOverflow     : in    std_logic                                           := '0';
-        Ev_BmLevel        : in    std_logic                                           := '0'
+        Ev_BmLevel        : in    std_logic                                           := '0';
+        -- Configuration and commands of DB-1
+        Cfg_DbtEn         : out   std_logic;
+        Cfg_DbtM1En       : out   std_logic;
+        Cfg_DbtM1Sa       : out   std_logic_vector(4 downto 0);
+        Cfg_DbtRingBase   : out   std_logic_vector(12 downto 0);
+        Cfg_DbtRingSize   : out   std_logic_vector(13 downto 0);
+        Cfg_DbtRdIdx      : out   std_logic_vector(12 downto 0);
+        Cfg_DbtAcqBase    : out   std_logic_vector(12 downto 0);
+        Cfg_DbtAcqSize    : out   std_logic_vector(11 downto 0);
+        Cfg_DbtAcqQos     : out   std_logic;
+        Cfg_DbtAcqMode    : out   std_logic;
+        Cmd_DbtAcqSubmit  : out   std_logic;
+        Cmd_DbtAcqReset   : out   std_logic;
+        Cmd_DbtClr        : out   std_logic;
+        -- State and events of DB-1; '0' without DB-1 (HI-CF-06)
+        Stat_DbtActive    : in    std_logic                                           := '0';
+        Stat_DbtDtdPend   : in    std_logic                                           := '0';
+        Stat_DbtDistRes   : in    std_logic_vector(2 downto 0)                        := (others => '0');
+        Stat_DbtAcqState  : in    std_logic_vector(1 downto 0)                        := (others => '0');
+        Stat_DbtAcqResult : in    std_logic_vector(3 downto 0)                        := (others => '0');
+        Stat_DbtLate      : in    std_logic                                           := '0';
+        Stat_DbtDed       : in    std_logic                                           := '0';
+        Stat_DbtRefused   : in    std_logic                                           := '0';
+        Stat_DbtDtcCount  : in    std_logic_vector(7 downto 0)                        := (others => '0');
+        Stat_DbtAbc       : in    std_logic_vector(7 downto 0)                        := (others => '0');
+        Stat_DbtFrames    : in    std_logic_vector(7 downto 0)                        := (others => '0');
+        Stat_DbtWrIdx     : in    std_logic_vector(12 downto 0)                       := (others => '0');
+        Stat_DbtLost      : in    std_logic_vector(15 downto 0)                       := (others => '0');
+        Ev_DbtBlock       : in    std_logic                                           := '0';
+        Ev_DbtLengthError : in    std_logic                                           := '0';
+        Ev_DbtAcqDone     : in    std_logic                                           := '0';
+        Ev_DbtReset       : in    std_logic                                           := '0';
+        Ev_DbtOverflow    : in    std_logic                                           := '0'
     );
 end entity;
 
@@ -312,46 +355,54 @@ begin
             ScrubPeriod_g  => ScrubPeriod_g
         )
         port map (
-            Clk              => Clk,
-            Rst              => RstI,
-            Mem_Req_Valid    => Mem_Req_Valid,
-            Mem_Req_Ready    => Mem_Req_Ready,
-            Mem_Req_Addr     => Mem_Req_Addr,
-            Mem_Req_Write    => Mem_Req_Write,
-            Mem_Req_WrData   => Mem_Req_WrData,
-            Mem_Rsp_Valid    => Mem_Rsp_Valid,
-            Mem_Rsp_Data     => Mem_Rsp_Data,
-            Mem_Rsp_Ded      => Mem_Rsp_Ded,
-            Mem_InitDone     => InitDone,
-            BcMem_Req_Valid  => BcMem_Req_Valid,
-            BcMem_Req_Ready  => BcMem_Req_Ready,
-            BcMem_Req_Addr   => BcMem_Req_Addr,
-            BcMem_Req_Write  => BcMem_Req_Write,
-            BcMem_Req_WrData => BcMem_Req_WrData,
-            BcMem_Rsp_Valid  => BcMem_Rsp_Valid,
-            BcMem_Rsp_Data   => BcMem_Rsp_Data,
-            BcMem_Rsp_Ded    => BcMem_Rsp_Ded,
-            BmMem_Req_Valid  => BmMem_Req_Valid,
-            BmMem_Req_Ready  => BmMem_Req_Ready,
-            BmMem_Req_Addr   => BmMem_Req_Addr,
-            BmMem_Req_Write  => BmMem_Req_Write,
-            BmMem_Req_WrData => BmMem_Req_WrData,
-            BmMem_Rsp_Valid  => BmMem_Rsp_Valid,
-            BmMem_Rsp_Data   => BmMem_Rsp_Data,
-            BmMem_Rsp_Ded    => BmMem_Rsp_Ded,
-            Hst_Wr           => HstWr,
-            Hst_Rd           => HstRd,
-            Hst_Addr         => RbAddr(14 downto 2),
-            Hst_WrData       => RbWrData(15 downto 0),
-            Hst_RdValid      => HstRdValid,
-            Hst_RdData       => HstRdData,
-            ErrInj_BitFlip   => ErrInj_BitFlip,
-            ErrInj_Valid     => ErrInj_Valid,
-            Scrub_Enable     => ScrubEnable,
-            Scrub_PassDone   => ScrubPass,
-            Scrub_Overrun    => ScrubOverrun,
-            Ecc_Sec          => EccSec,
-            Ecc_Ded          => EccDed
+            Clk               => Clk,
+            Rst               => RstI,
+            Mem_Req_Valid     => Mem_Req_Valid,
+            Mem_Req_Ready     => Mem_Req_Ready,
+            Mem_Req_Addr      => Mem_Req_Addr,
+            Mem_Req_Write     => Mem_Req_Write,
+            Mem_Req_WrData    => Mem_Req_WrData,
+            Mem_Rsp_Valid     => Mem_Rsp_Valid,
+            Mem_Rsp_Data      => Mem_Rsp_Data,
+            Mem_Rsp_Ded       => Mem_Rsp_Ded,
+            Mem_InitDone      => InitDone,
+            BcMem_Req_Valid   => BcMem_Req_Valid,
+            BcMem_Req_Ready   => BcMem_Req_Ready,
+            BcMem_Req_Addr    => BcMem_Req_Addr,
+            BcMem_Req_Write   => BcMem_Req_Write,
+            BcMem_Req_WrData  => BcMem_Req_WrData,
+            BcMem_Rsp_Valid   => BcMem_Rsp_Valid,
+            BcMem_Rsp_Data    => BcMem_Rsp_Data,
+            BcMem_Rsp_Ded     => BcMem_Rsp_Ded,
+            BmMem_Req_Valid   => BmMem_Req_Valid,
+            BmMem_Req_Ready   => BmMem_Req_Ready,
+            BmMem_Req_Addr    => BmMem_Req_Addr,
+            BmMem_Req_Write   => BmMem_Req_Write,
+            BmMem_Req_WrData  => BmMem_Req_WrData,
+            BmMem_Rsp_Valid   => BmMem_Rsp_Valid,
+            BmMem_Rsp_Data    => BmMem_Rsp_Data,
+            BmMem_Rsp_Ded     => BmMem_Rsp_Ded,
+            DbtMem_Req_Valid  => DbtMem_Req_Valid,
+            DbtMem_Req_Ready  => DbtMem_Req_Ready,
+            DbtMem_Req_Addr   => DbtMem_Req_Addr,
+            DbtMem_Req_Write  => DbtMem_Req_Write,
+            DbtMem_Req_WrData => DbtMem_Req_WrData,
+            DbtMem_Rsp_Valid  => DbtMem_Rsp_Valid,
+            DbtMem_Rsp_Data   => DbtMem_Rsp_Data,
+            DbtMem_Rsp_Ded    => DbtMem_Rsp_Ded,
+            Hst_Wr            => HstWr,
+            Hst_Rd            => HstRd,
+            Hst_Addr          => RbAddr(14 downto 2),
+            Hst_WrData        => RbWrData(15 downto 0),
+            Hst_RdValid       => HstRdValid,
+            Hst_RdData        => HstRdData,
+            ErrInj_BitFlip    => ErrInj_BitFlip,
+            ErrInj_Valid      => ErrInj_Valid,
+            Scrub_Enable      => ScrubEnable,
+            Scrub_PassDone    => ScrubPass,
+            Scrub_Overrun     => ScrubOverrun,
+            Ecc_Sec           => EccSec,
+            Ecc_Ded           => EccDed
         );
 
     Mem_InitDone <= InitDone;
@@ -362,7 +413,8 @@ begin
             ClkFreq_g          => ClkFreq_g,
             IncludeBc_g        => IncludeBc_g,
             AllowOpenProfile_g => AllowOpenProfile_g,
-            IncludeBm_g        => IncludeBm_g
+            IncludeBm_g        => IncludeBm_g,
+            IncludeDbt_g       => IncludeDbt_g
         )
         port map (
             Clk               => Clk,
@@ -477,7 +529,38 @@ begin
             Stat_BmSeq        => Stat_BmSeq,
             Ev_BmRecord       => Ev_BmRecord,
             Ev_BmOverflow     => Ev_BmOverflow,
-            Ev_BmLevel        => Ev_BmLevel
+            Ev_BmLevel        => Ev_BmLevel,
+            Cfg_DbtEn         => Cfg_DbtEn,
+            Cfg_DbtM1En       => Cfg_DbtM1En,
+            Cfg_DbtM1Sa       => Cfg_DbtM1Sa,
+            Cfg_DbtRingBase   => Cfg_DbtRingBase,
+            Cfg_DbtRingSize   => Cfg_DbtRingSize,
+            Cfg_DbtRdIdx      => Cfg_DbtRdIdx,
+            Cfg_DbtAcqBase    => Cfg_DbtAcqBase,
+            Cfg_DbtAcqSize    => Cfg_DbtAcqSize,
+            Cfg_DbtAcqQos     => Cfg_DbtAcqQos,
+            Cfg_DbtAcqMode    => Cfg_DbtAcqMode,
+            Cmd_DbtAcqSubmit  => Cmd_DbtAcqSubmit,
+            Cmd_DbtAcqReset   => Cmd_DbtAcqReset,
+            Cmd_DbtClr        => Cmd_DbtClr,
+            Stat_DbtActive    => Stat_DbtActive,
+            Stat_DbtDtdPend   => Stat_DbtDtdPend,
+            Stat_DbtDistRes   => Stat_DbtDistRes,
+            Stat_DbtAcqState  => Stat_DbtAcqState,
+            Stat_DbtAcqResult => Stat_DbtAcqResult,
+            Stat_DbtLate      => Stat_DbtLate,
+            Stat_DbtDed       => Stat_DbtDed,
+            Stat_DbtRefused   => Stat_DbtRefused,
+            Stat_DbtDtcCount  => Stat_DbtDtcCount,
+            Stat_DbtAbc       => Stat_DbtAbc,
+            Stat_DbtFrames    => Stat_DbtFrames,
+            Stat_DbtWrIdx     => Stat_DbtWrIdx,
+            Stat_DbtLost      => Stat_DbtLost,
+            Ev_DbtBlock       => Ev_DbtBlock,
+            Ev_DbtLengthError => Ev_DbtLengthError,
+            Ev_DbtAcqDone     => Ev_DbtAcqDone,
+            Ev_DbtReset       => Ev_DbtReset,
+            Ev_DbtOverflow    => Ev_DbtOverflow
         );
 
     -- Time base (HI-TB-02): one tick per microsecond, exact at an integer multiple of 2 MHz
