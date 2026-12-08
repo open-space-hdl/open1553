@@ -7,10 +7,10 @@ port of DB-1): `python run.py -p 2 --xunit-xml results.xml`, 501 tests of the re
 0 skipped; the 62 tests of `o1553_host_tb` below. `python run.py --compile` and `python lint/synth_check.py` (87
 configurations, 0 failed) ran on the same commit.
 
-The regression of release 0.3.0 (a2724fb, register map 0.3) passes in GHDL, 424 of 424 tests, 0 skipped, and in
-QuestaSim with code coverage and in the optimised run without it, 424 of 424 tests each, 0 skipped. The run with code
-coverage took `o1553_bm_tb` and `o1553_core_tb` on a2724fb and the other testbenches on 42a9d29, which differs from
-a2724fb only in `hdl/o1553_bm` ([coverage](../../../docs/coverage.md), section 2); section 6 gives the code coverage.
+The regression of release 0.4.0 (8fc166f, register map 0.4) passes in GHDL 6.0.0, 502 of 502 tests, 0 skipped, in the CI
+of the repository (run 47884597635 on 16b5f4d, whose files are those of 8fc166f), and in QuestaSim with code coverage on
+8fc166f, 502 of 502 tests, 0 skipped (2026-12-07 to 2026-12-08, [coverage](../../../docs/coverage.md), section 2);
+section 6 gives the code coverage.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ fault "clear wins over an event" fails TC-HI-10 (section 7).
 
 ## 6. Code coverage
 
-Statement, branch and state machine coverage of release 0.3.0 is collected with QuestaSim and reported in
+Statement, branch and state machine coverage of release 0.4.0 is collected with QuestaSim and reported in
 [docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss.
 
 ## 7. Checks of the testbench

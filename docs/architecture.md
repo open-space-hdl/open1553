@@ -1,6 +1,6 @@
 # Open1553 Architecture
 
-Version 0.3. This file is the reference for the architecture and is versioned with the code.
+Version 0.4. This file is the reference for the architecture and is versioned with the code.
 
 ## 1 Purpose, scope and references
 
@@ -327,9 +327,9 @@ synchronous and high-active (Open Logic convention).
 
 ## 7 Building block specifications
 
-The core has 24 building blocks in six groups. Each block lists its responsibility, the Open Logic entities it is
-built from, the clauses it owns (P1: no clause is owned twice) and its phase. Phase a is the RT (release 0.1.0),
-phase b the BC (release 0.2.0), phase c the BM (release 0.3.0), phase d the data block transfer engine of the RT,
+The core has 24 building blocks in six groups. Each block lists its responsibility, the Open Logic entities it is built
+from, the clauses it owns (P1: no clause is owned twice) and its phase. Phase a is the RT (release 0.1.0), phase b the
+BC (release 0.2.0), phase c the BM (release 0.3.0), phase d the data block transfer engine of the RT (release 0.4.0),
 phase e that of the BC.
 
 | Module (`hdl/`) | Blocks | Phase |
@@ -666,7 +666,7 @@ lists the requirements and test cases of every clause.
 | a | Foundations (repository, common package, bus model, regression and CI); `o1553_codec`; `o1553_host` with the generated register map; `o1553_rt`; `o1553_core` with core tests, the compliance matrix and the synthesizability check | 0.1.0, TRL 3 |
 | b | `o1553_bc`; its registers and memory port in `o1553_host`; the role in `o1553_core` (`o1553_core_role`, D20) | 0.2.0, TRL 3 |
 | c | `o1553_bm`; the event of line activity without a word in `o1553_codec` (CD-DE-14); its registers and memory port in `o1553_host`; its place in `o1553_core` (D27) | 0.3.0, TRL 3 |
-| d | `o1553_dbt` with the RT engine DB-1; its registers (register map 0.4) and memory port in `o1553_host`; its place in `o1553_core`; the protocol model of the data block transfer in `tb/` | 0.4.0 |
+| d | `o1553_dbt` with the RT engine DB-1; its registers (register map 0.4) and memory port in `o1553_host`; its place in `o1553_core`; the protocol model of the data block transfer in `tb/` | 0.4.0, TRL 3 |
 | e | The BC engine DB-2 (block transfer descriptors of `o1553_bc`, D35, final with its specification); the RT side of the protocol in the RT model of `tb/` | 0.5.0 |
 
 The hardware test with transceivers on a dual-redundant bus as part of a reference system of the family (TRL 4)
