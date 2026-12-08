@@ -17,6 +17,11 @@ cases; the faults of the second table ran on 165e4c7, the two faults of the held
 a message that the frame round counted and the wait for it at the decision) on 7415082, whose testbench differs from
 165e4c7 only in TC-DB-09; the faults of the third table ran on a5158a0, those of the fourth table on 9d49ac0.
 
+The regression of release 0.4.0 (8fc166f) passes in GHDL 6.0.0, 502 of 502 tests, 0 skipped, in the CI of the repository
+(run 47884597635 on 16b5f4d, whose files are those of 8fc166f), and in QuestaSim with code coverage on 8fc166f, 502 of
+502 tests, 0 skipped (2026-12-07 to 2026-12-08, [coverage](../../../docs/coverage.md), section 2); section 6 gives the
+code coverage.
+
 | Testbench | Tests | Passed |
 | --- | --- | --- |
 | `o1553_dbt_tb` | 47 (14 test cases in `c100`; TC-DB-01, TC-DB-02 and TC-DB-06 also in `c16`, `c20_bm`, `c400`, `c100_l1`, `c100_l8`, `c16_l8` and `c20_bm_l8`; TC-DB-05, TC-DB-08 and TC-DB-10 also in `c100_l1`, `c100_l8` and `c16_l8`; TC-DB-09 in `c16`, `c20_bm`, `c16_l8` and `c20_bm_l8` only) | 47 |
@@ -121,13 +126,15 @@ Statement, branch and state machine coverage is collected with QuestaSim for the
 [docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss. The recovery branches
 of the state machines are marked as excluded (`coverage off`), since they cannot be reached through the ports.
 
-The test cases extended for the conditions of the review of release 0.4.0 were checked with a run of the 47 tests
-of `o1553_dbt_tb` alone with QuestaSim and code coverage on commit 9d49ac0 (section 1). In `o1553_dbt_rt` it hit
-571 of 571 statements, 284 of 285 branches (the remaining branch is the saturation of the lost count, section 2), 44
-of 44 expression terms and 140 of 174 condition terms. Every term that the review found reachable with an effect at
-the ports is hit. The remaining condition terms cannot be reached or have no effect at the ports. Two of them, and one
-term of `o1553_dbt_mem`, are reached only by the testbenches of the core: a frame synchronization and an RT reset
-while DB-1 is inactive, and a memory response while no read of DB-1 is pending.
+The test cases extended for the conditions of the review of release 0.4.0 were checked with a run of the 47 tests of
+`o1553_dbt_tb` alone with QuestaSim and code coverage on commit 9d49ac0 (section 1). In `o1553_dbt_rt` it hit 571 of 571
+statements, 284 of 285 branches (the remaining branch is the saturation of the lost count, section 2), 44 of 44
+expression terms and 140 of 174 condition terms. Every term that the review found reachable with an effect at the ports
+is hit. The remaining condition terms cannot be reached or have no effect at the ports. Two of them, and one term of
+`o1553_dbt_mem`, are reached only by the testbenches of the core: a frame synchronization and an RT reset while DB-1 is
+inactive, and a memory response while no read of DB-1 is pending. The release run of the full regression on 8fc166f hits
+these three terms as well: 142 of 174 condition terms of `o1553_dbt_rt`, and the same statements, branches and
+expression terms.
 
 ## 7. Checks of the testbench
 

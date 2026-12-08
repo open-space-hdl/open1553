@@ -13,10 +13,10 @@ with a set of double error patterns ([#48](https://github.com/open-space-hdl/ope
 regression of the repository on commit 7415082 passes with GHDL 6.1.0 in the CI of the repository (run 47682325587),
 501 of 501 tests, 0 skipped; the fault of that limit (section 7) ran on 165e4c7.
 
-The regression of release 0.3.0 (a2724fb) passes in GHDL, 424 of 424 tests, 0 skipped, and in QuestaSim with code
-coverage and in the optimised run without it, 424 of 424 tests each, 0 skipped. The run with code coverage took
-`o1553_bm_tb` and `o1553_core_tb` on a2724fb and the other testbenches on 42a9d29, which differs from a2724fb only in
-`hdl/o1553_bm` ([coverage](../../../docs/coverage.md), section 2); section 6 gives the code coverage.
+The regression of release 0.4.0 (8fc166f) passes in GHDL 6.0.0, 502 of 502 tests, 0 skipped, in the CI of the repository
+(run 47884597635 on 16b5f4d, whose files are those of 8fc166f), and in QuestaSim with code coverage on 8fc166f, 502 of
+502 tests, 0 skipped (2026-12-07 to 2026-12-08, [coverage](../../../docs/coverage.md), section 2); section 6 gives the
+code coverage.
 
 | Testbench | Tests | Passed |
 | --- | --- | --- |
@@ -116,7 +116,7 @@ Every bin of the coverpoints of the verification plan (section 5) is reached, an
 
 ## 6. Code coverage
 
-Statement, branch and state machine coverage of release 0.3.0 is collected with QuestaSim and reported in
+Statement, branch and state machine coverage of release 0.4.0 is collected with QuestaSim and reported in
 [docs/coverage.md](../../../docs/coverage.md), with a justification for every remaining miss. The recovery branches
 of the state machines are marked as excluded (`coverage off`), since they cannot be reached through the ports.
 
